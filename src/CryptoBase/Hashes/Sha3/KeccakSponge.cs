@@ -133,6 +133,11 @@ internal struct KeccakSponge<TRate> where TRate : IKeccakRate
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static void HashData(ReadOnlySpan<byte> source, Span<byte> destination, byte domainSeparator)
 	{
+		if (destination.IsEmpty)
+		{
+			return;
+		}
+
 		if (destination.Length <= TRate.RateInBytes)
 		{
 			if (KeccakP1600.PreferAvx512 && Avx512BW.IsSupported)

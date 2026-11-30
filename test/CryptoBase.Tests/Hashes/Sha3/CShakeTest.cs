@@ -187,6 +187,8 @@ public class CShakeTest
 		await AssertWrites(Output<T>(first, rate + 7), xof.GetHashAndReset);
 		await AssertWrites(Output<T>([], rate + 7), xof.GetCurrentHash);
 
+		xof.Append(first);
+		xof.GetHashAndReset(Span<byte>.Empty);
 		xof.Append(second);
 		await AssertWrites(Output<T>(second, rate + 7), xof.Read);
 

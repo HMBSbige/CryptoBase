@@ -54,8 +54,11 @@ public sealed class Xof<TCore> : IXof<Xof<TCore>> where TCore : unmanaged, IXofC
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		ThrowHelper.ThrowIfXofReading(_reading);
 
-		TCore state = _state;
-		state.Read(destination);
+		if (!destination.IsEmpty)
+		{
+			TCore state = _state;
+			state.Read(destination);
+		}
 	}
 
 	/// <inheritdoc />
@@ -65,7 +68,11 @@ public sealed class Xof<TCore> : IXof<Xof<TCore>> where TCore : unmanaged, IXofC
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		ThrowHelper.ThrowIfXofReading(_reading);
 
-		_state.Read(destination);
+		if (!destination.IsEmpty)
+		{
+			_state.Read(destination);
+		}
+
 		_state = TCore.Create();
 	}
 

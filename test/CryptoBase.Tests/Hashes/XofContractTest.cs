@@ -101,6 +101,7 @@ public class XofContractTest<T> where T : class, IXof<T>
 			await Assert.That(() => xof.GetCurrentHash(new byte[1])).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => xof.GetCurrentHash(Span<byte>.Empty)).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => xof.GetHashAndReset(new byte[1])).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => xof.GetHashAndReset(Span<byte>.Empty)).ThrowsExactly<InvalidOperationException>();
 		}
 
 		// The rejected calls and an empty read leave the output stream where it was.
@@ -171,7 +172,9 @@ public class XofContractTest<T> where T : class, IXof<T>
 				await Assert.That(() => xof.Read(new byte[1])).ThrowsExactly<ObjectDisposedException>();
 				await Assert.That(() => xof.Read(Span<byte>.Empty)).ThrowsExactly<ObjectDisposedException>();
 				await Assert.That(() => xof.GetCurrentHash(new byte[1])).ThrowsExactly<ObjectDisposedException>();
+				await Assert.That(() => xof.GetCurrentHash(Span<byte>.Empty)).ThrowsExactly<ObjectDisposedException>();
 				await Assert.That(() => xof.GetHashAndReset(new byte[1])).ThrowsExactly<ObjectDisposedException>();
+				await Assert.That(() => xof.GetHashAndReset(Span<byte>.Empty)).ThrowsExactly<ObjectDisposedException>();
 				await Assert.That(xof.Reset).ThrowsExactly<ObjectDisposedException>();
 			}
 		}

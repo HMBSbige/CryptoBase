@@ -14,6 +14,11 @@ internal struct CShakeXofState<TRate> where TRate : IKeccakRate
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	internal static void HashData(ReadOnlySpan<byte> functionName, ReadOnlySpan<byte> customization, ReadOnlySpan<byte> source, Span<byte> destination)
 	{
+		if (destination.IsEmpty)
+		{
+			return;
+		}
+
 		// With both strings empty, cSHAKE is SHAKE (SP 800-185, Sec. 3.3).
 		if (functionName.IsEmpty && customization.IsEmpty)
 		{
@@ -53,15 +58,23 @@ internal struct CShakeXofState<TRate> where TRate : IKeccakRate
 	internal readonly void GetCurrentHash(Span<byte> destination)
 	{
 		ThrowHelper.ThrowIfXofReading(_sponge.IsSqueezing);
-		_sponge.SqueezeCopy(destination);
+
+		if (!destination.IsEmpty)
+		{
+			_sponge.SqueezeCopy(destination);
+		}
 	}
 
 	internal void GetHashAndReset(Span<byte> destination)
 	{
 		ThrowHelper.ThrowIfXofReading(_sponge.IsSqueezing);
 
-		_sponge.Pad();
-		_sponge.Squeeze(destination);
+		if (!destination.IsEmpty)
+		{
+			_sponge.Pad();
+			_sponge.Squeeze(destination);
+		}
+
 		_sponge.Reset();
 	}
 

@@ -237,6 +237,7 @@ public class Blake3HashAlgorithmTest
 			await Assert.That(() => hasher.Append(destination, 2)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => hasher.GetCurrentHash(destination)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => hasher.GetCurrentHash(destination, 5)).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(() => hasher.GetCurrentHash(Span<byte>.Empty, 5)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => hasher.GetHashAndReset(destination)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(hasher.Reset).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(hasher.Clone).ThrowsExactly<ObjectDisposedException>();
@@ -254,7 +255,7 @@ public class Blake3HashAlgorithmTest
 		using Blake3HashAlgorithm hasher = Blake3TestUtils.CreateHasher(mode);
 		using Blake3HashAlgorithm fresh = Blake3TestUtils.CreateHasher(mode);
 
-		for (int message = 0; message < 2; ++message)
+		foreach (byte[] expectedHash in (byte[][])[expected, []])
 		{
 			hasher.Append(source.AsSpan(0, 2000));
 			hasher.Append(source.AsSpan(2000, 19000));
@@ -282,7 +283,7 @@ public class Blake3HashAlgorithmTest
 
 			if (getHashAndReset)
 			{
-				hasher.GetHashAndReset(hash.AsSpan(0, Blake3HashAlgorithm.HashLength));
+				hasher.GetHashAndReset(hash.AsSpan(0, expectedHash.Length));
 			}
 			else
 			{
@@ -306,7 +307,7 @@ public class Blake3HashAlgorithmTest
 
 			if (getHashAndReset)
 			{
-				await AssertOutput(hash, expected);
+				await AssertOutput(hash, expectedHash);
 			}
 		}
 
@@ -412,9 +413,11 @@ public class Blake3HashAlgorithmTest
 	}
 
 	[Test]
-	public async Task RejectsInvalidArguments()
+	[Arguments(0)]
+	[Arguments(32)]
+	public async Task RejectsInvalidArguments(int outputLength)
 	{
-		byte[] destination = new byte[Blake3HashAlgorithm.HashLength];
+		byte[] destination = new byte[outputLength];
 		PrepareDestination(destination);
 		byte[] key = new byte[Blake3HashAlgorithm.KeyLengthInBytes];
 		using Blake3HashAlgorithm hasher = Blake3HashAlgorithm.Create();

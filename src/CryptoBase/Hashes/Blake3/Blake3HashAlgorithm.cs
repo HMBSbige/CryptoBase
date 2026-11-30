@@ -141,6 +141,11 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 	{
 		ThreadPoolHelper.ThrowIfInvalidParallelism(maxDegreeOfParallelism);
 
+		if (destination.IsEmpty)
+		{
+			return;
+		}
+
 		Blake3Tree.HashData(source, in Blake3Constants.IV, 0, destination, maxDegreeOfParallelism, budget);
 	}
 
@@ -172,6 +177,11 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 		ArgumentOutOfRangeException.ThrowIfNotEqual(key.Length, KeyLengthInBytes, nameof(key));
 		ThreadPoolHelper.ThrowIfInvalidParallelism(maxDegreeOfParallelism);
 
+		if (destination.IsEmpty)
+		{
+			return;
+		}
+
 		// Hashing reads the key where the caller keeps it, which leaves no copy of it to erase, and is done with it before it writes the destination.
 		Blake3Tree.HashData(source, in Unsafe.As<byte, InlineArray8<uint>>(ref MemoryMarshal.GetReference(key)), Blake3Flags.KeyedHash, destination, maxDegreeOfParallelism, ThreadPoolHelperBudget.Shared);
 	}
@@ -188,6 +198,11 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 	public static void DeriveKey(ReadOnlySpan<byte> context, ReadOnlySpan<byte> keyMaterial, Span<byte> destination, int maxDegreeOfParallelism = 1)
 	{
 		ThreadPoolHelper.ThrowIfInvalidParallelism(maxDegreeOfParallelism);
+
+		if (destination.IsEmpty)
+		{
+			return;
+		}
 
 		DeriveContextKey(context, out InlineArray8<uint> contextKey);
 
@@ -257,7 +272,11 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		ThrowHelper.ThrowIfXofReading(_reading);
-		Output.RootBytes(0, destination, 1, ThreadPoolHelperBudget.Shared);
+
+		if (!destination.IsEmpty)
+		{
+			Output.RootBytes(0, destination, 1, ThreadPoolHelperBudget.Shared);
+		}
 	}
 
 	/// <summary>
@@ -282,7 +301,10 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 		ArgumentOutOfRangeException.ThrowIfGreaterThan(position + (UInt128)(uint)destination.Length, OutputStreamLength, nameof(destination));
 		ThreadPoolHelper.ThrowIfInvalidParallelism(maxDegreeOfParallelism);
 
-		Output.RootBytes(position, destination, maxDegreeOfParallelism, budget);
+		if (!destination.IsEmpty)
+		{
+			Output.RootBytes(position, destination, maxDegreeOfParallelism, budget);
+		}
 	}
 
 	/// <summary>
@@ -337,6 +359,12 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		ThrowHelper.ThrowIfXofReading(_reading);
+
+		if (destination.IsEmpty)
+		{
+			ResetState();
+			return;
+		}
 
 		if (Volatile.Read(ref _hasOutput))
 		{
