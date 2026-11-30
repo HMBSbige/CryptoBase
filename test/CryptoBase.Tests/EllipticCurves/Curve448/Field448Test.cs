@@ -185,9 +185,8 @@ public class Field448Test
 	[Arguments("726838724295606890549323807888004534353641360687318060281490199180625808140064348006293717206220055745425703034054907647294049823490048")]
 	[Arguments("726838724295606890549323807888004534353641360687318060281490199180639288113397923326191050713763565560762521606266177933534601628614655")]
 	[Arguments("12345678901234567890123456789012345678901234567890")]
-	public async Task DecodingKeepsAllBitsAndTheValue(string decimalValue)
+	public async Task DecodingKeepsAllBitsAndTheValue(BigInteger value)
 	{
-		BigInteger value = BigInteger.Parse(decimalValue);
 		byte[] encoded = EncodeInteger(value);
 		Field448.FromBytes(encoded, out Field448 x);
 		byte[] reencoded = new byte[Field448.ByteLength];

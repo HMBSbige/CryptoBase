@@ -174,9 +174,8 @@ public class Field25519Test
 	[Arguments("57896044618658097711785492504343953926634992332820282019728792003956564819950")]
 	[Arguments("57896044618658097711785492504343953926634992332820282019728792003956564819967")]
 	[Arguments("12345678901234567890123456789012345678901234567890")]
-	public async Task DecodingMasksBit255AndKeepsTheValue(string decimalValue)
+	public async Task DecodingMasksBit255AndKeepsTheValue(BigInteger value)
 	{
-		BigInteger value = BigInteger.Parse(decimalValue);
 		byte[] encoded = EncodeInteger(value);
 		byte[] withTopBit = (byte[])encoded.Clone();
 		withTopBit[31] |= 0x80;
