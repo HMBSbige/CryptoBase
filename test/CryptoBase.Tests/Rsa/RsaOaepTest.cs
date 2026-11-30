@@ -8,7 +8,7 @@ using static CryptoBase.Tests.X509.X509TestUtils;
 
 namespace CryptoBase.Tests.Rsa;
 
-internal class RsaOaepTest
+internal sealed class RsaOaepTest
 {
 	// k − 2hLen − 2 bytes (RFC 8017, Sec. 7.1.1): the shortest modulus, of 64 bytes, leaves 6 with SHA-224 and is too short for SHA-256.
 	[Test]

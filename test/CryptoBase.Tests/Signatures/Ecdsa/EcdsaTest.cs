@@ -16,7 +16,7 @@ namespace CryptoBase.Tests.Signatures.Ecdsa;
 [GenerateGenericTest(typeof(EcdsaP256))]
 [GenerateGenericTest(typeof(EcdsaP384))]
 [GenerateGenericTest(typeof(EcdsaP521))]
-internal class EcdsaTest<T> where T : class, IEcdsa<T>
+internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 {
 	[Test]
 	public async Task LengthsFollowTheCurve()
@@ -592,7 +592,7 @@ internal class EcdsaTest<T> where T : class, IEcdsa<T>
 	}
 }
 
-internal class EcdsaTest
+internal sealed class EcdsaTest
 {
 	[Test]
 	public async Task LengthsAreFixed()

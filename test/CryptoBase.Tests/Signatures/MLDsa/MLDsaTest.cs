@@ -15,7 +15,7 @@ namespace CryptoBase.Tests.Signatures.MLDsa;
 [GenerateGenericTest(typeof(MLDsa44))]
 [GenerateGenericTest(typeof(MLDsa65))]
 [GenerateGenericTest(typeof(MLDsa87))]
-internal class MLDsaTest<T> where T : class, IMLDsa<T>
+internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 {
 	private const string Sha512Oid = "2.16.840.1.101.3.4.2.3";
 
@@ -879,7 +879,7 @@ internal class MLDsaTest<T> where T : class, IMLDsa<T>
 	private sealed record Buffers(byte[] Seed, byte[] PrivateKey, byte[] PublicKey, byte[] Signature, byte[] Message, byte[] Mu, byte[] Hash);
 }
 
-internal class MLDsaTest
+internal sealed class MLDsaTest
 {
 	// ExpandS squeezes a stream on with its batch when its first two blocks leave it short of 256 coefficients.
 	// Each seed, found by search, leaves one stream of ML-DSA-65 short, whose η = 4 rejects enough candidates for that to happen; the reference takes each stream from as many blocks as it needs.

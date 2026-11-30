@@ -8,7 +8,7 @@ using static CryptoBase.Tests.TestUtils;
 namespace CryptoBase.Tests.Rsa;
 
 // Signatures and key encodings in both directions against the platform's RSA.
-internal class RsaBclTest
+internal sealed class RsaBclTest
 {
 	[Test]
 	[MatrixDataSource]

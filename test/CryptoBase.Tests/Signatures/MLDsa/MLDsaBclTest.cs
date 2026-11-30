@@ -16,7 +16,7 @@ namespace CryptoBase.Tests.Signatures.MLDsa;
 [GenerateGenericTest(typeof(MLDsa44))]
 [GenerateGenericTest(typeof(MLDsa65))]
 [GenerateGenericTest(typeof(MLDsa87))]
-internal class MLDsaBclTest<T> where T : class, IMLDsa<T>
+internal sealed class MLDsaBclTest<T> where T : class, IMLDsa<T>
 {
 	private const int Iterations = 8;
 
@@ -203,7 +203,7 @@ internal class MLDsaBclTest<T> where T : class, IMLDsa<T>
 	}
 }
 
-internal class MLDsaBclTest
+internal sealed class MLDsaBclTest
 {
 	// ExpandS squeezes more than two SHAKE256 blocks for a polynomial only for η = 4, and rarely, so a seed is searched for that needs them in some polynomial of s1 or s2.
 	[Test]

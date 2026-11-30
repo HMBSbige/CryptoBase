@@ -15,7 +15,7 @@ using RsaKey = CryptoBase.Rsa.RsaKey;
 
 namespace CryptoBase.Tests.X509;
 
-internal class CertificateIssuanceTest
+internal sealed class CertificateIssuanceTest
 {
 	private const string SubjectKeyIdentifierOid = "2.5.29.14";
 	private const string AuthorityKeyIdentifierOid = "2.5.29.35";

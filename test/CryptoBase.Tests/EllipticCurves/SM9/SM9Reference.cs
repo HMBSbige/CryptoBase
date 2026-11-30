@@ -74,6 +74,8 @@ public readonly record struct Fp2Value(BigInteger A0, BigInteger A1)
 // Σ C[i]·w^i in Fp12 = Fp2[w]/(w⁶ − u).
 public sealed record Fp12Value(Fp2Value[] C)
 {
+	private static readonly int[] EncodingOrder = [5, 2, 4, 1, 3, 0];
+
 	internal static Fp12Value One => new([Fp2Value.One, Fp2Value.Zero, Fp2Value.Zero, Fp2Value.Zero, Fp2Value.Zero, Fp2Value.Zero]);
 
 	internal static Fp12Value FromFp2(Fp2Value value)
@@ -206,7 +208,7 @@ public sealed record Fp12Value(Fp2Value[] C)
 	// The 384 bytes of GM/T 0044.1 §7.2.6 as hex, the coefficients of w⁵, w², w⁴, w¹, w³ and w⁰, each u-coefficient first.
 	internal string ToHex()
 	{
-		return string.Concat(new[] { 5, 2, 4, 1, 3, 0 }.Select(i => $"{SM9Reference.Hex(C[i].A1)}{SM9Reference.Hex(C[i].A0)}"));
+		return string.Concat(EncodingOrder.Select(i => $"{SM9Reference.Hex(C[i].A1)}{SM9Reference.Hex(C[i].A0)}"));
 	}
 
 	internal static Fp12Value FromHex(string hex)
@@ -314,7 +316,7 @@ internal static class SM9Reference
 			throw new ArgumentException($"Expected {count} values, got {digits.Length} hex digits.", nameof(hex));
 		}
 
-		return Enumerable.Range(0, count).Select(i => BigInteger.Parse("0" + digits.Substring(64 * i, 64), NumberStyles.HexNumber)).ToArray();
+		return Enumerable.Range(0, count).Select(i => BigInteger.Parse(string.Concat("0", digits.AsSpan(64 * i, 64)), NumberStyles.HexNumber)).ToArray();
 	}
 
 	internal static G1Value G1(string x, string y)

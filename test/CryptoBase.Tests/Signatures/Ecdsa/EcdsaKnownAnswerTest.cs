@@ -12,7 +12,7 @@ using static CryptoBase.Tests.Signatures.Ecdsa.EcdsaTestUtils;
 
 namespace CryptoBase.Tests.Signatures.Ecdsa;
 
-internal class EcdsaKnownAnswerTest
+internal sealed class EcdsaKnownAnswerTest
 {
 	private static readonly DeterministicKey P256Key = new
 	(

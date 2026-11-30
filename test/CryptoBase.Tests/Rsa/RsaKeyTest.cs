@@ -9,7 +9,7 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Rsa;
 
-internal class RsaKeyTest
+internal sealed class RsaKeyTest
 {
 	// The shortest modulus, in bits, that each algorithm fits (RFC 8017).
 	// EMSA-PKCS1-v1_5 needs k ≥ tLen + 11 bytes, where the DigestInfo T has 19 bytes before the hash (Sec. 9.2, step 3).

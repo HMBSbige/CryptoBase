@@ -10,7 +10,7 @@ using static CryptoBase.Tests.X509.X509TestUtils;
 
 namespace CryptoBase.Tests.Rsa;
 
-internal class RsaKeyEncodingTest
+internal sealed class RsaKeyEncodingTest
 {
 	private static readonly byte[] Null = [0x05, 0x00];
 

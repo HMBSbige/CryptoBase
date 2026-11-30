@@ -2607,14 +2607,9 @@ public class TrustAnchorRetrievalTest
 		client.Timeout = TimeSpan.FromMilliseconds(100);
 		HttpCertificateDataRetriever retriever = new(client);
 
-		Task<ReadOnlyMemory<byte>> retrieval = retriever.GetAsync(new Uri(IssuerUri), 16, default).AsTask();
-		Task finished = await Task.WhenAny(retrieval, Task.Delay(TimeSpan.FromSeconds(10)));
+		ReadOnlyMemory<byte> value = await retriever.GetAsync(new Uri(IssuerUri), 16, default).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(finished).IsSameReferenceAs(retrieval);
-			await Assert.That(retrieval is { IsCompletedSuccessfully: true, Result.IsEmpty: true }).IsTrue();
-		}
+		await Assert.That(value.IsEmpty).IsTrue();
 	}
 
 	// A timeout of no limit sets none, and the caller's token still ends the retrieval of a body, which only it throws for.

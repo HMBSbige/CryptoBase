@@ -13,6 +13,10 @@ public class SM3LanesTest
 
 	private static readonly uint[] ExtremeWords = [0, uint.MaxValue, 0x8000_0000, 0x7FFF_FFFF, 0xAAAA_AAAA, 0x5555_5555, 1];
 
+	private static readonly int[] ShortKeyLengths = [1, 31, 32, 33];
+
+	private static readonly int[] GroupOffsets = [-33, -32, -1, 0, 1, 32, 33];
+
 	[Test]
 	public async Task EveryKernelIsListed()
 	{
@@ -94,7 +98,7 @@ public class SM3LanesTest
 		int lanes = kernel.LaneCount;
 		int maxBlocks = 4 * lanes + 2;
 		int groupLength = 32 * lanes;
-		int[] lengths = [.. new[] { 1, 31, 32, 33 }.Concat(Enumerable.Range(1, 4).SelectMany(groups => new[] { -33, -32, -1, 0, 1, 32, 33 }.Select(offset => groups * groupLength + offset))).Append(32 * maxBlocks).Where(static length => length > 0).Distinct()];
+		int[] lengths = [.. ShortKeyLengths.Concat(Enumerable.Range(1, 4).SelectMany(groups => GroupOffsets.Select(offset => groups * groupLength + offset))).Append(32 * maxBlocks).Where(static length => length > 0).Distinct()];
 		List<string> failures = [];
 
 		foreach (int prefixLength in Enumerable.Range(0, 128).Append(703))

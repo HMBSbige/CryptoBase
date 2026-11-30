@@ -4,6 +4,9 @@ namespace CryptoBase.Tests.Cavp;
 
 public sealed class CavpRecord
 {
+	// The fields that ToString shows when the record has them.
+	private static readonly string[] SummaryFields = ["COUNT", "Len", "Outputlen"];
+
 	internal CavpRecord(IReadOnlyDictionary<string, string> headers, IReadOnlyDictionary<string, string> fields)
 	{
 		Headers = headers;
@@ -58,6 +61,6 @@ public sealed class CavpRecord
 
 	public override string ToString()
 	{
-		return string.Join(", ", new[] { "COUNT", "Len", "Outputlen" }.Where(Contains).Select(name => $"{name} = {GetString(name)}"));
+		return string.Join(", ", SummaryFields.Where(Contains).Select(name => $"{name} = {GetString(name)}"));
 	}
 }

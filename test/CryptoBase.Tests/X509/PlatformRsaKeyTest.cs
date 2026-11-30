@@ -344,7 +344,7 @@ public class PlatformRsaKeyTest
 		Task<byte[]> sign = Task.Factory.StartNew(() => Sign(key, SignatureAlgorithm.RsaPssSha256, message), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 		bool started = signing.Wait(TimeSpan.FromSeconds(30));
 		Task dispose = Task.Factory.StartNew(key.Dispose, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-		bool disposedDuringSignature = await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromMilliseconds(200))) == dispose;
+		bool disposedDuringSignature = dispose.Wait(TimeSpan.FromMilliseconds(200));
 		release.Set();
 		byte[] signature = await sign;
 		await dispose;

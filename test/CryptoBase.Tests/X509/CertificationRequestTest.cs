@@ -17,7 +17,7 @@ using BclMLDsa = System.Security.Cryptography.MLDsa;
 
 namespace CryptoBase.Tests.X509;
 
-internal class CertificationRequestTest
+internal sealed class CertificationRequestTest
 {
 	private const string ExtensionRequestOid = "1.2.840.113549.1.9.14";
 	private const string ChallengePasswordOid = "1.2.840.113549.1.9.7";

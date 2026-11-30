@@ -8,7 +8,7 @@ namespace CryptoBase.Tests.EllipticCurves;
 // Every result must be in the form.
 // R = 1, so every value is plain.
 [InheritsTests]
-internal class P521Field58Test() : ECFieldTest<P521Curve, P521Field58, P521Order>(58, 1UL << 58, Top, BigInteger.One, 1UL << 57, 9)
+internal sealed class P521Field58Test() : ECFieldTest<P521Curve, P521Field58, P521Order>(58, 1UL << 58, Top, BigInteger.One, 1UL << 57, 9)
 {
 	private const ulong Top = (1UL << 57) + (1UL << 6);
 

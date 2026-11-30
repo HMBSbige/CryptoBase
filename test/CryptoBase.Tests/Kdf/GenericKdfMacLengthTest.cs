@@ -84,7 +84,7 @@ public class GenericKdfMacLengthTest<TCore> where TCore : unmanaged, IHmacHashCo
 		int length = blocks * MacLength + extra;
 		byte[] buffer = CreateData(Math.Max(18, 3 + length), 4);
 		byte[] expected = new byte[length];
-		HKDF.DeriveKey(HashName, buffer[..6], expected, buffer[6..12], buffer[12..18]);
+		HKDF.DeriveKey(HashName, buffer.AsSpan(0, 6), expected, buffer.AsSpan(6, 6), buffer.AsSpan(12, 6));
 
 		Hkdf<HmacAlgorithm<TCore>>.DeriveKey(buffer.AsSpan(0, 6), buffer.AsSpan(3, length), buffer.AsSpan(6, 6), buffer.AsSpan(12, 6));
 

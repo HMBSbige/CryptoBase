@@ -14,10 +14,12 @@ public class AesCtrXtsOracleTest
 	// The triangular sums for chunks 0..15 visit every residual index modulo 16.
 	private static readonly int[] FragmentChunks = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0, 17, 63, 64, 65, 127, 128, 129, 2047, 2048, 2049];
 
+	private static readonly int[] StealingOrdinaryLengths = [0, 64, 128];
+
 	public static IEnumerable<int> XtsLengths()
 	{
 		int[] blockAligned = [16, 32, 48, 64, 96, 112, 128, 192, 224, 240, 256, 4097];
-		IEnumerable<int> stealing = from ordinaryLength in new[] { 0, 64, 128 } from tail in Enumerable.Range(1, 15) select ordinaryLength + 16 + tail;
+		IEnumerable<int> stealing = from ordinaryLength in StealingOrdinaryLengths from tail in Enumerable.Range(1, 15) select ordinaryLength + 16 + tail;
 		return blockAligned.Union(stealing).Order();
 	}
 

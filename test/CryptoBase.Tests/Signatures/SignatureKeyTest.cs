@@ -15,7 +15,7 @@ using BclMLDsa = System.Security.Cryptography.MLDsa;
 
 namespace CryptoBase.Tests.Signatures;
 
-internal class SignatureKeyTest
+internal sealed class SignatureKeyTest
 {
 	private const string P256Oid = "1.2.840.10045.3.1.7";
 	private const string SM2CurveOid = "1.2.156.10197.1.301";

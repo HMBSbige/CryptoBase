@@ -16,7 +16,7 @@ namespace CryptoBase.Tests.X509;
 [GenerateGenericTest(typeof(MLDsa44))]
 [GenerateGenericTest(typeof(MLDsa65))]
 [GenerateGenericTest(typeof(MLDsa87))]
-internal class MLDsaCertificateBclTest<T> where T : class, IMLDsa<T>
+internal sealed class MLDsaCertificateBclTest<T> where T : class, IMLDsa<T>
 {
 	[Test]
 	public async Task ThePlatformAcceptsCryptoBaseCertificates()

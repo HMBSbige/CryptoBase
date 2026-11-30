@@ -12,7 +12,7 @@ namespace CryptoBase.Tests.Signatures.Ecdsa;
 [GenerateGenericTest(typeof(EcdsaP256))]
 [GenerateGenericTest(typeof(EcdsaP384))]
 [GenerateGenericTest(typeof(EcdsaP521))]
-internal class EcdsaBclTest<T> where T : class, IEcdsa<T>
+internal sealed class EcdsaBclTest<T> where T : class, IEcdsa<T>
 {
 	private const int Iterations = 8;
 

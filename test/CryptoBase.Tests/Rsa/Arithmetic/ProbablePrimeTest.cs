@@ -12,7 +12,7 @@ namespace CryptoBase.Tests.Rsa.Arithmetic;
 // ProbablePrime.Search on scripted candidates, which pass or fail the tests before Miller-Rabin, or are drawn again, as the script says.
 // Whether or not the platform tests two at once, the prime it keeps and the failures that make it give up are those of testing one candidate after the other.
 // Of the two lengths, every platform with a pair kernel pairs candidates at one at least, and AVX-512 and ARM64 pair them at only one.
-internal class ProbablePrimeTest
+internal sealed class ProbablePrimeTest
 {
 	// ProbablePrime.Candidate, which the tests cannot name.
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields | DynamicallyAccessedMemberTypes.NonPublicProperties)]

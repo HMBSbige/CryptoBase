@@ -9,7 +9,7 @@ namespace CryptoBase.Tests.Ciphers.Aead;
 // The Wycheproof tests check known answers; these check the one-shot API and what the vectors leave out.
 [GenerateGenericTest(typeof(Cobblestone128Cipher))]
 [GenerateGenericTest(typeof(Cobblestone256Cipher))]
-internal class CobblestoneTest<TCipher> where TCipher : class, ICobblestoneCipher<TCipher>
+internal sealed class CobblestoneTest<TCipher> where TCipher : class, ICobblestoneCipher<TCipher>
 {
 	private const int HeaderSize = 56;
 	private const int ChunkSize = 16384;

@@ -13,7 +13,7 @@ using RsaKey = CryptoBase.Rsa.RsaKey;
 
 namespace CryptoBase.Tests.X509;
 
-internal class CertificateBuilderTest
+internal sealed class CertificateBuilderTest
 {
 	public static IEnumerable<Func<(KeyType Type, SignatureAlgorithm Algorithm)>> SigningCases()
 	{
