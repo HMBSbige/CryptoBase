@@ -76,7 +76,7 @@ internal struct KmacState<TRate> where TRate : IKeccakRate
 		}
 	}
 
-	private static ulong OutputLengthInBits(Span<byte> destination)
+	private static ulong OutputLengthInBits(ReadOnlySpan<byte> destination)
 	{
 		return (ulong)destination.Length * 8;
 	}

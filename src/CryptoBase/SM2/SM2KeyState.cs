@@ -74,7 +74,7 @@ internal struct SM2KeyState
 	[UnscopedRef]
 	internal readonly ref readonly ECKey<SM2Curve, SM2CurveField, SM2Order> Key => ref _key.Key;
 
-	internal readonly int SubjectPublicKeyInfoLength => EcdsaKey<SM2Curve, SM2CurveField, SM2Order>.GetSubjectPublicKeyInfoLength(AlgorithmIdentifier);
+	internal static int SubjectPublicKeyInfoLength => EcdsaKey<SM2Curve, SM2CurveField, SM2Order>.GetSubjectPublicKeyInfoLength(AlgorithmIdentifier);
 
 	internal readonly int Pkcs8PrivateKeyLength => _key.GetPkcs8PrivateKeyLength(AlgorithmIdentifier);
 

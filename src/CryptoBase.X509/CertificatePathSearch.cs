@@ -661,7 +661,7 @@ internal sealed class CertificatePathSearch : IDisposable
 
 	// RFC 5280, Sec. 4.2: a critical extension must be one that the validator processes.
 	// The authority and subject key identifier extensions must not be critical (Secs. 4.2.1.1 and 4.2.1.2), the policy constraints and inhibit anyPolicy extensions of a certificate that takes part in policy processing must be (Secs. 4.2.1.11 and 4.2.1.14), and the extensions that decode on first use must decode.
-	private void CheckExtensions(PathNode node, List<PathProblem> problems)
+	private static void CheckExtensions(PathNode node, List<PathProblem> problems)
 	{
 		IReadOnlyList<CertificateExtension> extensions = node.Certificate.Extensions;
 		DecodedExtensions decoded = node.Certificate.DecodedExtensions;

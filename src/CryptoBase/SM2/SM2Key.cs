@@ -77,7 +77,7 @@ public sealed class SM2Key : ISignatureKey<SM2Key>
 		get
 		{
 			ObjectDisposedException.ThrowIf(_disposed, this);
-			return _key.SubjectPublicKeyInfoLength;
+			return SM2KeyState.SubjectPublicKeyInfoLength;
 		}
 	}
 
