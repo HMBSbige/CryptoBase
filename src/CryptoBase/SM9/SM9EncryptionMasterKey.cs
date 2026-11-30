@@ -310,6 +310,7 @@ public sealed class SM9EncryptionMasterKey : IDisposable
 
 		_privateKey.ZeroMemory();
 		_hasPrivateKey = false;
+		_publicKey.Dispose();
 		_base?.Dispose();
 		_base = null;
 		_disposed = true;

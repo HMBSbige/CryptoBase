@@ -100,18 +100,26 @@ public class Field25519x4Test
 		for (int k = 0; k < all.Count; ++k)
 		{
 			Field25519[] other = all[(k + 2) % all.Count];
-			Func<Field25519[], Field25519x8Avx512> create = lanes => CreateGroup(lanes, other, group);
-			Func<Field25519x8Avx512, Field25519[]> extract = value => ExtractGroup(value, group);
-			RunPointSteps(failures, all, k, create, extract);
-			Field25519x8Avx512 left = create(all[k]);
-			Field25519x8Avx512 right = create(other);
+			RunPointSteps(failures, all, k, FromLanes, ToLanes);
+			Field25519x8Avx512 left = FromLanes(all[k]);
+			Field25519x8Avx512 right = FromLanes(other);
 			BigInteger[] l = Values(all[k]);
 			BigInteger[] r = Values(other);
 			Field25519x8Avx512.Multiply(in left, in right, out Field25519x8Avx512 product);
-			Check(failures, $"group {group}, Multiply {Show(all[k])}; {Show(other)}", extract(product), l[0] * r[0], l[1] * r[1], l[2] * r[2], l[3] * r[3]);
+			Check(failures, $"group {group}, Multiply {Show(all[k])}; {Show(other)}", ToLanes(product), l[0] * r[0], l[1] * r[1], l[2] * r[2], l[3] * r[3]);
+
+			Field25519x8Avx512 FromLanes(Field25519[] lanes)
+			{
+				return CreateGroup(lanes, other, group);
+			}
 		}
 
 		await Assert.That(failures).IsEmpty();
+
+		Field25519[] ToLanes(Field25519x8Avx512 value)
+		{
+			return ExtractGroup(value, group);
+		}
 	}
 
 	// Lanes of 2^255 − 1 (every limb 2^51 − 1) and zero, in the orders that drive each step to its bounds, then tight elements of every kind.

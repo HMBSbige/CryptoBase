@@ -3,6 +3,7 @@ using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.X509;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using static CryptoBase.Tests.Signatures.SignatureTestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -370,6 +371,7 @@ public class TrustAnchorCertificatePoliciesTest
 	// RFC 5280, Sec. 4.2.1.4: the qualifiers that it defines may be in a critical extension, with an explicitText longer than its 200 characters, which the section asks users to accept.
 	[Test]
 	[MethodDataSource(nameof(InterpretedQualifiers))]
+	[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "The case names the test in the results.")]
 	public async Task AcceptsAnInterpretedQualifierInACriticalExtension(string @case, byte[] qualifier)
 	{
 		using Authority root = Authority.CreateRoot();
@@ -418,7 +420,7 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertInvalid(await Validate([root.Certificate], [leafOfCritical, critical.Certificate]), [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, leafOfCritical, critical.Certificate, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [leafOfCritical, critical.Certificate]), [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, @case, [leafOfCritical, critical.Certificate, root.Certificate]);
 			await AssertValid(await Validate([root.Certificate], [leafOfNoncritical, noncritical.Certificate]), leafOfNoncritical, noncritical.Certificate, root.Certificate);
 		}
 	}

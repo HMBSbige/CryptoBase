@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 namespace CryptoBase.X509;
@@ -493,6 +494,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// <inheritdoc />
 	/// <exception cref="ObjectDisposedException">The validator has been disposed.</exception>
 	/// <exception cref="InvalidOperationException"><see cref="RevocationMode" /> is <see cref="X509RevocationMode.Online" /> and <see cref="Retriever" /> is <see langword="null" />, or the importer of public keys returned <see langword="null" />.</exception>
+	[SuppressMessage("Usage", "CA1849:Call async methods when in an async method", Justification = "Without retrieval or revocation checks the search never waits, and Run spares it the state machine of RunAsync.")]
 	public ValueTask<CertificateValidationResult> ValidateAsync(CertificateValidationContext context, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(context);

@@ -82,13 +82,9 @@ internal sealed class FailingReadMemoryStream : MemoryStream
 }
 
 /// <summary>A memory stream whose reads past the end fill the buffer, as a failing decoder may, and then throw <see cref="IOException" />.</summary>
-internal sealed class FailingAtEndMemoryStream : MemoryStream
+internal sealed class FailingAtEndMemoryStream(byte[] buffer) : MemoryStream(buffer, false)
 {
 	public const byte Garbage = 0x5A;
-
-	public FailingAtEndMemoryStream(byte[] buffer) : base(buffer, false)
-	{
-	}
 
 	public override int Read(Span<byte> buffer)
 	{

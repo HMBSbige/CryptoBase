@@ -1046,20 +1046,12 @@ public class PlatformRsaKeyTest
 	// A platform key whose signatures a test controls, as a device's may differ: one that refuses RSASSA-PSS or makes it with the largest salt, or one whose signatures are corrupt.
 	// It counts the signatures that it is asked for.
 	// Without a private exponent, it only reports its public key.
-	private sealed class TestRsa : RSA
+	private sealed class TestRsa(RSAParameters parameters, PssBehavior pss = PssBehavior.Sign, bool corrupt = false) : RSA
 	{
-		private readonly RSAParameters _parameters;
-		private readonly PssBehavior _pss;
-		private readonly bool _corrupt;
-		private readonly RSA? _key;
-
-		public TestRsa(RSAParameters parameters, PssBehavior pss = PssBehavior.Sign, bool corrupt = false)
-		{
-			_parameters = parameters;
-			_pss = pss;
-			_corrupt = corrupt;
-			_key = parameters.D is null ? null : Create(parameters);
-		}
+		private readonly RSAParameters _parameters = parameters;
+		private readonly PssBehavior _pss = pss;
+		private readonly bool _corrupt = corrupt;
+		private readonly RSA? _key = parameters.D is null ? null : Create(parameters);
 
 		public int PssRequests { get; private set; }
 

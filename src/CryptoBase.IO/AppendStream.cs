@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace CryptoBase.IO;
 
 /// <summary>Provides a pass-through stream that appends every byte read from or written to the inner stream to an incremental algorithm.</summary>
@@ -157,6 +159,7 @@ public abstract class AppendStream<TAlgorithm> : Stream where TAlgorithm : class
 	}
 
 	/// <inheritdoc />
+	[SuppressMessage("Usage", "CA1849:Call async methods when in an async method", Justification = "GetResult runs only on a ValueTask that has completed, which it must consume to release its source.")]
 	public sealed override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);

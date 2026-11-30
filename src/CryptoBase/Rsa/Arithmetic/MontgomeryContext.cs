@@ -7,17 +7,11 @@ namespace CryptoBase.Rsa.Arithmetic;
 // The modulus may be secret: nothing depends on its value but the result, and only LimbCount decides the sizes.
 // Instances are immutable until Reset or Dispose, which erases them, so that the other methods may run concurrently.
 // Methods take inputs that do not overlap their outputs unless they say otherwise, and erase the temporary storage they use.
-internal abstract class MontgomeryContext : IDisposable
+internal abstract class MontgomeryContext(int limbCount, int digitCount) : IDisposable
 {
-	protected MontgomeryContext(int limbCount, int digitCount)
-	{
-		LimbCount = limbCount;
-		DigitCount = digitCount;
-	}
+	internal int LimbCount { get; } = limbCount;
 
-	internal int LimbCount { get; }
-
-	internal int DigitCount { get; }
+	internal int DigitCount { get; } = digitCount;
 
 	// The limbs of n.
 	internal abstract ReadOnlySpan<ulong> Modulus { get; }

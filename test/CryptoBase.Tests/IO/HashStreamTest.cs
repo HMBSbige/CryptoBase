@@ -1,6 +1,7 @@
 using CryptoBase.Abstractions.Hashes;
 using CryptoBase.Hashes.Blake3;
 using CryptoBase.IO;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.IO.StreamTestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -349,6 +350,7 @@ public class HashStreamTest
 	/// <summary>SHA-256 whose disposal throws.</summary>
 	private sealed class DisposeFailingHasher : IHashAlgorithm<DisposeFailingHasher>
 	{
+		[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Dispose disposes it before it throws.")]
 		private readonly Sha256Hasher _inner = Sha256Hasher.Create();
 
 		public static int HashLength => Sha256Hasher.HashLength;

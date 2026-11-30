@@ -12,20 +12,15 @@ namespace CryptoBase.SpeedTest.Workloads;
 /// <remarks>
 /// A derived class supplies the two operations; the call through them costs nothing next to the public key operations.
 /// </remarks>
-internal abstract class PublicKeyEncryptionWorkload : Workload
+internal abstract class PublicKeyEncryptionWorkload(bool decrypt) : Workload
 {
 	protected const int MessageLength = 32;
 
-	private readonly bool _decrypt;
+	private readonly bool _decrypt = decrypt;
 	private readonly byte[] _plaintext = TestData.Random(MessageLength);
 	private byte[] _ciphertext = [];
 	private byte[] _newCiphertext = [];
 	private byte[] _decrypted = [];
-
-	protected PublicKeyEncryptionWorkload(bool decrypt)
-	{
-		_decrypt = decrypt;
-	}
 
 	public override void Verify()
 	{

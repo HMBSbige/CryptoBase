@@ -500,7 +500,7 @@ internal static class X509TestUtils
 
 		public void Dispose()
 		{
-			_listener.Stop();
+			_listener.Dispose();
 
 			lock (_sockets)
 			{
