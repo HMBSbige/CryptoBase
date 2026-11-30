@@ -53,6 +53,12 @@ public class Crc32Test<T> where T : unmanaged, IHashCore<T>
 	}
 
 	[Test]
+	public Task HashDataRejectsShortDestinationWithoutWriting()
+	{
+		return HashAlgorithmTest.VerifyShortHashDataDestination<HashAlgorithm<T>>();
+	}
+
+	[Test]
 	[MethodDataSource(nameof(Vectors))]
 	public Task KnownVectors(string value, string expected)
 	{

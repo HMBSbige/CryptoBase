@@ -58,10 +58,10 @@ internal struct Blake2bState
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static void HashData(ReadOnlySpan<byte> source, Span<byte> destination, int hashLength)
+	internal static int HashData(ReadOnlySpan<byte> source, Span<byte> destination, int hashLength)
 	{
 		Debug.Assert(hashLength is > 0 and <= MaxHashSizeInBytes);
-		Debug.Assert(destination.Length >= hashLength);
+		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, hashLength, nameof(destination));
 
 		Unsafe.SkipInit(out InlineArray8<ulong> stateBuffer);
 		Span<ulong> state = stateBuffer;
@@ -87,6 +87,7 @@ internal struct Blake2bState
 		}
 
 		MemoryMarshal.AsBytes(state).Slice(0, hashLength).CopyTo(destination);
+		return hashLength;
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

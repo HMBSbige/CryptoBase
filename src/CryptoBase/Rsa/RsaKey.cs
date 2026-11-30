@@ -518,7 +518,7 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 	}
 
 	// RSASSA-PKCS1-V1_5-SIGN (RFC 8017, Sec. 8.2.1) with a DigestInfo with NULL parameters; destination is at least k bytes long, and receives the signature only once it has been checked.
-	private static int SignPkcs1Core<THash>(RsaPrivateOperation privateKey, ReadOnlySpan<byte> digestInfo, ReadOnlySpan<byte> message, Span<byte> destination) where THash : unmanaged, IHashCore<THash>
+	private static int SignPkcs1Core<THash>(RsaPrivateOperation privateKey, ReadOnlySpan<byte> digestInfo, ReadOnlySpan<byte> message, Span<byte> destination) where THash : IOneShotHashAlgorithm
 	{
 		int length = privateKey.PublicKey.ModulusLength;
 		Span<byte> hash = stackalloc byte[RsaPadding.MaxHashLength].Slice(0, THash.HashLength);
@@ -531,7 +531,7 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 	}
 
 	// RSASSA-PSS-SIGN (RFC 8017, Sec. 8.1.1) with a salt that fits; destination as for RSASSA-PKCS1-v1_5.
-	private static int SignPssCore<THash>(RsaPrivateOperation privateKey, ReadOnlySpan<byte> message, ReadOnlySpan<byte> salt, Span<byte> destination) where THash : unmanaged, IHashCore<THash>
+	private static int SignPssCore<THash>(RsaPrivateOperation privateKey, ReadOnlySpan<byte> message, ReadOnlySpan<byte> salt, Span<byte> destination) where THash : IOneShotHashAlgorithm
 	{
 		int length = privateKey.PublicKey.ModulusLength;
 		Span<byte> hash = stackalloc byte[RsaPadding.MaxHashLength].Slice(0, THash.HashLength);
@@ -544,7 +544,7 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 	}
 
 	// RSASSA-PKCS1-V1_5-VERIFY (RFC 8017, Sec. 8.2.2), for a DigestInfo with NULL parameters or without them.
-	private bool VerifyPkcs1Core<THash>(ReadOnlySpan<byte> digestInfo, ReadOnlySpan<byte> digestInfoWithoutParameters, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature) where THash : unmanaged, IHashCore<THash>
+	private bool VerifyPkcs1Core<THash>(ReadOnlySpan<byte> digestInfo, ReadOnlySpan<byte> digestInfoWithoutParameters, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature) where THash : IOneShotHashAlgorithm
 	{
 		// Steps 1 and 2: RSAVP1 (Sec. 5.2.2) on a signature as long as the modulus, whose representative is below it.
 		int length = _publicKey.ModulusLength;
@@ -562,7 +562,7 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 	}
 
 	// RSASSA-PSS-VERIFY (RFC 8017, Sec. 8.1.2).
-	private bool VerifyPssCore<THash>(ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature, int saltLength) where THash : unmanaged, IHashCore<THash>
+	private bool VerifyPssCore<THash>(ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature, int saltLength) where THash : IOneShotHashAlgorithm
 	{
 		// Steps 1 and 2a to 2b, as for RSASSA-PKCS1-v1_5; EMSA-PSS-VERIFY takes the I2OSP of step 2c.
 		int length = _publicKey.ModulusLength;
@@ -596,7 +596,7 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 		return privateKey;
 	}
 
-	private int GetMaxOaepPlaintextLengthCore<THash, TMgfHash>() where THash : unmanaged, IHmacHashCore<THash> where TMgfHash : unmanaged, IHmacHashCore<TMgfHash>
+	private int GetMaxOaepPlaintextLengthCore<THash, TMgfHash>() where THash : IOneShotHashAlgorithm where TMgfHash : IOneShotHashAlgorithm
 	{
 		if (!_allowsEncryption)
 		{

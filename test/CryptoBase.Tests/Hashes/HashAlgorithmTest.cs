@@ -148,10 +148,14 @@ public class HashAlgorithmTest
 		written = hashAlgorithm.GetCurrentHash(destination);
 		await AssertOutput(destination, emptyExpected, written);
 
-		byte[] sourceCopy = (byte[])source.Clone();
-		PrepareDestination(shortDestination);
-		await Assert.That(() => TAlgorithm.HashData(source, shortDestination)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
-		await Assert.That(shortDestination).All(static value => value is DestinationSentinel);
-		await Assert.That(source).IsEquivalentTo(sourceCopy, CollectionOrdering.Matching);
+		await VerifyShortHashDataDestination<TAlgorithm>();
+	}
+
+	internal static async Task VerifyShortHashDataDestination<TAlgorithm>() where TAlgorithm : IOneShotHashAlgorithm
+	{
+		byte[] buffer = CreateGuardedBuffer(1, TAlgorithm.HashLength);
+		await Assert.That(() => TAlgorithm.HashData(buffer.AsSpan(0, 1), buffer.AsSpan(1, TAlgorithm.HashLength - 1)))
+			.ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
+		await Assert.That(buffer).All(static value => value is DestinationSentinel);
 	}
 }

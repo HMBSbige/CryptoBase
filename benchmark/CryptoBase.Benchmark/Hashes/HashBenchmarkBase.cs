@@ -46,7 +46,7 @@ public abstract class BouncyCastleHashBenchmark<TCryptoBase, TBouncyCastle>
 	public void Setup()
 	{
 		Input = RandomNumberGenerator.GetBytes(ByteLength);
-		Hash = new byte[HashAlgorithm<TCryptoBase>.HashLength];
+		Hash = new byte[TCryptoBase.HashLength];
 
 		BouncyCastle();
 		byte[] expected = (byte[])Hash.Clone();

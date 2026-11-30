@@ -41,6 +41,16 @@ public partial struct Sha1Core : IHmacHashCore<Sha1Core>
 	}
 
 	/// <inheritdoc />
+	public static int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, HashLength, nameof(destination));
+		Initialize(out Sha1Core core);
+		core.Append(source);
+		core.Finalize(destination);
+		return HashLength;
+	}
+
+	/// <inheritdoc />
 	public void Append(ReadOnlySpan<byte> source)
 	{
 		int bufferedLength = (int)(_byteCount & BlockSizeInBytes - 1);

@@ -13,7 +13,11 @@ public interface IOneShotHashAlgorithm
 	/// <summary>
 	/// Computes the hash of <paramref name="source" />.
 	/// </summary>
-	/// <remarks>On failure, <paramref name="destination" /> remains unchanged.</remarks>
+	/// <remarks>
+	/// The input and output may overlap.
+	/// Only the first <see cref="HashLength" /> bytes of <paramref name="destination" /> are written.
+	/// On failure, <paramref name="destination" /> remains unchanged.
+	/// </remarks>
 	/// <param name="source">The data to hash.</param>
 	/// <param name="destination">The output buffer.</param>
 	/// <returns>The value of <see cref="HashLength" />.</returns>

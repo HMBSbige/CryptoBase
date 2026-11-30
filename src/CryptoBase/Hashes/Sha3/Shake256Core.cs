@@ -17,9 +17,9 @@ public struct Shake256Core : IXofCore<Shake256Core>
 		return default;
 	}
 
-	// The one-shot computation for Xof<TCore>.HashData.
+	/// <inheritdoc />
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static void HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	public static void HashData(ReadOnlySpan<byte> source, Span<byte> destination)
 	{
 		KeccakSponge<KeccakRate136>.HashData(source, destination, KeccakDomainSeparator.Shake);
 	}

@@ -1,7 +1,6 @@
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using CryptoBase.Abstractions.Hashes;
-using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha1;
 using CryptoBase.Hashes.Sha2;
 using CryptoBase.Kdf;
@@ -82,8 +81,8 @@ public abstract class HkdfBenchmarkBase<TCore>(HashAlgorithmName hashAlgorithm) 
 		_ikm = RandomNumberGenerator.GetBytes(ByteLength);
 		_salt = RandomNumberGenerator.GetBytes(TCore.HmacBlockSize);
 		_info = RandomNumberGenerator.GetBytes(80);
-		_prk = new byte[HashAlgorithm<TCore>.HashLength];
-		_output = new byte[2 * HashAlgorithm<TCore>.HashLength + 1];
+		_prk = new byte[TCore.HashLength];
+		_output = new byte[2 * TCore.HashLength + 1];
 	}
 
 	[Benchmark(Baseline = true)]
@@ -132,7 +131,7 @@ public class Hkdf64BlockCountBenchmark
 		_ikm = RandomNumberGenerator.GetBytes(256);
 		_salt = RandomNumberGenerator.GetBytes(Sha256Core.HmacBlockSize);
 		_info = RandomNumberGenerator.GetBytes(80);
-		_output = new byte[BlockCount * HashAlgorithm<Sha256Core>.HashLength];
+		_output = new byte[BlockCount * Sha256Core.HashLength];
 	}
 
 	[Benchmark(Baseline = true)]
@@ -178,7 +177,7 @@ public class HkdfTls13Benchmark
 		_ikm = RandomNumberGenerator.GetBytes(32);
 		_salt = RandomNumberGenerator.GetBytes(32);
 		_info = RandomNumberGenerator.GetBytes(50);
-		_prk = new byte[HashAlgorithm<Sha256Core>.HashLength];
+		_prk = new byte[Sha256Core.HashLength];
 		_output = new byte[32];
 
 		BclExtract();
@@ -327,8 +326,8 @@ public class Hkdf128BlockCountBenchmark
 		_ikm = RandomNumberGenerator.GetBytes(256);
 		_salt = RandomNumberGenerator.GetBytes(Sha512Core.HmacBlockSize);
 		_info = RandomNumberGenerator.GetBytes(80);
-		_sha384Output = new byte[BlockCount * HashAlgorithm<Sha384Core>.HashLength];
-		_sha512Output = new byte[BlockCount * HashAlgorithm<Sha512Core>.HashLength];
+		_sha384Output = new byte[BlockCount * Sha384Core.HashLength];
+		_sha512Output = new byte[BlockCount * Sha512Core.HashLength];
 	}
 
 	[Benchmark(Baseline = true)]
@@ -380,7 +379,7 @@ public abstract class HkdfOverlapBenchmarkBase<TCore>(HashAlgorithmName hashAlgo
 	[GlobalSetup]
 	public void Setup()
 	{
-		_prk = RandomNumberGenerator.GetBytes(HashAlgorithm<TCore>.HashLength);
+		_prk = RandomNumberGenerator.GetBytes(TCore.HashLength);
 		int bufferLength = Math.Max(InfoLength, OutputLength);
 		_cryptoBaseBuffer = new byte[bufferLength];
 		_bclBuffer = new byte[bufferLength];

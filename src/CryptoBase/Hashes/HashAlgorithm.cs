@@ -1,6 +1,3 @@
-using CryptoBase.Hashes.Blake2;
-using CryptoBase.Hashes.Sha3;
-
 namespace CryptoBase.Hashes;
 
 /// <summary>
@@ -27,63 +24,9 @@ public sealed class HashAlgorithm<TCore> : IHashAlgorithm<HashAlgorithm<TCore>> 
 	}
 
 	/// <inheritdoc />
-	[MethodImpl(MethodImplOptions.NoInlining)]
 	public static int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
 	{
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, TCore.HashLength, nameof(destination));
-
-		if (UseBlake2bHashData())
-		{
-			Blake2bState.HashData(source, destination, TCore.HashLength);
-			return TCore.HashLength;
-		}
-
-		if (TryHashDataSha3(source, destination))
-		{
-			return TCore.HashLength;
-		}
-
-		TCore.Initialize(out TCore state);
-		state.Append(source);
-		state.Finalize(destination);
-		return TCore.HashLength;
-	}
-
-	// Keep the type checks out of HashData's IL budget so other hash cores retain their inlined finalization.
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private static bool UseBlake2bHashData()
-	{
-		return typeof(TCore) == typeof(Blake2b256Core) || typeof(TCore) == typeof(Blake2b512Core);
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private static bool TryHashDataSha3(ReadOnlySpan<byte> source, Span<byte> destination)
-	{
-		if (typeof(TCore) == typeof(Sha3_224Core))
-		{
-			Sha3_224Core.HashData(source, destination);
-			return true;
-		}
-
-		if (typeof(TCore) == typeof(Sha3_256Core))
-		{
-			Sha3_256Core.HashData(source, destination);
-			return true;
-		}
-
-		if (typeof(TCore) == typeof(Sha3_384Core))
-		{
-			Sha3_384Core.HashData(source, destination);
-			return true;
-		}
-
-		if (typeof(TCore) == typeof(Sha3_512Core))
-		{
-			Sha3_512Core.HashData(source, destination);
-			return true;
-		}
-
-		return false;
+		return TCore.HashData(source, destination);
 	}
 
 	/// <inheritdoc />

@@ -107,7 +107,7 @@ internal static class HashAlgorithmTestUtils
 		return HashAlgorithmTestUtils<HashAlgorithm<T>>.VerifyIncrementalBlockBatch(length, sourceOffset, blockSize, oracle);
 	}
 
-	internal static byte[] CreateDestination<T>() where T : unmanaged, IIncrementalHashCore
+	internal static byte[] CreateDestination<T>() where T : IOneShotHashAlgorithm
 	{
 		return new byte[T.HashLength + 1];
 	}

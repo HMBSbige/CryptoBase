@@ -18,6 +18,27 @@ public interface IXofCore<out TSelf> where TSelf : unmanaged, IXofCore<TSelf>
 	static abstract TSelf Create();
 
 	/// <summary>
+	/// Computes the output for <paramref name="source" /> and fills <paramref name="destination" />.
+	/// </summary>
+	/// <remarks>
+	/// The input and output may overlap.
+	/// Must not fail.
+	/// </remarks>
+	/// <param name="source">The data to hash.</param>
+	/// <param name="destination">The buffer that receives the output.</param>
+	static virtual void HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	{
+		if (destination.IsEmpty)
+		{
+			return;
+		}
+
+		TSelf core = TSelf.Create();
+		core.Append(source);
+		core.Read(destination);
+	}
+
+	/// <summary>
 	/// Appends <paramref name="source" /> to the current input.
 	/// </summary>
 	/// <remarks>Must not fail, and must not be called after <see cref="Read" />.</remarks>

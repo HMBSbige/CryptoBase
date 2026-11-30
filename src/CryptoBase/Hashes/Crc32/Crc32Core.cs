@@ -18,6 +18,16 @@ public struct Crc32Core : IHashCore<Crc32Core>
 	}
 
 	/// <inheritdoc />
+	public static int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, HashLength, nameof(destination));
+		Initialize(out Crc32Core core);
+		core.Append(source);
+		core.Finalize(destination);
+		return HashLength;
+	}
+
+	/// <inheritdoc />
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Append(ReadOnlySpan<byte> source)
 	{

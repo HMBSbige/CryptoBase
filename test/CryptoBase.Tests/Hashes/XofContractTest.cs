@@ -198,8 +198,37 @@ public class XofContractTest<T> where T : class, IXof<T>
 	}
 }
 
-internal static class XofContractTest
+public class XofContractTest
 {
+	[Test]
+	public Task DefaultHashDataUsesIncrementalCore()
+	{
+		return AssertWrites([9, 9, 9], output => Xof<SumXofCore>.HashData([3, 5], output));
+	}
+
+	private struct SumXofCore : IXofCore<SumXofCore>
+	{
+		private byte _sum;
+
+		public static SumXofCore Create()
+		{
+			return new SumXofCore { _sum = 1 };
+		}
+
+		public void Append(ReadOnlySpan<byte> source)
+		{
+			foreach (byte value in source)
+			{
+				_sum += value;
+			}
+		}
+
+		public readonly void Read(Span<byte> destination)
+		{
+			destination.Fill(_sum);
+		}
+	}
+
 	internal static int BlockLength<T>()
 	{
 		if (typeof(T) == typeof(Xof<Shake128Core>) || typeof(T) == typeof(CShake128Xof))

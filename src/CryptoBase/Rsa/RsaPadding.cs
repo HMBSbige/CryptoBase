@@ -1,4 +1,3 @@
-using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha2;
 using CryptoBase.Platform;
 
@@ -19,7 +18,7 @@ internal static class RsaPadding
 	}
 
 	// destination is at least the hash long.
-	internal static void Hash<THash>(ReadOnlySpan<byte> source, Span<byte> destination) where THash : unmanaged, IHashCore<THash>
+	internal static void Hash<THash>(ReadOnlySpan<byte> source, Span<byte> destination) where THash : IOneShotHashAlgorithm
 	{
 		if (typeof(THash) == typeof(Sha256Core) && PlatformSha256.IsPreferredFor(source.Length))
 		{
@@ -27,7 +26,7 @@ internal static class RsaPadding
 			return;
 		}
 
-		HashAlgorithm<THash>.HashData(source, destination);
+		THash.HashData(source, destination);
 	}
 
 	// EMSA-PKCS1-v1_5-ENCODE (RFC 8017, Sec. 9.2): EM = 0x00 ‖ 0x01 ‖ PS ‖ 0x00 ‖ T, where T is digestInfo followed by hash and encoded has k ≥ tLen + 11 bytes.
@@ -46,7 +45,7 @@ internal static class RsaPadding
 
 	// EMSA-PSS-ENCODE (RFC 8017, Sec. 9.1.1) of mHash with MGF1, both with THash, and salt, for emBits = modBits − 1: EM fills the last emLen bytes of encoded, after a zero byte where emLen = k − 1.
 	// The caller has checked that emLen ≥ hLen + sLen + 2 (step 3).
-	internal static void EncodePss<THash>(ReadOnlySpan<byte> mHash, ReadOnlySpan<byte> salt, int modulusBits, Span<byte> encoded) where THash : unmanaged, IHashCore<THash>
+	internal static void EncodePss<THash>(ReadOnlySpan<byte> mHash, ReadOnlySpan<byte> salt, int modulusBits, Span<byte> encoded) where THash : IOneShotHashAlgorithm
 	{
 		int hashLength = THash.HashLength;
 		int emBits = modulusBits - 1;
@@ -73,7 +72,7 @@ internal static class RsaPadding
 	}
 
 	// EMSA-PSS-VERIFY (RFC 8017, Sec. 9.1.2) of mHash with MGF1, both with THash, and sLen = saltLength, for emBits = modBits − 1, on the k bytes that RSAVP1 gives; encoded is changed.
-	internal static bool IsPssEncoding<THash>(ReadOnlySpan<byte> mHash, Span<byte> encoded, int modulusBits, int saltLength) where THash : unmanaged, IHashCore<THash>
+	internal static bool IsPssEncoding<THash>(ReadOnlySpan<byte> mHash, Span<byte> encoded, int modulusBits, int saltLength) where THash : IOneShotHashAlgorithm
 	{
 		int hashLength = THash.HashLength;
 		int emBits = modulusBits - 1;
@@ -116,7 +115,7 @@ internal static class RsaPadding
 	}
 
 	// destination = Hash(0x00 × 8 ‖ mHash ‖ salt), the hash of M' (RFC 8017, Sec. 9.1.1, step 5), for a salt no longer than the hash.
-	private static void HashPrefixed<THash>(ReadOnlySpan<byte> mHash, ReadOnlySpan<byte> salt, Span<byte> destination) where THash : unmanaged, IHashCore<THash>
+	private static void HashPrefixed<THash>(ReadOnlySpan<byte> mHash, ReadOnlySpan<byte> salt, Span<byte> destination) where THash : IOneShotHashAlgorithm
 	{
 		Span<byte> prefixed = stackalloc byte[8 + 2 * MaxHashLength].Slice(0, 8 + mHash.Length + salt.Length);
 
@@ -127,7 +126,7 @@ internal static class RsaPadding
 	}
 
 	// destination ^= MGF1(seed, destination.Length) with THash (RFC 8017, Appendix B.2.1); seed is as long as the hash.
-	private static void Mgf1Xor<THash>(ReadOnlySpan<byte> seed, Span<byte> destination) where THash : unmanaged, IHashCore<THash>
+	private static void Mgf1Xor<THash>(ReadOnlySpan<byte> seed, Span<byte> destination) where THash : IOneShotHashAlgorithm
 	{
 		int hashLength = THash.HashLength;
 		Span<byte> input = stackalloc byte[MaxHashLength + 4].Slice(0, seed.Length + 4);

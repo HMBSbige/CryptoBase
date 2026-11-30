@@ -25,11 +25,11 @@ public struct Sha3_224Core : IHmacHashCore<Sha3_224Core>
 		core = default;
 	}
 
-	// The one-shot computation for HashAlgorithm<TCore>.HashData, whose destination is already checked.
+	/// <inheritdoc />
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static void HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	public static int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
 	{
-		KeccakSponge<KeccakRate144>.HashData(source, destination.Slice(0, HashSizeInBytes), KeccakDomainSeparator.Sha3);
+		return KeccakSponge<KeccakRate144>.HashSha3(source, destination, HashLength);
 	}
 
 	/// <inheritdoc />

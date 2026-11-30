@@ -72,6 +72,16 @@ public partial struct MD5Core : IHmacHashCore<MD5Core>
 	}
 
 	/// <inheritdoc />
+	public static int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, HashLength, nameof(destination));
+		Initialize(out MD5Core core);
+		core.Append(source);
+		core.Finalize(destination);
+		return HashLength;
+	}
+
+	/// <inheritdoc />
 	public void Append(ReadOnlySpan<byte> source)
 	{
 		int bufferedLength = (int)(_byteCount & BlockSizeInBytes - 1);

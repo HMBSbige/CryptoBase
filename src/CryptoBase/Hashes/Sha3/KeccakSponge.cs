@@ -120,6 +120,14 @@ internal struct KeccakSponge<TRate> where TRate : IKeccakRate
 		AbsorbBlocks(MemoryMarshal.AsBytes(new ReadOnlySpan<ulong>(in bytes)).Slice(0, length), position, bytesNeeded);
 	}
 
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal static int HashSha3(ReadOnlySpan<byte> source, Span<byte> destination, int hashLength)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, hashLength, nameof(destination));
+		HashData(source, destination.Slice(0, hashLength), KeccakDomainSeparator.Sha3);
+		return hashLength;
+	}
+
 	// Absorbs source, pads it and squeezes destination, starting from the zero state.
 	// All input is absorbed before any output is written, so the two may overlap.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]

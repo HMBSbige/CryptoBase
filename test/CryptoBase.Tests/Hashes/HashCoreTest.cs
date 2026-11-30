@@ -1,4 +1,5 @@
 using CryptoBase.Abstractions.Hashes;
+using CryptoBase.Hashes;
 using CryptoBase.Hashes.Blake2;
 using CryptoBase.Hashes.MD5;
 using CryptoBase.Hashes.Sha1;
@@ -54,6 +55,12 @@ public class HashCoreTest<T> where T : unmanaged, IHashCore<T>
 	public static IEnumerable<(int, int, int)> IncrementalBatchCases => HashIncrementalBatchCases(Case.BlockSize);
 
 	[Test]
+	public Task HashDataRejectsShortDestinationWithoutWriting()
+	{
+		return HashAlgorithmTest.VerifyShortHashDataDestination<HashAlgorithm<T>>();
+	}
+
+	[Test]
 	[MethodDataSource(nameof(BoundaryLengths))]
 	public Task BlockBoundaries(int length)
 	{
@@ -90,5 +97,57 @@ public class HashCoreTest<T> where T : unmanaged, IHashCore<T>
 	{
 		int rate = KeccakReference.Sha3Rate(hashLength);
 		return (rate, RateBlockAndPaddingLengths(rate), source => Sha3TestUtils.Hash(hashLength, source));
+	}
+}
+
+public class HashCoreTest
+{
+	[Test]
+	public async Task DefaultHashDataUsesIncrementalCore()
+	{
+		byte[] destination = new byte[3];
+		int written = HashAlgorithm<SumHashCore>.HashData([3, 5], destination);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(written).IsEqualTo(SumHashCore.HashLength);
+			await Assert.That(destination).IsEquivalentTo((byte[])[9, 2, 0]);
+		}
+	}
+
+	[Test]
+	public Task DefaultHashDataRejectsShortDestinationWithoutWriting()
+	{
+		return HashAlgorithmTest.VerifyShortHashDataDestination<HashAlgorithm<SumHashCore>>();
+	}
+
+	private struct SumHashCore : IHashCore<SumHashCore>
+	{
+		private byte _sum;
+		private byte _length;
+
+		public static int HashLength => 2;
+
+		public static void Initialize(out SumHashCore core)
+		{
+			core = new SumHashCore { _sum = 1 };
+		}
+
+		public void Append(ReadOnlySpan<byte> source)
+		{
+			foreach (byte value in source)
+			{
+				_sum += value;
+			}
+
+			_length += (byte)source.Length;
+		}
+
+		public readonly void Finalize(Span<byte> destination)
+		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, HashLength, nameof(destination));
+			destination[0] = _sum;
+			destination[1] = _length;
+		}
 	}
 }

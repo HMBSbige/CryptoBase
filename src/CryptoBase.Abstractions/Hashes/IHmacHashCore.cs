@@ -9,6 +9,6 @@ public interface IHmacHashCore<TSelf> : IHashCore<TSelf> where TSelf : unmanaged
 	/// <summary>
 	/// Gets the HMAC input block size, in bytes.
 	/// </summary>
-	/// <remarks>Must be at least <see cref="IIncrementalHashCore.HashLength" />.</remarks>
+	/// <remarks>Must be at least <see cref="IOneShotHashAlgorithm.HashLength" />.</remarks>
 	static abstract int HmacBlockSize { get; }
 }

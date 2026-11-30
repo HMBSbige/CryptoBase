@@ -25,6 +25,12 @@ public struct Blake2b256Core : IHmacHashCore<Blake2b256Core>
 	}
 
 	/// <inheritdoc />
+	public static int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	{
+		return Blake2bState.HashData(source, destination, HashLength);
+	}
+
+	/// <inheritdoc />
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Append(ReadOnlySpan<byte> source)
 	{
