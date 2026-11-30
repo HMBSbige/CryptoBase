@@ -35,7 +35,7 @@ internal static partial class AlgorithmCatalog
 
 		foreach (AlgorithmEntry entry in entries)
 		{
-			if (!names.Add(entry.Name) || entry.Name != entry.Name.ToLowerInvariant() || entry.Operations.IsDefaultOrEmpty || entry.Operations.Distinct().Count() != entry.Operations.Length)
+			if (!names.Add(entry.Name) || entry.Name.AsSpan().ContainsAnyInRange('A', 'Z') || entry.Operations.IsDefaultOrEmpty || entry.Operations.Distinct().Count() != entry.Operations.Length)
 			{
 				throw new InvalidOperationException($"The catalog entry '{entry.Name}' is invalid or its name is taken.");
 			}
