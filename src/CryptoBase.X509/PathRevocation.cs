@@ -3,7 +3,7 @@ using System.Globalization;
 namespace CryptoBase.X509;
 
 // The revocation checks of the paths of one validation (RFC 5280, Sec. 6.3): the CRLs that the caller gave and, online, the OCSP responders and CRL distribution points of each certificate, retrieved within the budget.
-// The response that the peer stapled for its own certificate, if any, is instead the source for the edges from that certificate, after only the CRLs that the caller gave, which may revoke it.
+// The response that the peer stapled for its own certificate, if the validator uses it, is instead the source for the edges from that certificate, after only the CRLs that the caller gave, which may revoke it.
 // The search gives CheckAsync each path that passes every other check, and follows no edge again that it rejects.
 internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, RetrievalBudget budget, DateTimeOffset time, ReadOnlyMemory<byte> stapledResponse)
 {
@@ -117,7 +117,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 		return result;
 	}
 
-	// Whether the stapled response is the source for the edges from the certificate: those from the peer's, if the peer stapled one.
+	// Whether the stapled response is the source for the edges from the certificate: those from the peer's, if the search passed one.
 	private bool IsStapled(PathNode certificate)
 	{
 		return certificate.Role is PathRole.Leaf && !stapledResponse.IsEmpty;

@@ -91,7 +91,7 @@ internal sealed class CertificatePathSearch : IDisposable
 
 			if (validator.RevocationMode is not X509RevocationMode.NoCheck)
 			{
-				_revocation = new PathRevocation(validator, _budget, _time, context.StapledOcspResponse);
+				_revocation = new PathRevocation(validator, _budget, _time, validator.UsesStapledOcspResponse ? context.StapledOcspResponse : default);
 			}
 		}
 	}

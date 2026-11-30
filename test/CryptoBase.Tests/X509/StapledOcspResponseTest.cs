@@ -121,6 +121,17 @@ public class StapledOcspResponseTest
 		};
 	}
 
+	private static TrustAnchorCertificateValidator Ignoring(Authority root, X509RevocationMode mode, FakeRetriever? retriever = null, bool ignoreRevocationUnknown = false)
+	{
+		return new TrustAnchorCertificateValidator([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			Retriever = retriever,
+			RevocationMode = mode,
+			IgnoreRevocationUnknown = ignoreRevocationUnknown,
+			IgnoreStapledOcspResponse = true
+		};
+	}
+
 	[Test]
 	public async Task TheContextHasNoStapledResponseByDefault()
 	{
@@ -177,6 +188,17 @@ public class StapledOcspResponseTest
 			await Assert.That(contract.UsesStapledOcspResponse).IsEqualTo(expected);
 			await Assert.That(byDefault.UsesStapledOcspResponse).IsFalse();
 		}
+	}
+
+	[Test]
+	[Arguments(X509RevocationMode.Online)]
+	[Arguments(X509RevocationMode.Offline)]
+	public async Task UsesNoStapledResponseWhenItIgnoresIt(X509RevocationMode mode)
+	{
+		using Authority root = Authority.CreateRoot();
+		using TrustAnchorCertificateValidator validator = Ignoring(root, mode);
+
+		await Assert.That(validator.UsesStapledOcspResponse).IsFalse();
 	}
 
 	// In the order of the trust anchors, each name once, byte for byte: a name of another encoding is another name.
@@ -664,6 +686,40 @@ public class StapledOcspResponseTest
 				RevocationFlag = flag,
 				RevocationLists = lists
 			};
+		}
+	}
+
+	// No source gives the status of the peer's certificate, as without a stapled response.
+	[Test]
+	public async Task IgnoresAStapledResponseThatIsNotAcceptable()
+	{
+		using Authority root = Authority.CreateRoot();
+		Certificate leaf = root.IssueLeaf();
+		using TrustAnchorCertificateValidator softFail = Ignoring(root, X509RevocationMode.Offline, ignoreRevocationUnknown: true);
+		using TrustAnchorCertificateValidator hardFail = Ignoring(root, X509RevocationMode.Offline);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(await Validate(softFail, Garbage, leaf), leaf, root.Certificate);
+			await AssertInvalid(await Validate(hardFail, Garbage, leaf), [CertificateValidationError.RevocationUnknown], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+		}
+	}
+
+	// The peer's own responder decides, whatever the stapled response says.
+	[Test]
+	public async Task IgnoresTheStatusOfAStapledResponse()
+	{
+		using Authority root = Authority.CreateRoot();
+		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri])]);
+		byte[] good = Ocsp(leaf, root, TestOcsp.Good);
+		byte[] revoked = Ocsp(leaf, root, TestOcsp.Revoked(Now.AddHours(-1)));
+		using TrustAnchorCertificateValidator answersGood = Ignoring(root, X509RevocationMode.Online, new FakeRetriever { Responder = good });
+		using TrustAnchorCertificateValidator answersRevoked = Ignoring(root, X509RevocationMode.Online, new FakeRetriever { Responder = revoked });
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(await Validate(answersGood, revoked, leaf), leaf, root.Certificate);
+			await AssertInvalid(await Validate(answersRevoked, good, leaf), [CertificateValidationError.Revoked], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
 		}
 	}
 

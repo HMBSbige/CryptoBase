@@ -98,7 +98,7 @@ namespace CryptoBase.X509;
 /// if none is valid, the result reports the first path that was revoked, with <see cref="CertificateValidationError.Revoked" />, or otherwise the first whose status was not determined, with <see cref="CertificateValidationError.RevocationUnknown" />, or otherwise the first whose stapled response was not accepted, with <see cref="CertificateValidationError.InvalidOcspResponse" />.
 /// </para>
 /// <para>
-/// With such a <see cref="RevocationMode" />, <see cref="X509RevocationMode.Offline" /> included, the validator checks the OCSP response that the peer stapled, <see cref="CertificateValidationContext.StapledOcspResponse" />, and <see cref="UsesStapledOcspResponse" /> is <see langword="true" />.
+/// With such a <see cref="RevocationMode" />, <see cref="X509RevocationMode.Offline" /> included, and unless <see cref="IgnoreStapledOcspResponse" /> is set, the validator checks the OCSP response that the peer stapled, <see cref="CertificateValidationContext.StapledOcspResponse" />, and <see cref="UsesStapledOcspResponse" /> is <see langword="true" />.
 /// The response takes the place of the sources of the peer's certificate, its OCSP responders and CRL distribution points, which are not asked; only a CRL of <see cref="RevocationLists" /> that revokes the certificate decides before it.
 /// It is checked as a responder's response is, at the time of the validation (RFC 6960, Sec. 3.2): it must be signed by the issuer or by a delegated responder whose certificate the issuer issued for id-kp-OCSPSigning and that is valid at the time, with no clock skew (RFC 6960, Sec. 4.2.2.2);
 /// a response for the certificate must have a thisUpdate and a nextUpdate that include the time, within 5 minutes at each end (RFC 9919, Sec. 5);
@@ -108,7 +108,7 @@ namespace CryptoBase.X509;
 /// The response is checked even for a peer's certificate with a noRevAvail or ocsp-nocheck extension, on which <see cref="RevocationLists" /> has no effect.
 /// Its CertID names the issuer by the hashes of its name and key, so a candidate issuer that it does not name fails that path, and the validator tries the others.
 /// A peer's certificate that is a trust anchor is a path of its own, without a revocation check, and the response is not used.
-/// Without a stapled response, the peer's certificate is checked as the others are.
+/// Without a stapled response, or with <see cref="IgnoreStapledOcspResponse" />, the peer's certificate is checked as the others are.
 /// </para>
 /// <para>
 /// The validator caches what it retrieves once verified, in memory bounded in entries and bytes: for an hour, the certificates that a path used above the certificate whose URI gave them, without the others that the URI gave, and CRLs and OCSP responses until their nextUpdate.
@@ -343,7 +343,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// Gets how the revocation status of the certificates of a path is determined; <see cref="X509RevocationMode.NoCheck" /> by default, which does not check it.
 	/// </summary>
 	/// <remarks>
-	/// <see cref="X509RevocationMode.Offline" /> uses only <see cref="RevocationLists" /> and <see cref="CertificateValidationContext.StapledOcspResponse" />.
+	/// <see cref="X509RevocationMode.Offline" /> uses only <see cref="RevocationLists" /> and, unless <see cref="IgnoreStapledOcspResponse" /> is set, <see cref="CertificateValidationContext.StapledOcspResponse" />.
 	/// <see cref="X509RevocationMode.Online" /> also asks the OCSP responders of each certificate, then retrieves its CRLs, so it needs <see cref="Retriever" />.
 	/// <see cref="X509RevocationMode.NoCheck" /> ignores a stapled response, as <see cref="UsesStapledOcspResponse" /> says.
 	/// </remarks>
@@ -417,8 +417,21 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// Gets whether a revocation status that cannot be determined is accepted, soft-fail;
 	/// <see langword="false" /> by default, which fails that path, and gives <see cref="CertificateValidationError.RevocationUnknown" /> if no other is valid.
 	/// </summary>
-	/// <remarks>A certificate that a source revokes is refused either way.</remarks>
+	/// <remarks>
+	/// A certificate that a source revokes is refused either way.
+	/// A stapled response that the validator does not accept still fails the path; <see cref="IgnoreStapledOcspResponse" /> avoids that.
+	/// </remarks>
 	public bool IgnoreRevocationUnknown { get; init; }
+
+	/// <summary>
+	/// Gets whether the validator ignores <see cref="CertificateValidationContext.StapledOcspResponse" />, so that <see cref="UsesStapledOcspResponse" /> is <see langword="false" />; <see langword="false" /> by default.
+	/// </summary>
+	/// <remarks>
+	/// The peer's certificate is then checked as the others are.
+	/// A client that asks for a stapled response must abort the handshake on one that it does not accept (RFC 6066, Sec. 8), such as the tryLater that a server may staple when its OCSP responder fails, whatever <see cref="IgnoreRevocationUnknown" /> says;
+	/// with this set, a client that asks only if <see cref="UsesStapledOcspResponse" /> is <see langword="true" /> does not ask, which suits soft-fail.
+	/// </remarks>
+	public bool IgnoreStapledOcspResponse { get; init; }
 
 	/// <summary>
 	/// Gets whether issuers are not retrieved with <see cref="Retriever" />; <see langword="false" /> by default.
@@ -426,10 +439,10 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	public bool DisableCertificateDownloads { get; init; }
 
 	/// <summary>
-	/// Gets whether the validator checks <see cref="CertificateValidationContext.StapledOcspResponse" />: <see langword="true" /> unless <see cref="RevocationMode" /> is <see cref="X509RevocationMode.NoCheck" />.
+	/// Gets whether the validator checks <see cref="CertificateValidationContext.StapledOcspResponse" />: <see langword="true" /> unless <see cref="RevocationMode" /> is <see cref="X509RevocationMode.NoCheck" /> or <see cref="IgnoreStapledOcspResponse" /> is set.
 	/// </summary>
 	/// <remarks><see cref="X509RevocationMode.Offline" /> checks it too; the remarks of the class describe the check.</remarks>
-	public bool UsesStapledOcspResponse => RevocationMode is not X509RevocationMode.NoCheck;
+	public bool UsesStapledOcspResponse => RevocationMode is not X509RevocationMode.NoCheck && !IgnoreStapledOcspResponse;
 
 	/// <summary>
 	/// Gets the DER-encoded subject names of the trust anchors that the validator can use, those whose keys it imported and the policy accepts, in the order that the constructor was given them, each name once, byte for byte.
