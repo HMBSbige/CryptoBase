@@ -9,7 +9,10 @@ public interface IHashCore<TSelf> : IIncrementalHashCore where TSelf : unmanaged
 	/// <summary>
 	/// Initializes the supplied storage for a new hash computation.
 	/// </summary>
-	/// <remarks>Must not fail.</remarks>
+	/// <remarks>
+	/// The default value of a core is not initialized.
+	/// Must not fail.
+	/// </remarks>
 	/// <param name="core">The storage in which to initialize the core.</param>
 	static abstract void Initialize(out TSelf core);
 }
