@@ -182,6 +182,10 @@ public class CertificateValidationResultTest
 			await Assert.That(withPath).IsNotEqualTo(CertificateValidationResult.Create([CertificateValidationError.Expired], [SelfSignedP256()], CertificatePathEnd.TrustAnchor, "message"));
 			await Assert.That(withPath).IsNotEqualTo(CertificateValidationResult.Create([CertificateValidationError.Revoked], [certificate], CertificatePathEnd.TrustAnchor, "message"));
 			await Assert.That(CertificateValidationResult.Valid.Equals(null)).IsFalse();
+			await Assert.That(withPath == CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "message")).IsTrue();
+			await Assert.That(withPath != CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "message")).IsFalse();
+			await Assert.That(withPath == CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "other")).IsFalse();
+			await Assert.That(withPath != CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "other")).IsTrue();
 		}
 	}
 

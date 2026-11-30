@@ -204,4 +204,28 @@ public readonly struct CertificateValidationResult : IEquatable<CertificateValid
 	{
 		return HashCode.Combine(Error, Errors.Count, Path.Count, PathEnd, Message);
 	}
+
+	/// <summary>
+	/// Determines whether two results have the same errors, path, path end and message.
+	/// </summary>
+	/// <remarks>The paths must hold the same <see cref="Certificate" /> instances.</remarks>
+	/// <param name="left">The first result.</param>
+	/// <param name="right">The second result.</param>
+	/// <returns><see langword="true" /> if the results are equal; otherwise, <see langword="false" />.</returns>
+	public static bool operator ==(CertificateValidationResult left, CertificateValidationResult right)
+	{
+		return left.Equals(right);
+	}
+
+	/// <summary>
+	/// Determines whether two results differ in their errors, path, path end or message.
+	/// </summary>
+	/// <remarks>The paths must hold the same <see cref="Certificate" /> instances to be equal.</remarks>
+	/// <param name="left">The first result.</param>
+	/// <param name="right">The second result.</param>
+	/// <returns><see langword="true" /> if the results differ; otherwise, <see langword="false" />.</returns>
+	public static bool operator !=(CertificateValidationResult left, CertificateValidationResult right)
+	{
+		return !left.Equals(right);
+	}
 }
