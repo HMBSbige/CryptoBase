@@ -20,6 +20,10 @@ public sealed class PlatformSha256 : IHashAlgorithm<PlatformSha256>
 	/// <inheritdoc />
 	public static int HashLength => SHA256.HashSizeInBytes;
 
+	// The shortest source whose padding takes it to two blocks.
+	// Below it, on Windows, the managed core finishes the single block faster than a call to the platform.
+	private const int MinPreferredLengthOnWindows = 64 - 8;
+
 	// The shortest source whose padding takes it to four blocks.
 	// Below it, off Windows, the fixed cost of a call to the platform outweighs the SHA extensions.
 	private const int MinPreferredLength = 3 * 64 - 8;
@@ -32,14 +36,14 @@ public sealed class PlatformSha256 : IHashAlgorithm<PlatformSha256>
 	/// <param name="length">The length of the source, in bytes.</param>
 	/// <returns><see langword="true" /> if this type is expected to be faster; otherwise, <see langword="false" />.</returns>
 	/// <remarks>
-	/// It is <see langword="true" /> only on x86 and x64 processors with the SHA extensions: on Windows at any length, elsewhere from 184 bytes.
+	/// It is <see langword="true" /> only on x86 and x64 processors with the SHA extensions: on Windows from 56 bytes, elsewhere from 184 bytes.
 	/// </remarks>
 	/// <exception cref="ArgumentOutOfRangeException"><paramref name="length" /> is negative.</exception>
 	public static bool IsPreferredFor(int length)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(length);
 
-		return HasShaExtensions && (OperatingSystem.IsWindows() || length >= MinPreferredLength);
+		return HasShaExtensions && length >= (OperatingSystem.IsWindows() ? MinPreferredLengthOnWindows : MinPreferredLength);
 	}
 
 	/// <inheritdoc />

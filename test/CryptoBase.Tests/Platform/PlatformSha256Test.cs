@@ -23,16 +23,16 @@ public class PlatformSha256Test
 	}
 
 	[Test]
-	public async Task IsPreferredForNeedsX86ShaExtensionsAndOutsideWindows184Bytes()
+	public async Task IsPreferredForNeedsX86ShaExtensionsAndOnWindows56OrElsewhere184Bytes()
 	{
 		bool extensions = X86Base.IsSupported && (X86Base.CpuId(7, 0).Ebx & 1 << 29) is not 0;
-		bool anyLength = extensions && OperatingSystem.IsWindows();
+		int threshold = OperatingSystem.IsWindows() ? 56 : 184;
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(PlatformSha256.IsPreferredFor(0)).IsEqualTo(anyLength);
-			await Assert.That(PlatformSha256.IsPreferredFor(183)).IsEqualTo(anyLength);
-			await Assert.That(PlatformSha256.IsPreferredFor(184)).IsEqualTo(extensions);
+			await Assert.That(PlatformSha256.IsPreferredFor(0)).IsFalse();
+			await Assert.That(PlatformSha256.IsPreferredFor(threshold - 1)).IsFalse();
+			await Assert.That(PlatformSha256.IsPreferredFor(threshold)).IsEqualTo(extensions);
 			await Assert.That(PlatformSha256.IsPreferredFor(int.MaxValue)).IsEqualTo(extensions);
 			await Assert.That(static () => PlatformSha256.IsPreferredFor(-1)).Throws<ArgumentOutOfRangeException>().WithParameterName("length");
 		}
