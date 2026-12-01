@@ -32,6 +32,15 @@ public struct Sha256Core : IHmacHashCore<Sha256Core>
 	}
 
 	/// <inheritdoc />
+	public static int HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	{
+		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, HashLength, nameof(destination));
+		Initialize(out Sha256Core core);
+		core._state.HashData(source, destination, HashLength);
+		return HashLength;
+	}
+
+	/// <inheritdoc />
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Append(ReadOnlySpan<byte> source)
 	{

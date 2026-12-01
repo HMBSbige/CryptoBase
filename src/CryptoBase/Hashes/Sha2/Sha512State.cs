@@ -47,6 +47,37 @@ internal partial struct Sha512State : ISha2SoftwareRounds<ulong>
 		initialState.CopyTo(MemoryMarshal.CreateSpan(ref _h0, 8));
 	}
 
+	internal void HashData(ReadOnlySpan<byte> source, Span<byte> destination, int hashLengthInBytes)
+	{
+		_byteCount = (uint)source.Length;
+		int tailLength = source.Length & BlockSizeInBytes - 1;
+
+		if (X86Base.X64.IsSupported && Avx2.IsSupported && tailLength < LengthOffset)
+		{
+			// With an odd number of whole blocks, the last one goes with the padding block as an AVX2 pair.
+			tailLength += source.Length & BlockSizeInBytes;
+		}
+
+		int completeLength = source.Length - tailLength;
+		if (completeLength is not 0)
+		{
+			ProcessBlocks(source.Slice(0, completeLength));
+		}
+
+		ReadOnlySpan<byte> tail = source.Slice(completeLength);
+		if (X86Base.X64.IsSupported && Avx2.IsSupported && tailLength >= LengthOffset)
+		{
+			FinalizeTwoBlocks(tail);
+		}
+		else
+		{
+			tail.CopyTo(_buffer);
+			FinalizeBufferedBlock(tailLength);
+		}
+
+		WriteDigest(destination, hashLengthInBytes);
+	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void Append(ReadOnlySpan<byte> source)
 	{
@@ -93,55 +124,71 @@ internal partial struct Sha512State : ISha2SoftwareRounds<ulong>
 	{
 		Debug.Assert(destination.Length >= hashLengthInBytes);
 
-		Span<byte> buffer = _buffer;
-		int index = (int)(_byteCount & (uint)(BlockSizeInBytes - 1));
-		buffer[index++] = 0x80;
-
-		if (index > LengthOffset && X86Base.X64.IsSupported && Avx2.IsSupported)
+		int bufferedLength = (int)(_byteCount & (uint)(BlockSizeInBytes - 1));
+		if (X86Base.X64.IsSupported && Avx2.IsSupported && bufferedLength >= LengthOffset)
 		{
-			FinalizeTwoBlocks(buffer.AsReadOnlySpan(), index);
+			ReadOnlySpan<byte> buffer = _buffer;
+			FinalizeTwoBlocks(buffer.Slice(0, bufferedLength));
 		}
 		else
 		{
-			if (index > LengthOffset)
-			{
-				buffer.Slice(index).Clear();
-				ProcessBlocks(buffer.AsReadOnlySpan());
-				index = 0;
-			}
-
-			buffer.Slice(index, LengthOffset - index).Clear();
-			BinaryPrimitives.WriteUInt128BigEndian(buffer.Slice(LengthOffset), _byteCount << 3);
-			ProcessBlocks(buffer.AsReadOnlySpan());
+			FinalizeBufferedBlock(bufferedLength);
 		}
 
+		WriteDigest(destination, hashLengthInBytes);
+	}
+
+	private void FinalizeBufferedBlock(int index)
+	{
+		Span<byte> buffer = _buffer;
+		buffer[index++] = 0x80;
+		if (index > LengthOffset)
+		{
+			buffer.Slice(index).Clear();
+			ProcessBlocks(buffer.AsReadOnlySpan());
+			index = 0;
+		}
+
+		buffer.Slice(index, LengthOffset - index).Clear();
+		BinaryPrimitives.WriteUInt128BigEndian(buffer.Slice(LengthOffset), _byteCount << 3);
+		ProcessBlocks(buffer.AsReadOnlySpan());
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private readonly void WriteDigest(Span<byte> destination, int hashLengthInBytes)
+	{
+		// Read every word before writing because the destination can overlap the core.
+		ulong h0 = _h0, h1 = _h1, h2 = _h2, h3 = _h3;
+		ulong h4 = _h4, h5 = _h5, h6 = _h6, h7 = _h7;
 		ref byte output = ref MemoryMarshal.GetReference(destination);
-		Unsafe.WriteUnaligned(ref output, BinaryPrimitives.ReverseEndianness(_h0));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 8), BinaryPrimitives.ReverseEndianness(_h1));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 16), BinaryPrimitives.ReverseEndianness(_h2));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 24), BinaryPrimitives.ReverseEndianness(_h3));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 32), BinaryPrimitives.ReverseEndianness(_h4));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 40), BinaryPrimitives.ReverseEndianness(_h5));
+		Unsafe.WriteUnaligned(ref output, BinaryPrimitives.ReverseEndianness(h0));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 8), BinaryPrimitives.ReverseEndianness(h1));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 16), BinaryPrimitives.ReverseEndianness(h2));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 24), BinaryPrimitives.ReverseEndianness(h3));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 32), BinaryPrimitives.ReverseEndianness(h4));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 40), BinaryPrimitives.ReverseEndianness(h5));
 
 		if (hashLengthInBytes is Sha512Core.HashSizeInBytes)
 		{
-			Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 48), BinaryPrimitives.ReverseEndianness(_h6));
-			Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 56), BinaryPrimitives.ReverseEndianness(_h7));
+			Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 48), BinaryPrimitives.ReverseEndianness(h6));
+			Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 56), BinaryPrimitives.ReverseEndianness(h7));
 		}
 	}
 
-	private void FinalizeTwoBlocks(ReadOnlySpan<byte> buffer, int index)
+	private void FinalizeTwoBlocks(ReadOnlySpan<byte> tail)
 	{
 		Debug.Assert(X86Base.X64.IsSupported);
 		Debug.Assert(Avx2.IsSupported);
-		Debug.Assert(index > LengthOffset);
+		Debug.Assert(tail.Length is >= LengthOffset and < BlockSizeInBytes + LengthOffset);
 
 		using CryptoBuffer<byte> finalBlocks = new(stackalloc byte[2 * BlockSizeInBytes]);
 		int finalLengthOffset = finalBlocks.Span.Length - 2 * sizeof(ulong);
-		buffer.Slice(0, index).CopyTo(finalBlocks.Span);
+		tail.CopyTo(finalBlocks.Span);
+		int index = tail.Length;
+		finalBlocks.Span[index++] = 0x80;
 		finalBlocks.Span.Slice(index, finalLengthOffset - index).Clear();
 		BinaryPrimitives.WriteUInt128BigEndian(finalBlocks.Span.Slice(finalLengthOffset), _byteCount << 3);
-		ProcessBlockPairsAvx2(finalBlocks.Span);
+		ProcessVectorBlocks<BlockPairSchedule, Vector256<ulong>>(finalBlocks.Span);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -150,9 +197,20 @@ internal partial struct Sha512State : ISha2SoftwareRounds<ulong>
 		Debug.Assert(!source.IsEmpty);
 		Debug.Assert(source.Length % BlockSizeInBytes is 0);
 
-		if (Avx2.IsSupported)
+		if (X86Base.X64.IsSupported && Avx2.IsSupported && source.Length >= 2 * BlockSizeInBytes)
 		{
-			ProcessBlocksAvx2(source);
+			int pairLength = source.Length & ~(2 * BlockSizeInBytes - 1);
+			ProcessVectorBlocks<BlockPairSchedule, Vector256<ulong>>(source.Slice(0, pairLength));
+			source = source.Slice(pairLength);
+			if (source.IsEmpty)
+			{
+				return;
+			}
+		}
+
+		if (X86Base.X64.IsSupported && Ssse3.IsSupported || AdvSimd.Arm64.IsSupported)
+		{
+			ProcessVectorBlocks<SingleBlockSchedule, Vector128<ulong>>(source);
 			return;
 		}
 

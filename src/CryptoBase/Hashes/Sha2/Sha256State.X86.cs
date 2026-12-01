@@ -60,7 +60,7 @@ internal partial struct Sha256State
 
 		if (remainingLength is not 0)
 		{
-			ProcessBlocksSoftware(MemoryMarshal.CreateReadOnlySpan(ref sourceRef, remainingLength));
+			ProcessBlocksVector128(MemoryMarshal.CreateReadOnlySpan(ref sourceRef, remainingLength));
 		}
 	}
 

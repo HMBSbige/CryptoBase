@@ -44,6 +44,38 @@ public class HashFinalBlockTest
 	}
 
 	[Test]
+	[Arguments(183)]
+	[Arguments(184)]
+	[Arguments(191)]
+	[Arguments(192)]
+	[Arguments(247)]
+	[Arguments(248)]
+	[Arguments(576)]
+	public async Task Sha224AndSha256AllowOverlappingOutputAfterBlockPairs(int length)
+	{
+		byte[] source = new byte[length];
+		new Random(length).NextBytes(source);
+		await HashAlgorithmTestUtils.VerifyOverlappingHashData<Sha224Core>(source, HashIncrementally<HashAlgorithm<Sha224Core>>(source));
+		await HashAlgorithmTestUtils.VerifyOverlappingHashData<Sha256Core>(source, Bcl.SHA256.HashData(source));
+	}
+
+	[Test]
+	[Arguments(367)]
+	[Arguments(368)]
+	[Arguments(383)]
+	[Arguments(384)]
+	[Arguments(495)]
+	[Arguments(496)]
+	[Arguments(1152)]
+	public async Task Sha384AndSha512AllowOverlappingOutputAfterBlockPairs(int length)
+	{
+		byte[] source = new byte[length];
+		new Random(length).NextBytes(source);
+		await HashAlgorithmTestUtils.VerifyOverlappingHashData<Sha384Core>(source, Bcl.SHA384.HashData(source));
+		await HashAlgorithmTestUtils.VerifyOverlappingHashData<Sha512Core>(source, Bcl.SHA512.HashData(source));
+	}
+
+	[Test]
 	public async Task OneShotHmacMatchesReferenceAtEveryLength()
 	{
 		byte[] source = CreateDeterministicSource(MaxLength);
