@@ -9,19 +9,6 @@ internal partial struct Sha256State
 		Debug.Assert(!source.IsEmpty);
 		Debug.Assert(source.Length % BlockSizeInBytes is 0);
 
-		if
-		(
-			!Avx2.IsSupported
-			&& Ssse3.IsSupported
-			&& source.Length > BlockSizeInBytes
-			&& ByteSpans.Overlaps(source.Slice(BlockSizeInBytes), MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref _h0, 8)))
-		)
-		{
-			// Later blocks that overlap the chaining state must see each block's writeback.
-			ProcessBlocksSoftware(source);
-			return;
-		}
-
 		ref byte block = ref MemoryMarshal.GetReference(source);
 		int remainingLength = source.Length;
 		uint h0 = _h0;

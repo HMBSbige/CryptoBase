@@ -148,21 +148,18 @@ internal partial struct Sha256State : ISha2SoftwareRounds<uint>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private readonly void WriteDigest(Span<byte> destination, int hashLengthInBytes)
 	{
-		// Read every word before writing because the destination can overlap the core.
-		uint h0 = _h0, h1 = _h1, h2 = _h2, h3 = _h3;
-		uint h4 = _h4, h5 = _h5, h6 = _h6, h7 = _h7;
 		ref byte output = ref MemoryMarshal.GetReference(destination);
-		Unsafe.WriteUnaligned(ref output, BinaryPrimitives.ReverseEndianness(h0));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 4), BinaryPrimitives.ReverseEndianness(h1));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 8), BinaryPrimitives.ReverseEndianness(h2));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 12), BinaryPrimitives.ReverseEndianness(h3));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 16), BinaryPrimitives.ReverseEndianness(h4));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 20), BinaryPrimitives.ReverseEndianness(h5));
-		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 24), BinaryPrimitives.ReverseEndianness(h6));
+		Unsafe.WriteUnaligned(ref output, BinaryPrimitives.ReverseEndianness(_h0));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 4), BinaryPrimitives.ReverseEndianness(_h1));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 8), BinaryPrimitives.ReverseEndianness(_h2));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 12), BinaryPrimitives.ReverseEndianness(_h3));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 16), BinaryPrimitives.ReverseEndianness(_h4));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 20), BinaryPrimitives.ReverseEndianness(_h5));
+		Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 24), BinaryPrimitives.ReverseEndianness(_h6));
 
 		if (hashLengthInBytes is Sha256Core.HashSizeInBytes)
 		{
-			Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 28), BinaryPrimitives.ReverseEndianness(h7));
+			Unsafe.WriteUnaligned(ref Unsafe.Add(ref output, 28), BinaryPrimitives.ReverseEndianness(_h7));
 		}
 	}
 

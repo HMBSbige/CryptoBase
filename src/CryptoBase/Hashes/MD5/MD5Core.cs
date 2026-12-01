@@ -194,17 +194,13 @@ public partial struct MD5Core : IHmacHashCore<MD5Core>
 
 	private void ProcessBlocks(ref byte source, int blockCount)
 	{
-		bool subsequentBlockOverlapsState =
-			blockCount > 1
-			&& ByteSpans.Overlaps(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.Add(ref source, BlockSizeInBytes), (blockCount - 1) * BlockSizeInBytes), MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<uint, byte>(ref _a), 4 * sizeof(uint)));
-
-		if (!subsequentBlockOverlapsState && ArmBase.Arm64.IsSupported)
+		if (ArmBase.Arm64.IsSupported)
 		{
 			ProcessBlocksArm64(ref source, blockCount);
 			return;
 		}
 
-		if (!subsequentBlockOverlapsState && X86Base.X64.IsSupported)
+		if (X86Base.X64.IsSupported)
 		{
 			ProcessBlocksX64(ref source, blockCount);
 			return;

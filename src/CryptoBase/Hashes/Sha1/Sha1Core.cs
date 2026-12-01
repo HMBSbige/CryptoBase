@@ -141,17 +141,6 @@ public partial struct Sha1Core : IHmacHashCore<Sha1Core>
 
 		if (X86Base.X64.IsSupported && Ssse3.IsSupported)
 		{
-			// Preserve per-block state writeback when a later input block aliases the chaining state.
-			if
-			(
-				source.Length > BlockSizeInBytes
-				&& ByteSpans.Overlaps(source.Slice(BlockSizeInBytes), MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<uint, byte>(ref _h0), 5 * sizeof(uint)))
-			)
-			{
-				ProcessBlocksSoftware(source);
-				return;
-			}
-
 			ProcessBlocksSsse3(source);
 			return;
 		}
