@@ -156,6 +156,7 @@ To measure the speed of the algorithms on your machine, run the [speed test](doc
 | -------- |:------:|
 | Base, PSK, auth and auth_psk modes | ✅ |
 | HKDF-SHA256, HKDF-SHA384, HKDF-SHA512 | ✅ |
+| SHAKE128, SHAKE256 | ⚠️ |
 | AES-128-GCM, AES-256-GCM, ChaCha20Poly1305, export-only | ✅ |
 | DHKEM(P-256, HKDF-SHA256) | ✅ |
 | DHKEM(P-384, HKDF-SHA384) | ✅ |
@@ -165,6 +166,9 @@ To measure the speed of the algorithms on your machine, run the [speed test](doc
 | ML-KEM-512 | ⚠️ |
 | ML-KEM-768 | ⚠️ |
 | ML-KEM-1024 | ⚠️ |
+| MLKEM768-P256 | ⚠️ |
+| MLKEM1024-P384 | ⚠️ |
+| MLKEM768-X25519 (X-Wing) | ⚠️ |
 
 ### Post-quantum cryptography
 
@@ -175,22 +179,26 @@ To measure the speed of the algorithms on your machine, run the [speed test](doc
 | ML-KEM | ✅ |
 | HQC | ⚠️ |
 
-#### [Hybrid key agreement mechanisms](docs/key-encapsulation.md#hybrid-kems)
+#### [Hybrid key encapsulation mechanisms](docs/key-encapsulation.md#hybrid-kems)
 
 | Algorithms | Status |
 | ---------- |:------:|
 | SecP256r1MLKEM768 | ✅ |
 | SecP384r1MLKEM1024 | ✅ |
 | X25519MLKEM768 | ✅ |
+| MLKEM768-P256 | ⚠️ |
+| MLKEM1024-P384 | ⚠️ |
+| MLKEM768-X25519 (X-Wing) | ⚠️ |
+| Composite ML-KEM | ⚠️ |
 
 #### [Digital signature algorithms](docs/digital-signatures.md)
 
 | Algorithms | Status |
 | ---------- |:------:|
 | ML-DSA | ✅ |
-| SLH-DSA | ⚠️ |
+| SLH-DSA | ⏳ |
 | FN-DSA | ⚠️ |
-| Composite ML-DSA | ⚠️ |
+| Composite ML-DSA | ⏳ |
 
 ### [X.509](docs/x509.md)
 
