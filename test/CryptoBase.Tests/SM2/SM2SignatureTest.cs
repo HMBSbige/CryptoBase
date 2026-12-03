@@ -376,6 +376,24 @@ public class SM2SignatureTest
 		return responder.TryDeriveKey(key, SM2Key.DefaultId, ephemeralA, keyB, confirmation, peerConfirmation) && initiator.TryDeriveKey(peer, SM2Key.DefaultId, ephemeralB, keyA, confirmation, peerConfirmation) && keyA.SequenceEqual(keyB);
 	}
 
+	// Z depends on the public key, so replacing the key drops the Z of DefaultId that the state keeps.
+	[Test]
+	public async Task ReplacingTheKeyDropsTheDefaultZ()
+	{
+		using SM2Key a = SM2Key.GenerateKey();
+		using SM2Key b = SM2Key.GenerateKey();
+		byte[] message = [1, 2, 3];
+		byte[] signatureA = Sign(a, message);
+		byte[] signatureB = Sign(b, message);
+		ref SM2KeyState state = ref a.GetState();
+		bool verifiedA = state.Verify(message, signatureA, SM2Key.DefaultId);
+		state.ImportPublicKey(ExportPublicKey(b));
+		bool verifiesB = state.Verify(message, signatureB, SM2Key.DefaultId);
+		bool verifiesA = state.Verify(message, signatureA, SM2Key.DefaultId);
+
+		await Assert.That((verifiedA, verifiesB, verifiesA)).IsEqualTo((true, true, false));
+	}
+
 	private static bool ReferenceVerifyHash(BigInteger d, BigInteger e, BigInteger r, BigInteger s)
 	{
 		CurvePoint? point = Reference.Add(Reference.Multiply(Reference.Generator, s), Reference.Multiply(Reference.PublicKey(d), (r + s) % N));

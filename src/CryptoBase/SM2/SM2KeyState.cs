@@ -432,7 +432,6 @@ internal struct SM2KeyState
 	internal void Clear()
 	{
 		_key.Clear();
-		_defaultZ = null;
 		DropDerived();
 	}
 
@@ -573,11 +572,12 @@ internal struct SM2KeyState
 		return Interlocked.CompareExchange(ref slot, table, null) ?? table;
 	}
 
-	// The windows follow from the public key and (1 + d)⁻¹ from the private key, so whatever replaces or clears the key drops them and erases the latter.
+	// Z of DefaultId and the windows follow from the public key and (1 + d)⁻¹ from the private key, so whatever replaces or clears the key drops them and erases the latter.
 	private void DropDerived()
 	{
 		_inverse.ZeroMemory();
 		_inverseStage = InverseMissing;
+		_defaultZ = null;
 		_table = null;
 		_verificationTable = null;
 		_encryptions = 0;
