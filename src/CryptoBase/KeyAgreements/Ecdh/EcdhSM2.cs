@@ -144,6 +144,16 @@ public sealed class EcdhSM2 : IKeyAgreement<EcdhSM2>
 	}
 
 	/// <inheritdoc />
+	public int DeriveSharedSecret(EcdhSM2 peer, Span<byte> sharedSecret)
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		ArgumentNullException.ThrowIfNull(peer);
+		ObjectDisposedException.ThrowIf(peer._disposed, peer);
+		_key.DeriveSharedSecret(in peer._key, sharedSecret);
+		return SharedSecretLength;
+	}
+
+	/// <inheritdoc />
 	public void Dispose()
 	{
 		if (_disposed)

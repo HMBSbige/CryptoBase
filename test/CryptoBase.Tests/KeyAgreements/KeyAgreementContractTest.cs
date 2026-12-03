@@ -110,6 +110,58 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 		}
 	}
 
+	// The peer is a generated key, a public key alone or a SubjectPublicKeyInfo, or the instance itself.
+	[Test]
+	public async Task DeriveSharedSecretUsesThePeerInstance()
+	{
+		using T alice = T.GenerateKey();
+		using T bob = T.GenerateKey();
+		using T bobPublicKey = T.ImportPublicKey(ExportPublicKey(bob));
+		using T bobSubjectPublicKeyInfo = T.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(bob));
+		byte[] sharedSecret = DeriveSharedSecret(alice, ExportPublicKey(bob));
+		byte[] output = CreateGuardedBuffer(1, T.SharedSecretLength);
+		int written = alice.DeriveSharedSecret(bobPublicKey, output.AsSpan(1));
+
+		using (Assert.Multiple())
+		{
+			foreach (T peer in (T[])[bob, bobPublicKey, bobSubjectPublicKeyInfo])
+			{
+				await Assert.That(DeriveSharedSecret(alice, peer)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+			}
+
+			await Assert.That(DeriveSharedSecret(bob, alice)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+			await Assert.That(DeriveSharedSecret(alice, alice)).IsEquivalentTo(DeriveSharedSecret(alice, ExportPublicKey(alice)), CollectionOrdering.Matching);
+			await Assert.That(written).IsEqualTo(T.SharedSecretLength);
+			await AssertOutput(output, 1, sharedSecret);
+		}
+	}
+
+	// Each check takes precedence over the later ones, which the short buffer and the instance without the private key would fail, and none writes to sharedSecret.
+	[Test]
+	public async Task DeriveSharedSecretThrows()
+	{
+		using T key = T.GenerateKey();
+		using T peer = T.GenerateKey();
+		using T publicKeyOnly = T.ImportPublicKey(ExportPublicKey(key));
+		T disposed = T.GenerateKey();
+		disposed.Dispose();
+		byte[] sharedSecret = CreateGuardedBuffer(0, T.SharedSecretLength);
+		byte[] shortSecret = ShortBuffer(T.SharedSecretLength, 1);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(() => publicKeyOnly.DeriveSharedSecret(null!, shortSecret)).ThrowsExactly<ArgumentNullException>().WithParameterName("peer");
+			await Assert.That(() => publicKeyOnly.DeriveSharedSecret(disposed, shortSecret)).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(() => key.DeriveSharedSecret(peer, shortSecret)).Throws<ArgumentException>().WithParameterName("sharedSecret");
+			await Assert.That(() => publicKeyOnly.DeriveSharedSecret(peer, sharedSecret)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => publicKeyOnly.DeriveSharedSecret(peer, shortSecret)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => disposed.DeriveSharedSecret(peer, sharedSecret)).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(() => disposed.DeriveSharedSecret(null!, sharedSecret)).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(sharedSecret).All(static value => value is DestinationSentinel);
+			await Assert.That(shortSecret).All(static value => value is DestinationSentinel);
+		}
+	}
+
 	[Test]
 	public async Task UnrelatedKeysGiveOtherSecrets()
 	{

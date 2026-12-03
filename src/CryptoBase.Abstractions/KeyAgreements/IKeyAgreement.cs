@@ -17,7 +17,7 @@ namespace CryptoBase.Abstractions.KeyAgreements;
 /// </para>
 /// </remarks>
 /// <typeparam name="TSelf">The implementing type.</typeparam>
-public interface IKeyAgreement<out TSelf> : IDerKey<TSelf> where TSelf : class, IKeyAgreement<TSelf>
+public interface IKeyAgreement<TSelf> : IDerKey<TSelf> where TSelf : class, IKeyAgreement<TSelf>
 {
 	/// <summary>
 	/// Gets the length of the private key, in bytes.
@@ -113,4 +113,28 @@ public interface IKeyAgreement<out TSelf> : IDerKey<TSelf> where TSelf : class, 
 	/// <exception cref="InvalidOperationException">The instance does not hold the private key.</exception>
 	/// <exception cref="ObjectDisposedException">The instance has been disposed.</exception>
 	bool TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> sharedSecret);
+
+	/// <summary>
+	/// Derives the shared secret from the private key and the public key of <paramref name="peer" />.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The import of <paramref name="peer" /> checked its public key as <see cref="TryDeriveSharedSecret" /> checks a peer public key, so the derivation does not fail,
+	/// and it gives the result that <see cref="TryDeriveSharedSecret" /> gives for the public key of <paramref name="peer" />.
+	/// As with <see cref="TryDeriveSharedSecret" />, the shared secret is not uniformly random and need not bind the public keys.
+	/// <paramref name="peer" /> may hold only a public key and may be this instance.
+	/// </para>
+	/// <para>
+	/// The exceptions take precedence in this order: the disposal of the instance, a null <paramref name="peer" />, the disposal of <paramref name="peer" />, a missing private key, which is reported whatever the length of <paramref name="sharedSecret" />, and a short <paramref name="sharedSecret" />.
+	/// If the method throws, <paramref name="sharedSecret" /> remains unchanged.
+	/// </para>
+	/// </remarks>
+	/// <param name="peer">The key of the other party.</param>
+	/// <param name="sharedSecret">The buffer that receives the shared secret.</param>
+	/// <returns>The value of <see cref="SharedSecretLength" />.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="peer" /> is <see langword="null" />.</exception>
+	/// <exception cref="ArgumentException"><paramref name="sharedSecret" /> is too short.</exception>
+	/// <exception cref="InvalidOperationException">The instance does not hold the private key.</exception>
+	/// <exception cref="ObjectDisposedException">The instance or <paramref name="peer" /> has been disposed.</exception>
+	int DeriveSharedSecret(TSelf peer, Span<byte> sharedSecret);
 }

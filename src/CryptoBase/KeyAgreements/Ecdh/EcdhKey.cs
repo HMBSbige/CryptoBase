@@ -89,10 +89,23 @@ internal struct EcdhKey<TCurve, TField, TOrder> : IDiffieHellmanKey<EcdhKey<TCur
 		return _key.TryDeriveSharedSecret(peerPublicKey, sharedSecret);
 	}
 
+	// With the stored public point of peer, which an import checked, so the derivation does not fail.
+	internal readonly void DeriveSharedSecret(in EcdhKey<TCurve, TField, TOrder> peer, Span<byte> sharedSecret)
+	{
+		if (!HasPrivateKey)
+		{
+			ThrowHelper.ThrowMissingKey("private key");
+		}
+
+		ArgumentOutOfRangeException.ThrowIfLessThan(sharedSecret.Length, SharedSecretLength, nameof(sharedSecret));
+
+		bool derived = ECGroup<TCurve, TField, TOrder>.TryMultiplyExportX(in peer._key.PublicPoint, in _key.PrivateScalar, sharedSecret.Slice(0, SharedSecretLength));
+		Debug.Assert(derived);
+	}
+
 	public static void DeriveSharedSecret(in EcdhKey<TCurve, TField, TOrder> privateKey, in EcdhKey<TCurve, TField, TOrder> publicKey, Span<byte> destination)
 	{
-		bool derived = ECGroup<TCurve, TField, TOrder>.TryMultiplyExportX(in publicKey._key.PublicPoint, in privateKey._key.PrivateScalar, destination.Slice(0, SharedSecretLength));
-		Debug.Assert(derived);
+		privateKey.DeriveSharedSecret(in publicKey, destination);
 	}
 
 	// GeneratePrivateScalar draws before anything is written.

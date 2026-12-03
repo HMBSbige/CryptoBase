@@ -64,8 +64,10 @@ alice.ExportPkcs8PrivateKey(pkcs8);
 
 using EcdhP256 fromPkcs8 = EcdhP256.ImportPkcs8PrivateKey(pkcs8);
 
-// A peer's SubjectPublicKeyInfo gives an instance without the private key.
+// A peer's SubjectPublicKeyInfo gives an instance without the private key, which derives directly: both imports checked their keys, so this cannot fail.
 using EcdhP256 peer = EcdhP256.ImportSubjectPublicKeyInfo(spki);
+byte[] secret = new byte[EcdhP256.SharedSecretLength];
+int written = fromPkcs8.DeriveSharedSecret(peer, secret); // SharedSecretLength; secret equals aliceSecret
 ```
 
 An instance without the private key throws `InvalidOperationException` for every operation that needs it.
@@ -119,6 +121,10 @@ alice.ExportPkcs8PrivateKey(pkcs8);
 
 using X25519 peer = X25519.ImportSubjectPublicKeyInfo(spki); // holds no private key
 using X25519 fromPkcs8 = X25519.ImportPkcs8PrivateKey(pkcs8);
+
+// An imported peer derives directly: both imports checked their keys, so this cannot fail.
+byte[] secret = new byte[X25519.SharedSecretLength];
+int written = fromPkcs8.DeriveSharedSecret(peer, secret); // SharedSecretLength; secret equals aliceSecret
 ```
 
 `X448` works the same way, with these differences:

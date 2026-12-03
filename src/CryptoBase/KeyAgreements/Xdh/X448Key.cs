@@ -191,6 +191,22 @@ internal struct X448Key : IDiffieHellmanKey<X448Key>
 		return TryDeriveSharedSecret(_privateKey, peerPublicKey, sharedSecret);
 	}
 
+	// With the stored public key of peer, which an import checked, so the derivation does not fail.
+	internal readonly void DeriveSharedSecret(in X448Key peer, Span<byte> sharedSecret)
+	{
+		Debug.Assert(peer.HasPublicKey);
+
+		if (!HasPrivateKey)
+		{
+			ThrowHelper.ThrowMissingKey("private key");
+		}
+
+		ArgumentOutOfRangeException.ThrowIfLessThan(sharedSecret.Length, SharedSecretLength, nameof(sharedSecret));
+
+		bool derived = TryDeriveSharedSecret(_privateKey, peer._publicKey, sharedSecret.Slice(0, SharedSecretLength));
+		Debug.Assert(derived);
+	}
+
 	public void Clear()
 	{
 		_privateKey.ZeroMemory();
@@ -387,10 +403,7 @@ internal struct X448Key : IDiffieHellmanKey<X448Key>
 
 	static void IDiffieHellmanKey<X448Key>.DeriveSharedSecret(in X448Key privateKey, in X448Key publicKey, Span<byte> destination)
 	{
-		Debug.Assert(privateKey.HasPrivateKey && publicKey.HasPublicKey);
-
-		bool derived = TryDeriveSharedSecret(privateKey._privateKey, publicKey._publicKey, destination.Slice(0, SharedSecretLength));
-		Debug.Assert(derived);
+		privateKey.DeriveSharedSecret(in publicKey, destination);
 	}
 
 	// A key clamped to 4L, drawn with probability 2^−445, is drawn again; the branch reveals only that a discarded key was bad.

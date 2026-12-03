@@ -187,6 +187,22 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 		return TryDeriveSharedSecret(_privateKey, peerPublicKey, sharedSecret);
 	}
 
+	// With the stored public key of peer, which an import checked, so the derivation does not fail.
+	internal readonly void DeriveSharedSecret(in X25519Key peer, Span<byte> sharedSecret)
+	{
+		Debug.Assert(peer.HasPublicKey);
+
+		if (!HasPrivateKey)
+		{
+			ThrowHelper.ThrowMissingKey("private key");
+		}
+
+		ArgumentOutOfRangeException.ThrowIfLessThan(sharedSecret.Length, SharedSecretLength, nameof(sharedSecret));
+
+		bool derived = TryDeriveSharedSecret(_privateKey, peer._publicKey, sharedSecret.Slice(0, SharedSecretLength));
+		Debug.Assert(derived);
+	}
+
 	public void Clear()
 	{
 		_privateKey.ZeroMemory();
@@ -319,10 +335,7 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 
 	static void IDiffieHellmanKey<X25519Key>.DeriveSharedSecret(in X25519Key privateKey, in X25519Key publicKey, Span<byte> destination)
 	{
-		Debug.Assert(privateKey.HasPrivateKey && publicKey.HasPublicKey);
-
-		bool derived = TryDeriveSharedSecret(privateKey._privateKey, publicKey._publicKey, destination.Slice(0, SharedSecretLength));
-		Debug.Assert(derived);
+		privateKey.DeriveSharedSecret(in publicKey, destination);
 	}
 
 	static void IDiffieHellmanKey<X25519Key>.GenerateEphemeral(in X25519Key publicKey, Span<byte> ephemeralPublicKey, Span<byte> sharedSecret)

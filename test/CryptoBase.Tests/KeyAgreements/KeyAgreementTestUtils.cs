@@ -31,6 +31,13 @@ internal static class KeyAgreementTestUtils
 		return sharedSecret;
 	}
 
+	public static byte[] DeriveSharedSecret<T>(T key, T peer) where T : class, IKeyAgreement<T>
+	{
+		byte[] sharedSecret = new byte[T.SharedSecretLength];
+		key.DeriveSharedSecret(peer, sharedSecret);
+		return sharedSecret;
+	}
+
 	// Output starts filled with DestinationSentinel, so a false result can be checked to leave it unchanged.
 	public static (bool Result, byte[] Output) TryDeriveSharedSecret<T>(T key, ReadOnlySpan<byte> peerPublicKey) where T : class, IKeyAgreement<T>
 	{

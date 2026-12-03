@@ -143,6 +143,16 @@ public sealed class X25519 : IKeyAgreement<X25519>
 	}
 
 	/// <inheritdoc />
+	public int DeriveSharedSecret(X25519 peer, Span<byte> sharedSecret)
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		ArgumentNullException.ThrowIfNull(peer);
+		ObjectDisposedException.ThrowIf(peer._disposed, peer);
+		_key.DeriveSharedSecret(in peer._key, sharedSecret);
+		return SharedSecretLength;
+	}
+
+	/// <inheritdoc />
 	public void Dispose()
 	{
 		if (_disposed)

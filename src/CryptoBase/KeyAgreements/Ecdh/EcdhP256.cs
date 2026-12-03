@@ -143,6 +143,16 @@ public sealed class EcdhP256 : IKeyAgreement<EcdhP256>
 	}
 
 	/// <inheritdoc />
+	public int DeriveSharedSecret(EcdhP256 peer, Span<byte> sharedSecret)
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		ArgumentNullException.ThrowIfNull(peer);
+		ObjectDisposedException.ThrowIf(peer._disposed, peer);
+		_key.DeriveSharedSecret(in peer._key, sharedSecret);
+		return SharedSecretLength;
+	}
+
+	/// <inheritdoc />
 	public void Dispose()
 	{
 		if (_disposed)
