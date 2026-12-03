@@ -24,6 +24,7 @@ internal struct MLKemKey<TParameters> where TParameters : struct, IMLKemParamete
 	private const int MatrixSqueezeLength = MatrixBlocks * MatrixBlockLength;
 
 	// The k² polynomials of Â^T row by row, t̂, then ŝ if the key holds it.
+	// Not pinned, unlike the secrets of RsaPrivateOperation: ML-KEM keys are often ephemeral, the pinned object heap is collected only with gen2, and d and z stay in the movable owner anyway.
 	private short[]? _polynomials;
 
 	private InlineArray32<byte> _rho;

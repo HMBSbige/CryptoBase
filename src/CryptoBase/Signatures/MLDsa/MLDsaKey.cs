@@ -50,7 +50,9 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 	private byte[]? _privateKey;
 
 	private InlineArray64<byte> _tr;
-	private InlineArray32<byte> _privateSeed;
+
+	// ξ, pinned as the secret arrays are, since it alone gives the whole private key.
+	private byte[]? _privateSeed;
 
 	// Guards the transforms of the first signature and verification, and the erasure against them.
 	// Each flag is set last, with release semantics, so that a caller that reads it set also reads the transformed polynomials without the lock.
@@ -121,7 +123,6 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 	[UnscopedRef]
 	private readonly ReadOnlySpan<byte> Tr => _tr;
 
-	[UnscopedRef]
 	private readonly ReadOnlySpan<byte> PrivateSeed => _privateSeed;
 
 	internal void GenerateKey()
@@ -360,7 +361,7 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 			_publicKey.AsSpan().ZeroMemory();
 			_privateKey.AsSpan().ZeroMemory();
 			_tr.ZeroMemory();
-			_privateSeed.ZeroMemory();
+			_privateSeed.AsSpan().ZeroMemory();
 			HasPrivateSeed = false;
 			HasPrivateKey = false;
 			_hasTransformedSecrets = false;
@@ -435,12 +436,13 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 	}
 
 	// Every array is written in full before it is read, so none needs to start zeroed.
+	// The secret arrays are pinned only so that the GC leaves no copy of them for Clear to miss.
 	private void Allocate(bool hasPrivateKey)
 	{
 		if (hasPrivateKey)
 		{
-			_secrets = GC.AllocateUninitializedArray<int>((L + 2 * K) * N);
-			_privateKey = GC.AllocateUninitializedArray<byte>(PrivateKeyLength);
+			_secrets = GC.AllocateUninitializedArray<int>((L + 2 * K) * N, pinned: true);
+			_privateKey = GC.AllocateUninitializedArray<byte>(PrivateKeyLength, pinned: true);
 		}
 
 		_rows = GC.AllocateUninitializedArray<int>(K * (L + 1) * N);
@@ -472,6 +474,7 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 		// tr ← H(pk, 64).
 		Shake256(publicKey, [], [], _tr);
 		Tr.CopyTo(privateKey.Slice(2 * SeedLength));
+		_privateSeed = GC.AllocateUninitializedArray<byte>(SeedLength, pinned: true);
 		seed.CopyTo(_privateSeed);
 		HasPrivateSeed = true;
 		HasPrivateKey = true;

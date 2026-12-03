@@ -98,6 +98,8 @@ internal struct FieldElement<TModulus> where TModulus : struct, IMontgomeryModul
 			Unsafe.Add(ref r, i) = Unsafe.Add(ref v, i) & valid;
 		}
 
+		// A private key passes through here.
+		MemoryMarshal.CreateSpan(ref v, TModulus.LimbCount).ZeroMemory();
 		return valid is not 0;
 	}
 
