@@ -6,7 +6,7 @@ namespace CryptoBase.Kems.MLKem;
 /// <remarks>
 /// <para>
 /// Importing an encapsulation key performs the modulus check of FIPS 203, Section 7.2.
-/// Importing a decapsulation key performs the checks of Section 7.3 and the modulus check on both the embedded encapsulation key and the secret vector.
+/// Importing a decapsulation key performs the checks of Section 7.3, the modulus check on both the embedded encapsulation key and the secret vector, and the pairwise consistency test of Section 7.1 with a random message.
 /// </para>
 /// <para>
 /// <see cref="TryDecapsulate" /> returns <see langword="false" /> only for a ciphertext of the wrong length; any other ciphertext that was not encapsulated to the key is rejected implicitly.

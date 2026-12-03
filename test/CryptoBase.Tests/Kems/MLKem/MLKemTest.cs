@@ -9,6 +9,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using static CryptoBase.Tests.Kems.KemTestUtils;
+using static CryptoBase.Tests.Kems.MLKem.MLKemTestUtils;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Kems.MLKem;
@@ -49,8 +50,7 @@ public class MLKemTest<T> where T : class, IKem<T>
 	[Test]
 	public async Task MatrixEntriesThatNeedMoreBlocksMatchTheReference()
 	{
-		int k = (T.EncapsulationKeyLength - 32) / 384;
-		int eta1 = k is 2 ? 3 : 2;
+		int k = Rank<T>();
 		byte[] z = CreateDeterministicSource(32);
 		byte[] message = CreateDeterministicSource(33).AsSpan(1).ToArray();
 
@@ -67,11 +67,42 @@ public class MLKemTest<T> where T : class, IKem<T>
 
 			using (Assert.Multiple())
 			{
-				await Assert.That(encapsulationKey).IsEquivalentTo(MLKemReference.EncapsulationKey(d, k, eta1), CollectionOrdering.Matching).Because(entry);
+				await Assert.That(encapsulationKey).IsEquivalentTo(MLKemReference.EncapsulationKey(d, k, Eta1(k)), CollectionOrdering.Matching).Because(entry);
 				await Assert.That(decapsulationKey.AsSpan(768 * k + 32, 32).ToArray()).IsEquivalentTo(KeccakReference.Sha3(encapsulationKey, 32), CollectionOrdering.Matching).Because(entry);
 				await Assert.That(importedCiphertext).IsEquivalentTo(ciphertext, CollectionOrdering.Matching).Because(entry);
 				await Assert.That(Decapsulate(fromDecapsulationKey, ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching).Because(entry);
 			}
+		}
+	}
+
+	// ŝ is outside the hash of the checks of FIPS 203, Sec. 7.3, so only the pairwise consistency test finds one changed by a step of two coefficients.
+	[Test]
+	public async Task DecapsulationKeysWithAnotherSecretVectorThrow()
+	{
+		using T kem = T.GenerateKey();
+		byte[] decapsulationKey = WithAnotherSecretVector(ExportDecapsulationKey(kem));
+
+		await Assert.That(() => T.ImportDecapsulationKey(decapsulationKey)).Throws<ArgumentException>().WithParameterName("source");
+	}
+
+	// Coefficients of q or more, the same mod q, so that only the modulus checks of FIPS 203, Sec. 7.2 and 7.3 can reject them.
+	[Test]
+	public async Task InvalidKeysThrow()
+	{
+		int k = Rank<T>();
+		using T kem = T.GenerateKey();
+		byte[] encapsulationKey = ExportEncapsulationKey(kem);
+		byte[] decapsulationKey = ExportDecapsulationKey(kem);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(() => T.ImportEncapsulationKey(WithUnreducedCoefficient(encapsulationKey, 0))).Throws<ArgumentException>().WithParameterName("source");
+
+			// In ŝ: ŝ mod q, H(ek) and the pairwise consistency test all pass.
+			await Assert.That(() => T.ImportDecapsulationKey(WithUnreducedCoefficient(decapsulationKey, 0))).Throws<ArgumentException>().WithParameterName("source");
+
+			// In the embedded ek, with H(ek) recomputed over it.
+			await Assert.That(() => T.ImportDecapsulationKey(WithRehashedEncapsulationKey(WithUnreducedCoefficient(decapsulationKey, 384 * k), k))).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
 
@@ -112,11 +143,10 @@ public class MLKemTest<T> where T : class, IKem<T>
 	[Test]
 	public async Task FirstUseOfAGeneratedKeyFinishesTheHashOfTheEncapsulationKey()
 	{
-		int k = (T.EncapsulationKeyLength - 32) / 384;
-		int eta1 = k is 2 ? 3 : 2;
+		int k = Rank<T>();
 		byte[] seed = CreateDeterministicSource(T.PrivateSeedLength);
 		byte[] message = CreateDeterministicSource(33).AsSpan(1).ToArray();
-		byte[] encapsulationKey = MLKemReference.EncapsulationKey(seed.AsSpan(0, 32), k, eta1);
+		byte[] encapsulationKey = MLKemReference.EncapsulationKey(seed.AsSpan(0, 32), k, Eta1(k));
 		byte[] encapsulationKeyHash = KeccakReference.Sha3(encapsulationKey, 32);
 		using T peer = T.ImportEncapsulationKey(encapsulationKey);
 		(byte[] ciphertext, byte[] sharedSecret) = MLKemTestUtils.Encapsulate(peer, message);

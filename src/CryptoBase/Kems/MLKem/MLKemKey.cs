@@ -105,14 +105,17 @@ internal struct MLKemKey<TParameters> where TParameters : struct, IMLKemParamete
 		}
 	}
 
-	// The checks of Sec. 7.3, plus the modulus check on ŝ.
+	// The checks of Sec. 7.3, the modulus check on ŝ and the pairwise consistency test.
 	internal void ImportDecapsulationKey(ReadOnlySpan<byte> source)
 	{
 		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, DecapsulationKeyLength, nameof(source));
 
+		// Drawn before the secrets are copied, so that no exception can skip their erasure.
+		using CryptoBuffer<byte> message = new(stackalloc byte[SymmetricLength]);
+		SystemRandom.Fill(message.Span);
 		_polynomials = GC.AllocateUninitializedArray<short>((K * K + 2 * K) * N);
 
-		if (!ImportDecapsulationKey<MLKemKernelDispatch>(source))
+		if (!ImportDecapsulationKey<MLKemKernelDispatch>(source) || !IsPairwiseConsistent<MLKemKernelDispatch>(message.Span))
 		{
 			Clear();
 			ThrowHelper.ThrowInvalidKey(nameof(source));
@@ -341,6 +344,19 @@ internal struct MLKemKey<TParameters> where TParameters : struct, IMLKemParamete
 		source.Slice(hashOffset + SymmetricLength, SymmetricLength).CopyTo(_z);
 		HasDecapsulationKey = true;
 		return true;
+	}
+
+	// The pairwise consistency test of Sec. 7.1, step 4, which Sec. 7.3 omits; an ŝ that is not t̂'s would make every decapsulation return the implicit rejection value.
+	// m is random, so no ŝ can be built to pass it, and a valid key fails only at the decapsulation failure rate of Table 1.
+	private bool IsPairwiseConsistent<TKernel>(ReadOnlySpan<byte> message) where TKernel : IMLKemKernel
+	{
+		Span<byte> ciphertext = stackalloc byte[CiphertextLength];
+		using CryptoBuffer<byte> sharedSecrets = new(stackalloc byte[2 * SharedSecretLength]);
+		Span<byte> encapsulated = sharedSecrets.Span.Slice(0, SharedSecretLength);
+		Span<byte> decapsulated = sharedSecrets.Span.Slice(SharedSecretLength);
+		Encapsulate<TKernel>(message, ciphertext, encapsulated);
+		Decapsulate<TKernel>(ciphertext, decapsulated);
+		return FixedTime.Equals(encapsulated, decapsulated);
 	}
 
 	// ML-KEM.Encaps_internal (Algorithm 17).

@@ -59,7 +59,8 @@ key.ExportDecapsulationKey(decapsulationKey);
 using MLKem768 fromDecapsulationKey = MLKem768.ImportDecapsulationKey(decapsulationKey);
 
 // What an instance holds; exporting anything else throws InvalidOperationException.
-// Imports throw ArgumentException for the wrong length or a key that fails the checks of FIPS 203.
+// Imports throw ArgumentException for the wrong length or a key that fails the checks of FIPS 203, Secs. 7.2 and 7.3,
+// or, for a decapsulation key, the pairwise consistency test of Sec. 7.1.
 bool hasSeed = key.HasPrivateSeed; // GenerateKey, ImportPrivateSeed
 bool hasDecapsulationKey = key.HasDecapsulationKey; // also ImportDecapsulationKey
 ```
