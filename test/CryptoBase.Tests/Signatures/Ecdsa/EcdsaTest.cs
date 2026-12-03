@@ -211,18 +211,18 @@ internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 
 		byte[] rInteger = Integer(r);
 		byte[] sInteger = Integer(s);
-		byte[] signature = Element(0x30, [.. rInteger, .. sInteger]);
+		byte[] signature = Tlv(0x30, [.. rInteger, .. sInteger]);
 		byte[][] invalid =
 		[
-			Element(0x30, [.. Element(0x02, [0, .. rInteger.AsSpan(2)]), .. sInteger]), Element(0x30, [.. rInteger, .. Element(0x02, [0, .. sInteger.AsSpan(2)])]),
+			Tlv(0x30, [.. Tlv(0x02, [0, .. rInteger.AsSpan(2)]), .. sInteger]), Tlv(0x30, [.. rInteger, .. Tlv(0x02, [0, .. sInteger.AsSpan(2)])]),
 			LongForm(0x30, [.. rInteger, .. sInteger]), [0x30, 0x80, .. rInteger, .. sInteger, 0, 0], [0x30, 0x82, 0, (byte)(rInteger.Length + sInteger.Length), .. rInteger, .. sInteger],
-			Element(0x30, [.. LongForm(0x02, rInteger.AsSpan(2).ToArray()), .. sInteger]), Element(0x30, [.. Element(0x02, [0, 0, .. rInteger.AsSpan(2)]), .. sInteger]),
-			Element(0x30, [.. rInteger, .. Element(0x02, [0, 0, .. sInteger.AsSpan(2)])]), Element(0x30, [.. Integer(r + n), .. sInteger]),
-			Element(0x30, [.. rInteger, .. Integer(s + n)]), Element(0x30, [.. Integer(r - n), .. sInteger]), Element(0x30, [.. rInteger, .. Integer(n - s - n)]),
-			Element(0x30, [.. Integer(0), .. sInteger]), Element(0x30, [.. rInteger, .. Integer(0)]), Element(0x30, [.. Integer(n), .. sInteger]),
-			Element(0x30, [.. rInteger, .. Integer(n)]), Element(0x30, [.. rInteger]), Element(0x30, [.. rInteger, .. sInteger, .. Integer(1)]),
-			Element(0x30, [.. rInteger, .. sInteger, 0x05, 0x00]), Element(0x30, [.. rInteger, .. Element(0x02, [])]), [.. signature, 0],
-			Element(0x31, [.. rInteger, .. sInteger]), Element(0x30, [0x03, .. rInteger.AsSpan(1), .. sInteger]), Element(0x30, [0x02, 0x81, .. rInteger.AsSpan(1), .. sInteger]),
+			Tlv(0x30, [.. LongForm(0x02, rInteger.AsSpan(2).ToArray()), .. sInteger]), Tlv(0x30, [.. Tlv(0x02, [0, 0, .. rInteger.AsSpan(2)]), .. sInteger]),
+			Tlv(0x30, [.. rInteger, .. Tlv(0x02, [0, 0, .. sInteger.AsSpan(2)])]), Tlv(0x30, [.. Integer(r + n), .. sInteger]),
+			Tlv(0x30, [.. rInteger, .. Integer(s + n)]), Tlv(0x30, [.. Integer(r - n), .. sInteger]), Tlv(0x30, [.. rInteger, .. Integer(n - s - n)]),
+			Tlv(0x30, [.. Integer(0), .. sInteger]), Tlv(0x30, [.. rInteger, .. Integer(0)]), Tlv(0x30, [.. Integer(n), .. sInteger]),
+			Tlv(0x30, [.. rInteger, .. Integer(n)]), Tlv(0x30, [.. rInteger]), Tlv(0x30, [.. rInteger, .. sInteger, .. Integer(1)]),
+			Tlv(0x30, [.. rInteger, .. sInteger, 0x05, 0x00]), Tlv(0x30, [.. rInteger, .. Tlv(0x02, [])]), [.. signature, 0],
+			Tlv(0x31, [.. rInteger, .. sInteger]), Tlv(0x30, [0x03, .. rInteger.AsSpan(1), .. sInteger]), Tlv(0x30, [0x02, 0x81, .. rInteger.AsSpan(1), .. sInteger]),
 			[0x30, 0x84, 0xFF, 0xFF, 0xFF, 0xFF, .. rInteger, .. sInteger], [0x30, 0xFF, .. rInteger, .. sInteger], signature.AsSpan(0, signature.Length - 1).ToArray(),
 			[0x30], [.. Header(0x30, rInteger.Length + sInteger.Length + 1), .. rInteger, .. sInteger], [], [0x30, 0x00]
 		];
@@ -230,7 +230,7 @@ internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 		using (Assert.Multiple())
 		{
 			await Assert.That(key.Verify(SignatureAlgorithm.EcdsaSha256, message, signature)).IsTrue();
-			await Assert.That(key.Verify(SignatureAlgorithm.EcdsaSha256, message, Element(0x30, [.. rInteger, .. Integer(n - s)]))).IsTrue();
+			await Assert.That(key.Verify(SignatureAlgorithm.EcdsaSha256, message, Tlv(0x30, [.. rInteger, .. Integer(n - s)]))).IsTrue();
 
 			for (int i = 0; i < invalid.Length; ++i)
 			{
@@ -431,14 +431,8 @@ internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 	{
 		string curveOid = CurveOf<T>().Parameters.Oid;
 		using T key = T.GenerateKey();
-		byte[] d = ExportPrivateKey(key);
-		byte[] q = ExportPublicKey(key);
 		byte[] expected = ExportPkcs8PrivateKey(key);
-		byte[][] encodings =
-		[
-			Pkcs8(curveOid, ECPrivateKey(1, d, null, null)), Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, null)), Pkcs8(curveOid, ECPrivateKey(1, d, null, q)),
-			Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, q)), Pkcs8(curveOid, ECPrivateKey(1, d, null, null), q), Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, q), q)
-		];
+		byte[][] encodings = Pkcs8EncodingsWithOptionalParts(curveOid, ExportPrivateKey(key), ExportPublicKey(key));
 
 		using (Assert.Multiple())
 		{
@@ -456,45 +450,12 @@ internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 	public async Task Pkcs8ImportRejectsInconsistentKeys()
 	{
 		CurveCase curve = CurveOf<T>();
-		string curveOid = curve.Parameters.Oid;
-		string otherCurveOid = CurveCase.All().First(candidate => candidate.Name != curve.Name).Parameters.Oid;
 		using T key = T.GenerateKey();
 		using T other = T.GenerateKey();
-		byte[] d = ExportPrivateKey(key);
-		byte[] q = ExportPublicKey(key);
-		byte[] otherQ = ExportPublicKey(other);
-		byte[] compressedQ = [(byte)(2 + (q[^1] & 1)), .. q.AsSpan(1, curve.FieldLength)];
-		byte[] valid = ECPrivateKey(1, d, curveOid, q);
-		AsnWriter nullParameters = new(AsnEncodingRules.DER);
-
-		using (nullParameters.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
-		{
-			nullParameters.WriteNull();
-		}
-
-		byte[][] invalid =
-		[
-			Pkcs8(curveOid, ECPrivateKey(1, d, otherCurveOid, q)), Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, otherQ)), Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, compressedQ)),
-			Pkcs8(curveOid, ECPrivateKey(1, d, null, otherQ)), Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, q), otherQ), Pkcs8(curveOid, ECPrivateKey(1, d, null, null), compressedQ),
-			Pkcs8(curveOid, ECPrivateKey(0, d, curveOid, q)), Pkcs8(curveOid, ECPrivateKey(2, d, curveOid, q)),
-			Pkcs8(curveOid, ECPrivateKey(1, d.AsSpan(1).ToArray(), curveOid, null)), Pkcs8(curveOid, ECPrivateKey(1, [0, .. d], curveOid, null)),
-			Pkcs8(curveOid, ECPrivateKey(1, curve.EncodeScalar(0), null, null)), Pkcs8(curveOid, ECPrivateKey(1, curve.EncodeScalar(curve.Order), null, null)),
-			Pkcs8(curveOid, ECPrivateKey(1, Enumerable.Repeat((byte)0xFF, d.Length).ToArray(), null, null)),
-			Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, q, [0x05, 0x00])), Pkcs8(curveOid, [.. valid, 0x05, 0x00]), Pkcs8(curveOid, [.. valid, 0]),
-			Pkcs8(curveOid, ECPrivateKey(1, d, null, null, [.. Element(0xA1, Element(0x03, [0, .. q])), .. Element(0xA0, Oid(curveOid))])),
-			Pkcs8(curveOid, ECPrivateKey(1, d, null, null, nullParameters.Encode())), Pkcs8(curveOid, ECPrivateKey(1, d, null, null, Element(0xA2, [0x05, 0x00]))),
-			Pkcs8(curveOid, ECPrivateKey(1, d, null, null, Element(0xA1, Element(0x03, [1, .. q])))), Pkcs8(curveOid, ECPrivateKey(1, d, null, null, Element(0xA1, Element(0x04, q)))),
-			Pkcs8(curveOid, ECPrivateKey(1, d, null, null, Element(0xA1, [.. Element(0x03, [0, .. q]), 0x05, 0x00]))), Pkcs8(curveOid, ECPrivateKey(1, d, null, null, Element(0xA0, [.. Oid(curveOid), 0x05, 0x00]))),
-			Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, q, Element(0xA1, Element(0x03, [0, .. q])))), Pkcs8(curveOid, [0x04, (byte)d.Length, .. d]),
-			Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, [])), Pkcs8(curveOid, valid, []), Pkcs8(otherCurveOid, valid)
-		];
-
-		using T imported = T.ImportPkcs8PrivateKey(Pkcs8(curveOid, valid));
+		byte[][] invalid = InvalidPkcs8Encodings(curve, ExportPrivateKey(key), ExportPublicKey(key), ExportPublicKey(other));
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(ExportPrivateKey(imported)).IsEquivalentTo(d, CollectionOrdering.Matching);
-
 			for (int i = 0; i < invalid.Length; ++i)
 			{
 				byte[] encoding = invalid[i];

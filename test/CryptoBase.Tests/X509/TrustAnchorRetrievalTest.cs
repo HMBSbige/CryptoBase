@@ -535,7 +535,7 @@ public class TrustAnchorRetrievalTest
 	{
 		byte[] subjectPublicKeyInfo;
 		using CryptoBase.Signatures.Ecdsa.EcdsaP256 key = CryptoBase.Signatures.Ecdsa.EcdsaP256.GenerateKey();
-		subjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(key);
+		subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key);
 		byte[] subject = Name("CN=Self");
 		Certificate selfSigned = Sign
 		(
@@ -1612,7 +1612,7 @@ public class TrustAnchorRetrievalTest
 			new Template
 			{
 				Subject = Name("CN=Responder"),
-				SubjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(responderKey),
+				SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey),
 				Extensions = [ExtendedKeyUsage(TestOcsp.OcspSigningOid)]
 			}
 		);

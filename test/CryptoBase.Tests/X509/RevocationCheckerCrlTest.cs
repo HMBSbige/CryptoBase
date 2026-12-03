@@ -161,7 +161,7 @@ public class RevocationCheckerCrlTest
 	{
 		EcdsaP256 key = EcdsaP256.GenerateKey();
 		byte[] name = Name("CN=Earlier Issuer");
-		TestPki.Template template = new() { Version = version, Subject = name, SubjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(key) };
+		TestPki.Template template = new() { Version = version, Subject = name, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key) };
 		using TestPki.Authority authority = new(name, key, TestPki.Sign(template, name, key, Abstractions.Signatures.SignatureAlgorithm.EcdsaSha256));
 		Certificate leaf = authority.IssueLeaf();
 

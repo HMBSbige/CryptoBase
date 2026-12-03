@@ -17,9 +17,8 @@ namespace CryptoBase.Signatures.Ecdsa;
 /// The instance keeps the table, about 14 KB, until it is disposed, so to verify many signatures with one key, keep one instance rather than import the key for each.
 /// </para>
 /// <para>
-/// SubjectPublicKeyInfo and PKCS #8 name the curve by its OID and hold the public key uncompressed; other parameters and point encodings are rejected.
-/// A PKCS #8 export holds the private key, the curve and the public key.
-/// A PKCS #8 import accepts a key without the curve or the public key, but rejects either, in the inner or the outer structure, if it does not match the private key.
+/// SubjectPublicKeyInfo and PKCS #8 take id-ecPublicKey with the named curve (RFC 5480) and hold the public key uncompressed; other parameters and point encodings are rejected.
+/// A PKCS #8 export holds the ECPrivateKey (RFC 5915) with the private key, the curve and the public key; an import accepts an ECPrivateKey without the curve or the public key, but rejects either if it does not match.
 /// </para>
 /// </remarks>
 public sealed class EcdsaP384 : IEcdsa<EcdsaP384>

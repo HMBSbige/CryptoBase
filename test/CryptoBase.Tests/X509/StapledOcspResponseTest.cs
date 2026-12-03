@@ -4,7 +4,6 @@ using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.X509;
 using System.Diagnostics;
 using System.Security.Cryptography.X509Certificates;
-using static CryptoBase.Tests.Signatures.SignatureTestUtils;
 using static CryptoBase.Tests.TestUtils;
 using static CryptoBase.Tests.X509.TestPki;
 using static CryptoBase.Tests.X509.TrustAnchorCertificateValidatorTest;

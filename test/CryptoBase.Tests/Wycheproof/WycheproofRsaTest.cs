@@ -3,6 +3,7 @@ using CryptoBase.Rsa;
 using CryptoBase.Signatures;
 using static CryptoBase.Tests.Rsa.RsaTestUtils;
 using static CryptoBase.Tests.Signatures.SignatureTestUtils;
+using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Wycheproof;
 

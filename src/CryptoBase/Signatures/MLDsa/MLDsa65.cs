@@ -11,7 +11,7 @@ namespace CryptoBase.Signatures.MLDsa;
 /// </para>
 /// <para>
 /// Signing is hedged with 32 bytes of system randomness, so signing a message twice gives two different signatures.
-/// The DER encodings are those of RFC 9881: a PKCS #8 export holds the seed form if the instance holds the seed, and the expandedKey form otherwise, and a PKCS #8 import accepts the seed, expandedKey and both forms, keeps the seed if there is one, and rejects a seed that does not expand to the expandedKey beside it, or a publicKey that does not match the private key.
+/// The DER encodings are those of RFC 9881: a PKCS #8 export holds the seed form if the instance holds the seed, and the expandedKey form otherwise, and a PKCS #8 import accepts the seed, expandedKey and both forms, keeps the seed if there is one, and rejects a seed that does not expand to the expandedKey beside it.
 /// <see cref="SignatureAlgorithm.MLDsa65" /> is ML-DSA-65 with an empty context.
 /// </para>
 /// </remarks>

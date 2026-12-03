@@ -1,6 +1,5 @@
 using CryptoBase.SM2;
 using CryptoBase.Tests.EllipticCurves;
-using CryptoBase.Tests.Signatures.Ecdsa;
 using System.Formats.Asn1;
 using System.Numerics;
 using static CryptoBase.Tests.SM2.SM2TestUtils;
@@ -522,28 +521,23 @@ public class SM2EncryptionTest
 
 	private static byte[] Sequence(params byte[][] elements)
 	{
-		return EcdsaElement(0x30, [.. elements.SelectMany(static element => element)]);
+		return Tlv(0x30, [.. elements.SelectMany(static element => element)]);
 	}
 
 	private static byte[] DerInteger(byte[] magnitude, int padding = 0)
 	{
 		byte[] contents = [.. new byte[padding], .. magnitude];
-		return EcdsaElement(0x02, contents);
+		return Tlv(0x02, contents);
 	}
 
 	private static byte[] Negative(byte[] magnitude)
 	{
-		return EcdsaElement(0x02, [(byte)(magnitude[0] | 0x80), .. magnitude.AsSpan(1)]);
+		return Tlv(0x02, [(byte)(magnitude[0] | 0x80), .. magnitude.AsSpan(1)]);
 	}
 
 	private static byte[] OctetString(byte[] contents)
 	{
-		return EcdsaElement(0x04, contents);
-	}
-
-	private static byte[] EcdsaElement(byte tag, byte[] contents)
-	{
-		return EcdsaTestUtils.Element(tag, contents);
+		return Tlv(0x04, contents);
 	}
 
 	// The contents of the INTEGERs and OCTET STRINGs of an SM2Cipher.

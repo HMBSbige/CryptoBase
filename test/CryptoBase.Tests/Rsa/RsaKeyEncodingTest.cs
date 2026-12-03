@@ -258,31 +258,6 @@ internal sealed class RsaKeyEncodingTest
 		}
 	}
 
-	// A PKCS #8 import accepts attributes and a matching public key (RFC 5958), and the export holds the RSAPrivateKey alone.
-	[Test]
-	public async Task Pkcs8ImportAcceptsAttributesAndTheMatchingPublicKey()
-	{
-		using RsaKey key = ImportKey();
-		byte[] rsaPrivateKey = ExportRsaPrivateKey(key);
-		byte[] rsaPublicKey = ExportRsaPublicKey(key);
-		byte[] attributes = Tlv(0xA0, Sequence(Oid("1.2.840.113549.1.9.20"), Tlv(0x31, Tlv(0x1E, [0x00, 0x41]))));
-		byte[][] encodings =
-		[
-			PrivateKeyInfo(RsaEncryption, rsaPrivateKey, attributes),
-			Sequence(Integer(1), RsaEncryption, Tlv(0x04, rsaPrivateKey), Tlv(0x81, [0x00, .. rsaPublicKey])),
-			Sequence(Integer(1), RsaEncryption, Tlv(0x04, rsaPrivateKey), attributes, Tlv(0x81, [0x00, .. rsaPublicKey])),
-		];
-
-		using (Assert.Multiple())
-		{
-			foreach (byte[] encoding in encodings)
-			{
-				using RsaKey imported = RsaKey.ImportPkcs8PrivateKey(encoding);
-				await Assert.That(ExportPkcs8PrivateKey(imported)).IsEquivalentTo(Pkcs8PrivateKey(), CollectionOrdering.Matching).Because(Convert.ToHexString(encoding.AsSpan(0, 8)));
-			}
-		}
-	}
-
 	public static IEnumerable<Func<(string Case, byte[] PrivateKeyInfo)>> InvalidPrivateKeyInfos()
 	{
 		RSAParameters parameters = PrivateParameters();
@@ -290,7 +265,6 @@ internal sealed class RsaKeyEncodingTest
 		byte[] rsaPublicKey = RsaPublicKey(Os2Ip(parameters.Modulus), Os2Ip(parameters.Exponent));
 		byte[] otherPublicKey = RsaPublicKey(Os2Ip(ParsePkcs8(OtherKey2048).Modulus), 65537);
 
-		yield return () => ("version 2", Sequence(Integer(2), RsaEncryption, Tlv(0x04, rsaPrivateKey)));
 		yield return () => ("rsaEncryption without parameters", PrivateKeyInfo(Sequence(Oid(RsaEncryptionOid)), rsaPrivateKey));
 		yield return () => ("rsaEncryption with an OCTET STRING", PrivateKeyInfo(Sequence(Oid(RsaEncryptionOid), Tlv(0x04)), rsaPrivateKey));
 		yield return () => ("rsaEncryption with two NULLs", PrivateKeyInfo(Sequence(Oid(RsaEncryptionOid), Null, Null), rsaPrivateKey));
@@ -299,9 +273,6 @@ internal sealed class RsaKeyEncodingTest
 		yield return () => ("an RSAPrivateKey in a BIT STRING", Sequence(Integer(0), RsaEncryption, Tlv(0x03, [0x00, .. rsaPrivateKey])));
 		yield return () => ("a byte after the RSAPrivateKey", PrivateKeyInfo(RsaEncryption, [.. rsaPrivateKey, 0x00]));
 		yield return () => ("a public key of another key", Sequence(Integer(1), RsaEncryption, Tlv(0x04, rsaPrivateKey), Tlv(0x81, [0x00, .. otherPublicKey])));
-		yield return () => ("a public key with a byte after it", Sequence(Integer(1), RsaEncryption, Tlv(0x04, rsaPrivateKey), Tlv(0x81, [0x00, .. rsaPublicKey, 0x00])));
-		yield return () => ("a public key in version 0", Sequence(Integer(0), RsaEncryption, Tlv(0x04, rsaPrivateKey), Tlv(0x81, [0x00, .. rsaPublicKey])));
-		yield return () => ("an empty public key", Sequence(Integer(1), RsaEncryption, Tlv(0x04, rsaPrivateKey), Tlv(0x81, [0x00])));
 		yield return () => ("a SubjectPublicKeyInfo", SubjectPublicKeyInfo(RsaEncryption, rsaPublicKey));
 	}
 

@@ -1,3 +1,4 @@
+using CryptoBase.Abstractions;
 using CryptoBase.Abstractions.Ciphers;
 using CryptoBase.Abstractions.Kems;
 using CryptoBase.Abstractions.KeyAgreements;
@@ -16,6 +17,7 @@ namespace CryptoBase.Tests;
 public class ContractRegistrationTest
 {
 	[Test]
+	[Arguments(typeof(IDerKey<>), typeof(DerKeyContractTest<>))]
 	[Arguments(typeof(ISignatureKey<>), typeof(SignatureKeyContractTest<>))]
 	[Arguments(typeof(IKeyAgreement<>), typeof(KeyAgreementContractTest<>))]
 	[Arguments(typeof(IKem<>), typeof(KemContractTest<>))]

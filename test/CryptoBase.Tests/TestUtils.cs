@@ -1,3 +1,4 @@
+using CryptoBase.Abstractions;
 using CryptoBase.Abstractions.Ciphers;
 using System.Diagnostics;
 using System.Formats.Asn1;
@@ -140,6 +141,20 @@ public static class TestUtils
 		AsnWriter writer = new(AsnEncodingRules.DER);
 		writer.WriteObjectIdentifier(oid);
 		return writer.Encode();
+	}
+
+	public static byte[] ExportSubjectPublicKeyInfo(IDerKey key)
+	{
+		byte[] encoding = new byte[key.SubjectPublicKeyInfoLength];
+		key.ExportSubjectPublicKeyInfo(encoding);
+		return encoding;
+	}
+
+	public static byte[] ExportPkcs8PrivateKey(IDerKey key)
+	{
+		byte[] encoding = new byte[key.Pkcs8PrivateKeyLength];
+		key.ExportPkcs8PrivateKey(encoding);
+		return encoding;
 	}
 
 	public static async Task AssertOutput(byte[] destination, byte[] expected, int written)

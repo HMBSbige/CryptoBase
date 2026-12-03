@@ -5,7 +5,7 @@ namespace CryptoBase.X509;
 /// <summary>
 /// Represents a SubjectPublicKeyInfo (RFC 5280, Sec. 4.1.2.7): the algorithm of a public key and the key.
 /// </summary>
-/// <remarks>Decoding checks the structure, not the key; <see cref="ISignatureKey{TSelf}.ImportSubjectPublicKeyInfo" /> of a key type imports the key from <see cref="Encoded" />.</remarks>
+/// <remarks>Decoding checks the structure, not the key; <see cref="IDerKey{TSelf}.ImportSubjectPublicKeyInfo" /> of a key type imports the key from <see cref="Encoded" />.</remarks>
 public sealed class SubjectPublicKeyInfo
 {
 	internal const string ECPublicKeyOid = "1.2.840.10045.2.1";

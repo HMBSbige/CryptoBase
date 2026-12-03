@@ -5,7 +5,7 @@ using System.Formats.Asn1;
 using System.Numerics;
 using static CryptoBase.Tests.Signatures.Ecdsa.EcdsaKnownAnswerTest;
 using static CryptoBase.Tests.Signatures.Ecdsa.EcdsaTestUtils;
-using static CryptoBase.Tests.Signatures.SignatureTestUtils;
+using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Wycheproof;
 

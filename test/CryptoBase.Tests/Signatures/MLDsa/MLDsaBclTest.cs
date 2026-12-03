@@ -6,7 +6,7 @@ using CryptoBase.Signatures.MLDsa;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.Signatures.MLDsa.MLDsaTestUtils;
-using static CryptoBase.Tests.Signatures.SignatureTestUtils;
+using static CryptoBase.Tests.TestUtils;
 using BclMLDsa = System.Security.Cryptography.MLDsa;
 
 namespace CryptoBase.Tests.Signatures.MLDsa;

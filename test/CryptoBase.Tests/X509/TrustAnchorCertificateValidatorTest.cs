@@ -11,7 +11,6 @@ using System.Formats.Asn1;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using static CryptoBase.Tests.Signatures.SignatureTestUtils;
 using static CryptoBase.Tests.TestUtils;
 using static CryptoBase.Tests.X509.TestPki;
 using static CryptoBase.Tests.X509.X509TestUtils;
@@ -822,7 +821,7 @@ public class TrustAnchorCertificateValidatorTest
 		using Authority root = RsaRoot(2048, SignatureAlgorithm.RsaPssSha256);
 		Certificate valid = root.IssueLeaf();
 		byte[] identifier = RsassaPssIdentifier(hash: hash, maskHash: maskHash, saltLength: saltLength);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = valid.PublicKeyInfo.Encoded.ToArray(), Extensions = [SubjectAlternativeNames("example.com")] }, root.Name, identifier, tbs => CryptoBase.Tests.Signatures.SignatureTestUtils.Sign(root.Key, SignatureAlgorithm.RsaPssSha256, tbs));
+		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = valid.PublicKeyInfo.Encoded.ToArray(), Extensions = [SubjectAlternativeNames("example.com")] }, root.Name, identifier, tbs => Signatures.SignatureTestUtils.Sign(root.Key, SignatureAlgorithm.RsaPssSha256, tbs));
 
 		CertificateValidationResult result = await Validate([root.Certificate], [leaf]);
 

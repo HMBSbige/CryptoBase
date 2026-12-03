@@ -27,7 +27,6 @@ namespace CryptoBase.Signatures.EdDsa;
 /// <para>
 /// The DER encodings are those of RFC 8410, with the parameters of the algorithm identifier absent.
 /// A PKCS #8 export holds the private key alone in a version 1 PrivateKeyInfo.
-/// A PKCS #8 import accepts version 1 and version 2, skips attributes, and rejects a public key that does not match the private key.
 /// </para>
 /// </remarks>
 public sealed class Ed448 : ISignatureKey<Ed448>

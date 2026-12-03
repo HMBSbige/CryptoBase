@@ -1,6 +1,7 @@
 using CryptoBase.Signatures.MLDsa;
 using static CryptoBase.Tests.Signatures.MLDsa.MLDsaTestUtils;
 using static CryptoBase.Tests.Signatures.SignatureTestUtils;
+using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Wycheproof;
 

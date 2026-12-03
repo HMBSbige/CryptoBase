@@ -1,3 +1,4 @@
+global using CryptoBase.Abstractions;
 global using CryptoBase.Abstractions.Signatures;
 global using System.Diagnostics;
 global using System.Formats.Asn1;

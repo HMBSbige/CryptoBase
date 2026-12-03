@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.EllipticCurves.Curve25519.Curve25519Reference;
 using static CryptoBase.Tests.EllipticCurves.Curve25519.Curve25519TestUtils;
+using static CryptoBase.Tests.KeyInfoTestUtils;
 using static CryptoBase.Tests.Signatures.EdDsa.Ed25519TestUtils;
 using static CryptoBase.Tests.Signatures.SignatureTestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -16,7 +17,7 @@ namespace CryptoBase.Tests.Signatures.EdDsa;
 
 public class Ed25519Test
 {
-	private const string Ed25519Oid = "1.3.101.112";
+	private static readonly byte[] Ed25519AlgorithmIdentifier = AlgorithmIdentifier("1.3.101.112");
 
 	private static readonly EdwardsValue[] Torsion = TorsionPoints();
 
@@ -122,13 +123,13 @@ public class Ed25519Test
 			{
 				await Assert.That(Decode(encoding)).IsNull().Because(Convert.ToHexString(encoding));
 				await Assert.That(() => Ed25519.ImportPublicKey(encoding)).Throws<ArgumentException>().WithParameterName("source").Because(Convert.ToHexString(encoding));
-				await Assert.That(() => Ed25519.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(encoding))).Throws<ArgumentException>().WithParameterName("source").Because(Convert.ToHexString(encoding));
+				await Assert.That(() => Ed25519.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(Ed25519AlgorithmIdentifier, encoding))).Throws<ArgumentException>().WithParameterName("source").Because(Convert.ToHexString(encoding));
 			}
 
 			foreach (int length in (int[])[0, 31, 33])
 			{
 				await Assert.That(() => Ed25519.ImportPublicKey(new byte[length])).Throws<ArgumentException>().WithParameterName("source");
-				await Assert.That(() => Ed25519.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(new byte[length]))).Throws<ArgumentException>().WithParameterName("source");
+				await Assert.That(() => Ed25519.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(Ed25519AlgorithmIdentifier, new byte[length]))).Throws<ArgumentException>().WithParameterName("source");
 				await Assert.That(() => Ed25519.ImportPrivateKey(new byte[length])).Throws<ArgumentException>().WithParameterName("source");
 			}
 		}
@@ -566,50 +567,26 @@ public class Ed25519Test
 		}
 	}
 
+	// Version 1 with the CurvePrivateKey alone, which RFC 8410, Sec. 7 allows.
 	[Test]
-	public async Task Pkcs8ImportAcceptsOptionalPartsThatMatch()
+	public async Task Pkcs8ExportHoldsThePrivateKeyAlone()
 	{
 		using Ed25519 key = Ed25519.GenerateKey();
-		byte[] seed = ExportPrivateKey(key);
-		byte[] publicKey = ExportPublicKey(key);
-		byte[] expected = ExportPkcs8PrivateKey(key);
-		byte[] attributes = Tlv(0xA0, Sequence(Oid("1.2.840.113549.1.9.9.20"), Tlv(0x31, Tlv(0x0C, "name"u8.ToArray()))));
-		byte[][] encodings =
-		[
-			Pkcs8(0, CurvePrivateKey(seed)), Pkcs8(0, CurvePrivateKey(seed), attributes), Pkcs8(1, CurvePrivateKey(seed)), Pkcs8(1, CurvePrivateKey(seed), PublicKeyField(publicKey)),
-			Pkcs8(1, CurvePrivateKey(seed), attributes, PublicKeyField(publicKey))
-		];
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(encodings[0]).IsEquivalentTo(expected, CollectionOrdering.Matching);
-
-			foreach (byte[] encoding in encodings)
-			{
-				using Ed25519 imported = Ed25519.ImportPkcs8PrivateKey(encoding);
-				await Assert.That(ExportPkcs8PrivateKey(imported)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because(Convert.ToHexString(encoding));
-			}
-		}
+		await Assert.That(ExportPkcs8PrivateKey(key)).IsEquivalentTo(PrivateKeyInfo(0, Ed25519AlgorithmIdentifier, CurvePrivateKey(ExportPrivateKey(key))), CollectionOrdering.Matching);
 	}
 
 	[Test]
 	public async Task Pkcs8ImportRejectsInvalidKeys()
 	{
 		using Ed25519 key = Ed25519.GenerateKey();
-		using Ed25519 other = Ed25519.GenerateKey();
 		byte[] seed = ExportPrivateKey(key);
-		byte[] publicKey = ExportPublicKey(key);
 		byte[] curvePrivateKey = CurvePrivateKey(seed);
+		// A seed of the wrong length, not in a CurvePrivateKey, or not in DER.
+		byte[][] privateKeys = [CurvePrivateKey(seed.AsSpan(1).ToArray()), CurvePrivateKey([.. seed, 0]), seed, [0x03, 0x20, .. seed], [0x04, 0x81, 0x20, .. seed], [.. curvePrivateKey, 0x05, 0x00], []];
 		byte[][] invalid =
 		[
-			// A public key that does not match, of the wrong length, with unused bits, not in a primitive [1], or in a version 1 key.
-			Pkcs8(1, curvePrivateKey, PublicKeyField(ExportPublicKey(other))), Pkcs8(1, curvePrivateKey, PublicKeyField(publicKey.AsSpan(1).ToArray())), Pkcs8(1, curvePrivateKey, PublicKeyField([.. publicKey, 0])),
-			Pkcs8(1, curvePrivateKey, Tlv(0x81, [1, .. publicKey])), Pkcs8(1, curvePrivateKey, Tlv(0xA1, Tlv(0x03, [0, .. publicKey]))), Pkcs8(0, curvePrivateKey, PublicKeyField(publicKey)),
-			// A seed of the wrong length, not in a CurvePrivateKey, or not in DER.
-			Pkcs8(0, CurvePrivateKey(seed.AsSpan(1).ToArray())), Pkcs8(0, CurvePrivateKey([.. seed, 0])), Pkcs8(0, seed), Pkcs8(0, [0x03, 0x20, .. seed]), Pkcs8(0, [0x04, 0x81, 0x20, .. seed]),
-			Pkcs8(0, [.. curvePrivateKey, 0x05, 0x00]), Pkcs8(0, []),
-			// Another version or algorithm.
-			Pkcs8(2, curvePrivateKey), Sequence([0x02, 0x01, 0x00], Sequence(Oid(Ed25519Oid), [0x05, 0x00]), Tlv(0x04, curvePrivateKey)), Sequence([0x02, 0x01, 0x00], Sequence(Oid("1.3.101.110")), Tlv(0x04, curvePrivateKey)),
+			.. privateKeys.Select(static privateKey => PrivateKeyInfo(0, Ed25519AlgorithmIdentifier, privateKey)),
 			// RFC 8410 §10.3: a key in BER, and keys whose public key, under an explicit [1], is a byte short.
 			Convert.FromBase64String("MIACAQAwgAYDK2VwAAAEIgQg1O5y2/kTWErVttjx92n4rTr+fCjL8dT74Jeoj0R1WEIAAA=="),
 			Convert.FromBase64String("MFICAQEwBQYDK2VwBCIEIC3GfeUYbZGTAhwLEE2cbvJL7ivTlcy17VottfN6L8HwoSIDIADBfk2Lv/J8H7YYwj/OmIcDx++jzVkKrKwS0/HjyQyM"),
@@ -631,7 +608,7 @@ public class Ed25519Test
 	{
 		using Ed25519 key = Ed25519.GenerateKey();
 		using Ed25519 other = Ed25519.GenerateKey();
-		byte[] encoding = Pkcs8(1, CurvePrivateKey(ExportPrivateKey(key)), PublicKeyField(ExportPublicKey(other)));
+		byte[] encoding = PrivateKeyInfo(1, Ed25519AlgorithmIdentifier, CurvePrivateKey(ExportPrivateKey(key)), PublicKeyField(ExportPublicKey(other)));
 		Ed25519Key core = default;
 
 		ArgumentException? exception = null;
@@ -834,27 +811,6 @@ public class Ed25519Test
 	{
 		encoding[31] |= 0x80;
 		return encoding;
-	}
-
-	private static byte[] SubjectPublicKeyInfo(byte[] publicKey)
-	{
-		return Sequence(Sequence(Oid(Ed25519Oid)), Tlv(0x03, [0, .. publicKey]));
-	}
-
-	private static byte[] CurvePrivateKey(byte[] seed)
-	{
-		return Tlv(0x04, seed);
-	}
-
-	// [1] IMPLICIT BIT STRING with no unused bits.
-	private static byte[] PublicKeyField(byte[] publicKey)
-	{
-		return Tlv(0x81, [0, .. publicKey]);
-	}
-
-	private static byte[] Pkcs8(int version, byte[] privateKey, params byte[][] optional)
-	{
-		return Sequence([[0x02, 0x01, (byte)version], Sequence(Oid(Ed25519Oid)), Tlv(0x04, privateKey), .. optional]);
 	}
 
 	private static bool IsErased(ref Ed25519Key key)

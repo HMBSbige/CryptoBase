@@ -655,7 +655,7 @@ public class OcspTest
 		using TestPki.Authority other = TestPki.Authority.CreateRoot("CN=Other CA");
 		Certificate leaf = authority.IssueLeaf();
 		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
-		byte[] publicKey = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(responderKey);
+		byte[] publicKey = ExportSubjectPublicKeyInfo(responderKey);
 		byte[] subject = Name("CN=Delegated Responder");
 		CertificateExtension signing = TestPki.ExtendedKeyUsage(OcspSigningOid);
 		TestPki.Template template = new() { Subject = subject, SubjectPublicKeyInfo = publicKey, Extensions = [signing] };
@@ -710,7 +710,7 @@ public class OcspTest
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA", more: [TestPki.NameConstraints(null, [TestPki.DirectoryName(subject)])]);
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		Certificate leaf = authority.IssueLeaf();
-		Certificate responder = authority.Issue(new TestPki.Template { Subject = subject, SubjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(responderKey), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] });
+		Certificate responder = authority.Issue(new TestPki.Template { Subject = subject, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] });
 		Basic basic = new() { ResponderId = ResponderByKey(responder), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()], Certificates = [responder.Encoded.ToArray()] };
 
 		await AssertStatusAsync(Check(basic.Decode(responderKey), leaf, authority), RevocationStatus.Good);
@@ -723,7 +723,7 @@ public class OcspTest
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		Certificate leaf = authority.IssueLeaf();
 		CertificateExtension signing = TestPki.ExtendedKeyUsage(OcspSigningOid);
-		TestPki.Template template = new() { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(responderKey) };
+		TestPki.Template template = new() { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey) };
 
 		RevocationResult Evaluate(params CertificateExtension[] extensions)
 		{
@@ -759,7 +759,7 @@ public class OcspTest
 		Certificate leaf = authority.IssueLeaf();
 		CertificateExtension signing = TestPki.ExtendedKeyUsage(OcspSigningOid);
 		CertificateExtension noRevAvail = new(noRevAvailOid, false, NullValue);
-		TestPki.Template template = new() { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(responderKey) };
+		TestPki.Template template = new() { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey) };
 
 		RevocationResult Evaluate(params CertificateExtension[] more)
 		{
@@ -792,7 +792,7 @@ public class OcspTest
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		Certificate leaf = authority.IssueLeaf();
-		byte[] publicKey = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(responderKey);
+		byte[] publicKey = ExportSubjectPublicKeyInfo(responderKey);
 		byte[] subject = Name("CN=Delegated Responder");
 		TestPki.Template template = new() { Subject = subject, SubjectPublicKeyInfo = publicKey, Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
 		Certificate noEku = authority.Issue(template with { Extensions = [] });
@@ -817,7 +817,7 @@ public class OcspTest
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		using EcdsaP256 otherKey = EcdsaP256.GenerateKey();
 		Certificate leaf = authority.IssueLeaf();
-		TestPki.Template template = new() { Subject = authority.Name, SubjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(responderKey), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
+		TestPki.Template template = new() { Subject = authority.Name, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
 		Certificate responder = authority.Issue(template);
 		Certificate noEku = authority.Issue(template with { Extensions = [] });
 		Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()], Certificates = [responder.Encoded.ToArray()] };
@@ -841,7 +841,7 @@ public class OcspTest
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		Certificate leaf = authority.IssueLeaf();
-		TestPki.Template template = new() { Subject = CommonName(PrintableStringTag, "Delegated Responder"), SubjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(responderKey), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
+		TestPki.Template template = new() { Subject = CommonName(PrintableStringTag, "Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
 		Certificate responder = authority.Issue(template);
 		Certificate accented = authority.Issue(template with { Subject = CommonName(Utf8StringTag, "Répondeur") });
 		Basic basic = new() { ResponderId = ResponderByName(CommonName(Utf8StringTag, "ocsp  ca ")), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()] };

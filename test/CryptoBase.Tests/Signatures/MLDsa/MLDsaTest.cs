@@ -2,9 +2,9 @@ using CryptoBase.Internal;
 using CryptoBase.Signatures.MLDsa;
 using CryptoBase.Tests.Hashes.Sha3;
 using System.Diagnostics.CodeAnalysis;
-using System.Formats.Asn1;
 using System.Reflection;
 using System.Security.Cryptography;
+using static CryptoBase.Tests.KeyInfoTestUtils;
 using static CryptoBase.Tests.Signatures.MLDsa.MLDsaTestUtils;
 using static CryptoBase.Tests.Signatures.SignatureTestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -120,17 +120,10 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 		byte[] publicKey = ExportPublicKey(generated);
 		byte[] algorithmIdentifier = AlgorithmIdentifier<T>();
 
-		// A version 2 OneAsymmetricKey may carry the public key, and any key may carry attributes.
-		using T withPublicKey = T.ImportPkcs8PrivateKey(OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), publicKey));
-		using T withAttributes = T.ImportPkcs8PrivateKey(OneAsymmetricKey(algorithmIdentifier, ExpandedKeyChoice(privateKey), attributes: [0xA0, 0x00]));
-		using T withTwoAttributes = T.ImportPkcs8PrivateKey(OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), attributes: [0xA0, 0x12, 0x30, 0x07, 0x06, 0x01, 0x2A, 0x31, 0x02, 0x05, 0x00, 0x30, 0x07, 0x06, 0x01, 0x2B, 0x31, 0x02, 0x05, 0x00]));
 		using T fromBoth = T.ImportPkcs8PrivateKey(OneAsymmetricKey(algorithmIdentifier, BothChoice(seed, privateKey), publicKey, [0xA0, 0x00]));
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(ExportPrivateSeed(withPublicKey)).IsEquivalentTo(seed, CollectionOrdering.Matching);
-			await Assert.That(ExportPrivateKey(withAttributes)).IsEquivalentTo(privateKey, CollectionOrdering.Matching);
-			await Assert.That(ExportPrivateSeed(withTwoAttributes)).IsEquivalentTo(seed, CollectionOrdering.Matching);
 			await Assert.That(ExportPrivateSeed(fromBoth)).IsEquivalentTo(seed, CollectionOrdering.Matching);
 			await Assert.That(ExportPrivateKey(fromBoth)).IsEquivalentTo(privateKey, CollectionOrdering.Matching);
 		}
@@ -145,27 +138,12 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 		byte[] privateKey = ExportPrivateKey(generated);
 		byte[] publicKey = ExportPublicKey(generated);
 		byte[] algorithmIdentifier = AlgorithmIdentifier<T>();
-		byte[] withParameters = [0x30, 0x0D, .. algorithmIdentifier.AsSpan(2), 0x05, 0x00];
-		byte[] otherAlgorithm = (byte[])algorithmIdentifier.Clone();
-		otherAlgorithm[^1] ^= 3;
-		byte[] seedPkcs8 = OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed));
-		byte[] subjectPublicKeyInfo = SubjectPublicKeyInfo(algorithmIdentifier, publicKey);
 
 		byte[][] privateKeys =
 		[
-			// The seed and the expanded key must agree (RFC 9881, Sec. 8.2), as must the public key.
+			// The seed and the expanded key must agree (RFC 9881, Sec. 8.2).
 			OneAsymmetricKey(algorithmIdentifier, BothChoice(ExportPrivateSeed(other), privateKey)),
 			OneAsymmetricKey(algorithmIdentifier, BothChoice(seed, Flip(privateKey, 40))),
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), ExportPublicKey(other)),
-			OneAsymmetricKey(algorithmIdentifier, ExpandedKeyChoice(privateKey), Flip(publicKey, 100)),
-			// An empty publicKey is not an absent one.
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), []),
-			// Attributes must be a DER SET OF Attribute: truncated, without a type, without values, unsorted.
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), attributes: [0xA0, 0x01, 0xFF]),
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), attributes: [0xA0, 0x01, 0x30]),
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), attributes: [0xA0, 0x02, 0x30, 0x00]),
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), attributes: [0xA0, 0x05, 0x30, 0x03, 0x06, 0x01, 0x2A]),
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), attributes: [0xA0, 0x0E, 0x30, 0x05, 0x06, 0x01, 0x2B, 0x31, 0x00, 0x30, 0x05, 0x06, 0x01, 0x2A, 0x31, 0x00]),
 			// Each part must have its length.
 			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed.AsSpan(1).ToArray())),
 			OneAsymmetricKey(algorithmIdentifier, ExpandedKeyChoice([.. privateKey, 0])),
@@ -175,34 +153,10 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 			OneAsymmetricKey(algorithmIdentifier, [0x81, .. SeedChoice(seed).AsSpan(1)]),
 			// The seed takes the IMPLICIT tag [0], not an EXPLICIT one around an OCTET STRING.
 			OneAsymmetricKey(algorithmIdentifier, [0xA0, 0x22, 0x04, 0x20, .. seed]),
-			OneAsymmetricKey(algorithmIdentifier, []),
-			// The version is v1 (0) or v2 (1), and only v2 carries a publicKey.
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), version: 2),
-			OneAsymmetricKey(algorithmIdentifier, SeedChoice(seed), publicKey, version: 0),
-			OneAsymmetricKey(withParameters, SeedChoice(seed)),
-			OneAsymmetricKey(otherAlgorithm, SeedChoice(seed)),
-			[.. seedPkcs8, 0],
-			seedPkcs8.AsSpan(0, seedPkcs8.Length - 1).ToArray(),
-			// A long-form length where the short form fits is not DER.
-			[0x30, 0x81, (byte)(seedPkcs8.Length - 2), .. seedPkcs8.AsSpan(2)],
-			subjectPublicKeyInfo,
-			seed,
-			privateKey
+			OneAsymmetricKey(algorithmIdentifier, [])
 		];
 
-		byte[][] subjectPublicKeyInfos =
-		[
-			SubjectPublicKeyInfo(withParameters, publicKey),
-			SubjectPublicKeyInfo(otherAlgorithm, publicKey),
-			SubjectPublicKeyInfo(algorithmIdentifier, publicKey.AsSpan(1).ToArray()),
-			SubjectPublicKeyInfo(algorithmIdentifier, [.. publicKey, 0]),
-			[.. subjectPublicKeyInfo, 0],
-			subjectPublicKeyInfo.AsSpan(0, subjectPublicKeyInfo.Length - 1).ToArray(),
-			// A BIT STRING with unused bits.
-			[.. subjectPublicKeyInfo.AsSpan(0, subjectPublicKeyInfo.Length - publicKey.Length - 1), 1, .. publicKey.AsSpan(0, publicKey.Length - 1), 0],
-			seedPkcs8,
-			publicKey
-		];
+		byte[][] subjectPublicKeyInfos = [SubjectPublicKeyInfo(algorithmIdentifier, publicKey.AsSpan(1).ToArray()), SubjectPublicKeyInfo(algorithmIdentifier, [.. publicKey, 0])];
 
 		using (Assert.Multiple())
 		{
@@ -808,72 +762,6 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 			byte[] bytes => !bytes.AsSpan().ContainsAnyExcept((byte)0),
 			_ => throw new NotSupportedException(array.GetType().Name)
 		};
-	}
-
-	// A OneAsymmetricKey (RFC 5958) around an encoded ML-DSA-*-PrivateKey; version 2 with publicKey if given, and with attributes, an encoded [0] field, if given.
-	private static byte[] OneAsymmetricKey(byte[] algorithmIdentifier, byte[] privateKey, byte[]? publicKey = null, byte[]? attributes = null, int? version = null)
-	{
-		AsnWriter writer = new(AsnEncodingRules.DER);
-
-		using (writer.PushSequence())
-		{
-			writer.WriteInteger(version ?? (publicKey is null ? 0 : 1));
-			writer.WriteEncodedValue(algorithmIdentifier);
-			writer.WriteOctetString(privateKey);
-
-			if (attributes is not null)
-			{
-				writer.WriteEncodedValue(attributes);
-			}
-
-			if (publicKey is not null)
-			{
-				writer.WriteBitString(publicKey, 0, new Asn1Tag(TagClass.ContextSpecific, 1));
-			}
-		}
-
-		return writer.Encode();
-	}
-
-	private static byte[] SubjectPublicKeyInfo(byte[] algorithmIdentifier, byte[] publicKey)
-	{
-		AsnWriter writer = new(AsnEncodingRules.DER);
-
-		using (writer.PushSequence())
-		{
-			writer.WriteEncodedValue(algorithmIdentifier);
-			writer.WriteBitString(publicKey);
-		}
-
-		return writer.Encode();
-	}
-
-	// The three choices of ML-DSA-*-PrivateKey (RFC 9881, Sec. 6).
-	private static byte[] SeedChoice(byte[] seed)
-	{
-		AsnWriter writer = new(AsnEncodingRules.DER);
-		writer.WriteOctetString(seed, new Asn1Tag(TagClass.ContextSpecific, 0));
-		return writer.Encode();
-	}
-
-	private static byte[] ExpandedKeyChoice(byte[] privateKey)
-	{
-		AsnWriter writer = new(AsnEncodingRules.DER);
-		writer.WriteOctetString(privateKey);
-		return writer.Encode();
-	}
-
-	private static byte[] BothChoice(byte[] seed, byte[] privateKey)
-	{
-		AsnWriter writer = new(AsnEncodingRules.DER);
-
-		using (writer.PushSequence())
-		{
-			writer.WriteOctetString(seed);
-			writer.WriteOctetString(privateKey);
-		}
-
-		return writer.Encode();
 	}
 
 	private sealed record Buffers(byte[] Seed, byte[] PrivateKey, byte[] PublicKey, byte[] Signature, byte[] Message, byte[] Mu, byte[] Hash);

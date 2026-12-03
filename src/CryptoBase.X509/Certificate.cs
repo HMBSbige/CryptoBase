@@ -145,7 +145,7 @@ public sealed class Certificate
 	/// <summary>
 	/// Gets the subject's public key.
 	/// </summary>
-	/// <remarks>The caller imports the key from <see cref="SubjectPublicKeyInfo.Encoded" /> as it chooses: with <see cref="ISignatureKey{TSelf}.ImportSubjectPublicKeyInfo" /> of a key type, or with the <c>SignatureKey</c> class of the <c>CryptoBase</c> package as the type of its algorithm.</remarks>
+	/// <remarks>The caller imports the key from <see cref="SubjectPublicKeyInfo.Encoded" /> as it chooses: with <see cref="IDerKey{TSelf}.ImportSubjectPublicKeyInfo" /> of a key type, or with the <c>SignatureKey</c> class of the <c>CryptoBase</c> package as the type of its algorithm.</remarks>
 	public SubjectPublicKeyInfo PublicKeyInfo { get; }
 
 	/// <summary>

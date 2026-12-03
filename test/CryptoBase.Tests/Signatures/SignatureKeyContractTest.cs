@@ -9,7 +9,7 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Signatures;
 
-// Checks every ISignatureKey against the behavior its documentation promises; the known-answer and differential tests check the values.
+// Checks every ISignatureKey against the behavior its documentation promises; DerKeyContractTest checks the DER encodings and HasPrivateKey, and the known-answer and differential tests check the values.
 [GenerateGenericTest(typeof(MLDsa44))]
 [GenerateGenericTest(typeof(MLDsa65))]
 [GenerateGenericTest(typeof(MLDsa87))]
@@ -22,24 +22,13 @@ namespace CryptoBase.Tests.Signatures;
 [GenerateGenericTest(typeof(SM2Key))]
 public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 {
+	// Every instance verifies what every instance with the private key signs, whichever encoding it was imported from.
 	[Test]
-	public async Task EveryKeyFormatRoundTrips()
+	public async Task ImportedKeysSignAndVerifyAlike()
 	{
 		using T generated = GenerateKey<T>();
-		byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(generated);
-		byte[] privateKey = ExportPkcs8PrivateKey(generated);
-
-		using T fromPrivateKey = T.ImportPkcs8PrivateKey(privateKey);
-		using T fromSubjectPublicKeyInfo = T.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(ExportPkcs8PrivateKey(fromPrivateKey)).IsEquivalentTo(privateKey, CollectionOrdering.Matching);
-			await Assert.That(ExportSubjectPublicKeyInfo(fromPrivateKey)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
-			await Assert.That(ExportSubjectPublicKeyInfo(fromSubjectPublicKeyInfo)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
-		}
-
-		// Every instance verifies what every instance with the private key signs.
+		using T fromPrivateKey = T.ImportPkcs8PrivateKey(ExportPkcs8PrivateKey(generated));
+		using T fromSubjectPublicKeyInfo = T.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(generated));
 		byte[] message = CreateDeterministicSource(100);
 
 		foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
@@ -60,33 +49,13 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 	}
 
 	[Test]
-	public async Task ReportsWhetherItHoldsThePrivateKey()
-	{
-		using T generated = GenerateKey<T>();
-		using T fromPrivateKey = T.ImportPkcs8PrivateKey(ExportPkcs8PrivateKey(generated));
-		using T fromSubjectPublicKeyInfo = T.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(generated));
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(generated.HasPrivateKey).IsTrue();
-			await Assert.That(fromPrivateKey.HasPrivateKey).IsTrue();
-			await Assert.That(fromSubjectPublicKeyInfo.HasPrivateKey).IsFalse();
-		}
-	}
-
-	[Test]
 	public async Task MissingPrivateKeyThrowsInvalidOperation()
 	{
 		using T generated = GenerateKey<T>();
 		using T publicOnly = T.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(generated));
-		byte[] privateKey = CreateGuardedBuffer(0, generated.Pkcs8PrivateKeyLength);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => publicOnly.Pkcs8PrivateKeyLength).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => publicOnly.ExportPkcs8PrivateKey(privateKey)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(privateKey).All(static value => value is DestinationSentinel);
-
 			foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
 			{
 				byte[] signature = CreateGuardedBuffer(0, publicOnly.GetMaxSignatureLength(algorithm));
@@ -103,16 +72,8 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 
 		foreach (int shortfall in (int[])[1, int.MaxValue])
 		{
-			byte[] subjectPublicKeyInfo = ShortBuffer(key.SubjectPublicKeyInfoLength, shortfall);
-			byte[] privateKey = ShortBuffer(key.Pkcs8PrivateKeyLength, shortfall);
-
 			using (Assert.Multiple())
 			{
-				await Assert.That(() => key.ExportSubjectPublicKeyInfo(subjectPublicKeyInfo)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(() => key.ExportPkcs8PrivateKey(privateKey)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(subjectPublicKeyInfo).All(static value => value is DestinationSentinel);
-				await Assert.That(privateKey).All(static value => value is DestinationSentinel);
-
 				foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
 				{
 					byte[] signature = ShortBuffer(key.GetMaxSignatureLength(algorithm), shortfall);
@@ -127,20 +88,9 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 	public async Task LongerOutputsReceiveOnlyTheirLength()
 	{
 		using T key = GenerateKey<T>();
-		byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key);
-		byte[] privateKey = ExportPkcs8PrivateKey(key);
-		byte[] subjectPublicKeyInfoOutput = CreateGuardedBuffer(1, subjectPublicKeyInfo.Length);
-		byte[] privateKeyOutput = CreateGuardedBuffer(1, privateKey.Length);
-
-		int subjectPublicKeyInfoWritten = key.ExportSubjectPublicKeyInfo(subjectPublicKeyInfoOutput.AsSpan(1));
-		int privateKeyWritten = key.ExportPkcs8PrivateKey(privateKeyOutput.AsSpan(1));
 
 		using (Assert.Multiple())
 		{
-			await Assert.That((subjectPublicKeyInfoWritten, privateKeyWritten)).IsEqualTo((key.SubjectPublicKeyInfoLength, key.Pkcs8PrivateKeyLength));
-			await AssertOutput(subjectPublicKeyInfoOutput, 1, subjectPublicKeyInfo);
-			await AssertOutput(privateKeyOutput, 1, privateKey);
-
 			foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
 			{
 				byte[] message = CreateDeterministicSource(10);
@@ -151,43 +101,6 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 				await Assert.That(signatureWritten).IsBetween(1, key.GetMaxSignatureLength(algorithm));
 				await AssertOutput(signatureOutput, 1, signature);
 				await Assert.That(key.Verify(algorithm, message, signature)).IsTrue();
-			}
-		}
-	}
-
-	[Test]
-	public async Task MalformedEncodingsThrow()
-	{
-		using T key = GenerateKey<T>();
-		byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key);
-		byte[] privateKey = ExportPkcs8PrivateKey(key);
-		List<byte[]> otherPublicKeys = [subjectPublicKeyInfo.AsSpan(0, subjectPublicKeyInfo.Length - 1).ToArray(), [.. subjectPublicKeyInfo, 0], [0x31, .. subjectPublicKeyInfo.AsSpan(1)], [], privateKey];
-		List<byte[]> otherPrivateKeys = [privateKey.AsSpan(0, privateKey.Length - 1).ToArray(), [.. privateKey, 0], [0x31, .. privateKey.AsSpan(1)], [], subjectPublicKeyInfo];
-
-		// The keys of every other type.
-		foreach (ISignatureKey other in OtherKeys())
-		{
-			using (other)
-			{
-				byte[] otherSubjectPublicKeyInfo = new byte[other.SubjectPublicKeyInfoLength];
-				byte[] otherPrivateKey = new byte[other.Pkcs8PrivateKeyLength];
-				other.ExportSubjectPublicKeyInfo(otherSubjectPublicKeyInfo);
-				other.ExportPkcs8PrivateKey(otherPrivateKey);
-				otherPublicKeys.Add(otherSubjectPublicKeyInfo);
-				otherPrivateKeys.Add(otherPrivateKey);
-			}
-		}
-
-		using (Assert.Multiple())
-		{
-			foreach (byte[] encoding in otherPublicKeys)
-			{
-				await Assert.That(() => T.ImportSubjectPublicKeyInfo(encoding)).Throws<ArgumentException>().WithParameterName("source");
-			}
-
-			foreach (byte[] encoding in otherPrivateKeys)
-			{
-				await Assert.That(() => T.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source");
 			}
 		}
 	}
@@ -295,26 +208,20 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 		SignatureAlgorithm algorithm = AlgorithmsOf<T>()[0];
 		byte[] message = CreateDeterministicSource(10);
 		byte[] signature = Sign(key, algorithm, message);
-		byte[] subjectPublicKeyInfo = new byte[key.SubjectPublicKeyInfoLength];
-		byte[] privateKey = new byte[key.Pkcs8PrivateKeyLength];
 		key.Dispose();
 		key.Dispose();
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(() => key.HasPrivateKey).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.SubjectPublicKeyInfoLength).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Pkcs8PrivateKeyLength).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.Supports(algorithm)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.GetMaxSignatureLength(algorithm)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.Sign(algorithm, message, new byte[signature.Length])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.Verify(algorithm, message, signature)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.ExportSubjectPublicKeyInfo(subjectPublicKeyInfo)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.ExportPkcs8PrivateKey(privateKey)).ThrowsExactly<ObjectDisposedException>();
 		}
 	}
 
-	// Imports, signing, verification and exports with every buffer ending at an inaccessible page.
+	// Signing and verification with every buffer ending at an inaccessible page.
 	// A signature may be shorter than the maximum, so it is verified from a buffer of its own length.
 	[Test]
 	public async Task StaysWithinBuffers()
@@ -322,41 +229,23 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 		GuardPageBuffer.SkipUnlessSupported();
 
 		using T generated = GenerateKey<T>();
+		using T fromSubjectPublicKeyInfo = T.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(generated));
 		SignatureAlgorithm algorithm = AlgorithmsOf<T>()[0];
-		byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(generated);
-		byte[] privateKey = ExportPkcs8PrivateKey(generated);
 		byte[] message = CreateDeterministicSource(33);
 
-		using GuardPageBuffer subjectPublicKeyInfoBuffer = new(subjectPublicKeyInfo.Length);
-		using GuardPageBuffer privateKeyBuffer = new(privateKey.Length);
 		using GuardPageBuffer messageBuffer = new(message.Length);
 		using GuardPageBuffer signatureBuffer = new(generated.GetMaxSignatureLength(algorithm));
-		subjectPublicKeyInfo.CopyTo(subjectPublicKeyInfoBuffer.Span);
-		privateKey.CopyTo(privateKeyBuffer.Span);
 		message.CopyTo(messageBuffer.Span);
 
-		using T fromPrivateKey = T.ImportPkcs8PrivateKey(privateKeyBuffer.Span);
-		using T fromSubjectPublicKeyInfo = T.ImportSubjectPublicKeyInfo(subjectPublicKeyInfoBuffer.Span);
-
-		int written = fromPrivateKey.Sign(algorithm, messageBuffer.Span, signatureBuffer.Span);
+		int written = generated.Sign(algorithm, messageBuffer.Span, signatureBuffer.Span);
 		using GuardPageBuffer writtenSignatureBuffer = new(written);
 		signatureBuffer.Span.Slice(0, written).CopyTo(writtenSignatureBuffer.Span);
 		bool verified = fromSubjectPublicKeyInfo.Verify(algorithm, messageBuffer.Span, writtenSignatureBuffer.Span);
-		fromPrivateKey.ExportSubjectPublicKeyInfo(subjectPublicKeyInfoBuffer.Span);
-		fromPrivateKey.ExportPkcs8PrivateKey(privateKeyBuffer.Span);
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(written).IsBetween(1, signatureBuffer.Span.Length);
 			await Assert.That(verified).IsTrue();
-			await Assert.That(subjectPublicKeyInfoBuffer.Span.ToArray()).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
-			await Assert.That(privateKeyBuffer.Span.ToArray()).IsEquivalentTo(privateKey, CollectionOrdering.Matching);
 		}
-	}
-
-	// One key of every other ISignatureKey type.
-	private static IEnumerable<ISignatureKey> OtherKeys()
-	{
-		return KeyTypes.Where(static type => type.Type != typeof(T)).Select(static type => type.GenerateKey());
 	}
 }

@@ -24,9 +24,8 @@ namespace CryptoBase.SM2;
 /// Decryption rejects other point encodings of C1, an empty C2 and an SM2Cipher in any encoding but DER.
 /// </para>
 /// <para>
-/// SubjectPublicKeyInfo and PKCS #8 have the algorithm id-ecPublicKey with the named curve 1.2.156.10197.1.301 and hold the public key uncompressed; other parameters and point encodings are rejected.
-/// A PKCS #8 export holds the private key, the curve and the public key.
-/// A PKCS #8 import accepts a key without the curve or the public key, but rejects either, in the inner or the outer structure, if it does not match the private key.
+/// SubjectPublicKeyInfo and PKCS #8 take id-ecPublicKey (RFC 5480) with the named curve 1.2.156.10197.1.301 and hold the public key uncompressed; other parameters and point encodings are rejected.
+/// A PKCS #8 export holds the ECPrivateKey (RFC 5915) with the private key, the curve and the public key; an import accepts an ECPrivateKey without the curve or the public key, but rejects either if it does not match.
 /// </para>
 /// </remarks>
 public sealed class SM2Key : ISignatureKey<SM2Key>

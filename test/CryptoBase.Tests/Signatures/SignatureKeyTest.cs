@@ -272,8 +272,8 @@ internal sealed class SignatureKeyTest
 
 		yield return () => ("secp256k1", EcdsaTestUtils.ECPrivateKey(1, d, "1.3.132.0.10", null));
 		yield return () => ("brainpoolP256r1", EcdsaTestUtils.ECPrivateKey(1, d, "1.3.36.3.3.2.8.1.1.7", null));
-		yield return () => ("implicit curve", EcdsaTestUtils.ECPrivateKey(1, d, null, null, EcdsaTestUtils.Element(0xA0, [0x05, 0x00])));
-		yield return () => ("explicit curve", EcdsaTestUtils.ECPrivateKey(1, d, null, null, EcdsaTestUtils.Element(0xA0, Sequence([0x02, 0x01, 0x01]))));
+		yield return () => ("implicit curve", EcdsaTestUtils.ECPrivateKey(1, d, null, null, Tlv(0xA0, [0x05, 0x00])));
+		yield return () => ("explicit curve", EcdsaTestUtils.ECPrivateKey(1, d, null, null, Tlv(0xA0, Sequence([0x02, 0x01, 0x01]))));
 	}
 
 	[Test]
@@ -296,7 +296,7 @@ internal sealed class SignatureKeyTest
 		[
 			[], [.. valid, 0], valid.AsSpan(0, valid.Length - 1).ToArray(), ExportPkcs8PrivateKey(key),
 			EcdsaTestUtils.ECPrivateKey(1, d, null, q), EcdsaTestUtils.ECPrivateKey(1, d, null, null), EcdsaTestUtils.ECPrivateKey(1, d, null, null, [0xA0, 0x00]),
-			EcdsaTestUtils.ECPrivateKey(1, d, null, null, EcdsaTestUtils.Element(0xA0, [.. Oid(P256Oid), 0x05, 0x00])),
+			EcdsaTestUtils.ECPrivateKey(1, d, null, null, Tlv(0xA0, [.. Oid(P256Oid), 0x05, 0x00])),
 			EcdsaTestUtils.ECPrivateKey(0, d, P256Oid, q), EcdsaTestUtils.ECPrivateKey(1, d, P256Oid, EcdsaTestUtils.ExportPublicKey(other)),
 			EcdsaTestUtils.ECPrivateKey(1, d, P256Oid, [.. q, .. new byte[200]])
 		];

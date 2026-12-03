@@ -270,7 +270,7 @@ if (SignatureKey.TryImportPrivateKey(certificate, out ISignatureKey? certificate
     }
 }
 
-// Generic code over a known type imports through ISignatureKey<TSelf>.
+// Generic code over a known type imports through ISignatureKey<TSelf>, which extends IDerKey<TSelf>.
 static bool Verify<T>(ReadOnlySpan<byte> spki, SignatureAlgorithm algorithm, ReadOnlySpan<byte> content, ReadOnlySpan<byte> signature) where T : class, ISignatureKey<T>
 {
     using T key = T.ImportSubjectPublicKeyInfo(spki);

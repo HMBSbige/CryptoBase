@@ -36,7 +36,6 @@ namespace CryptoBase.Rsa;
 /// </para>
 /// <para>
 /// A PKCS #8 export holds the RSAPrivateKey (RFC 8017, Appendix A.1.2) alone.
-/// A PKCS #8 import also accepts a key with the public key, but throws if it does not match.
 /// RSAPrivateKey must have version 0, for two primes; a multi-prime key throws <see cref="NotSupportedException" />.
 /// </para>
 /// </remarks>

@@ -60,20 +60,6 @@ internal static class SignatureTestUtils
 		};
 	}
 
-	public static byte[] ExportSubjectPublicKeyInfo(ISignatureKey key)
-	{
-		byte[] subjectPublicKeyInfo = new byte[key.SubjectPublicKeyInfoLength];
-		key.ExportSubjectPublicKeyInfo(subjectPublicKeyInfo);
-		return subjectPublicKeyInfo;
-	}
-
-	public static byte[] ExportPkcs8PrivateKey(ISignatureKey key)
-	{
-		byte[] privateKey = new byte[key.Pkcs8PrivateKeyLength];
-		key.ExportPkcs8PrivateKey(privateKey);
-		return privateKey;
-	}
-
 	public static byte[] Sign(ISignatureKey key, SignatureAlgorithm algorithm, ReadOnlySpan<byte> message)
 	{
 		byte[] signature = new byte[key.GetMaxSignatureLength(algorithm)];

@@ -31,7 +31,7 @@ public class OcspResponderTest
 
 	private static TestPki.Template ResponderTemplate(ISignatureKey key)
 	{
-		return new TestPki.Template { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = Signatures.SignatureTestUtils.ExportSubjectPublicKeyInfo(key), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
+		return new TestPki.Template { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
 	}
 
 	private static async Task AssertNoResponderAsync(OcspResponse.Basic response, Certificate issuer, string? expected = null)
