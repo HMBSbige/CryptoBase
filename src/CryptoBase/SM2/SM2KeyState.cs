@@ -57,12 +57,6 @@ internal struct SM2KeyState
 
 	internal static int MaxSignatureLength => EcdsaEncoding<SM2Order>.MaxDerLength;
 
-	// The DER of id-ecPublicKey with the named curve 1.2.156.10197.1.301 of SM2.
-	internal static ReadOnlySpan<byte> AlgorithmIdentifier =>
-	[
-		0x30, 0x13, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01, 0x06, 0x08, 0x2A, 0x81, 0x1C, 0xCF, 0x55, 0x01, 0x82, 0x2D,
-	];
-
 	// The default ID of GB/T 35276-2017 (GM/T 0009-2012).
 	internal static ReadOnlySpan<byte> DefaultId => "1234567812345678"u8;
 
@@ -74,9 +68,9 @@ internal struct SM2KeyState
 	[UnscopedRef]
 	internal readonly ref readonly ECKey<SM2Curve, SM2CurveField, SM2Order> Key => ref _key.Key;
 
-	internal static int SubjectPublicKeyInfoLength => EcdsaKey<SM2Curve, SM2CurveField, SM2Order>.GetSubjectPublicKeyInfoLength(AlgorithmIdentifier);
+	internal static int SubjectPublicKeyInfoLength => EcdsaKey<SM2Curve, SM2CurveField, SM2Order>.SubjectPublicKeyInfoLength;
 
-	internal readonly int Pkcs8PrivateKeyLength => _key.GetPkcs8PrivateKeyLength(AlgorithmIdentifier);
+	internal readonly int Pkcs8PrivateKeyLength => _key.Pkcs8PrivateKeyLength;
 
 	// Candidates in [1, n − 1] until one is not n − 1, so that d is uniform in [1, n − 2]; only that retry branches.
 	// If fill throws, the key stays as it was.
@@ -118,13 +112,20 @@ internal struct SM2KeyState
 	internal void ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source)
 	{
 		DropDerived();
-		_key.ImportSubjectPublicKeyInfo(AlgorithmIdentifier, source);
+		_key.ImportSubjectPublicKeyInfo(source);
 	}
 
 	internal void ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
 	{
 		DropDerived();
-		_key.ImportPkcs8PrivateKey(AlgorithmIdentifier, source);
+		_key.ImportPkcs8PrivateKey(source);
+		RejectLast();
+	}
+
+	internal void ImportECPrivateKey(ReadOnlySpan<byte> source)
+	{
+		DropDerived();
+		_key.ImportECPrivateKey(source);
 		RejectLast();
 	}
 
@@ -140,12 +141,12 @@ internal struct SM2KeyState
 
 	internal readonly int ExportSubjectPublicKeyInfo(Span<byte> destination)
 	{
-		return _key.ExportSubjectPublicKeyInfo(AlgorithmIdentifier, destination);
+		return _key.ExportSubjectPublicKeyInfo(destination);
 	}
 
 	internal readonly int ExportPkcs8PrivateKey(Span<byte> destination)
 	{
-		return _key.ExportPkcs8PrivateKey(AlgorithmIdentifier, destination);
+		return _key.ExportPkcs8PrivateKey(destination);
 	}
 
 	internal static bool Supports(SignatureAlgorithm algorithm)

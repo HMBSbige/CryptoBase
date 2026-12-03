@@ -291,7 +291,7 @@ internal sealed class SignatureKeyTest
 		byte[] d = EcdsaTestUtils.ExportPrivateKey(key);
 		byte[] q = EcdsaTestUtils.ExportPublicKey(key);
 		byte[] valid = EcdsaTestUtils.ECPrivateKey(1, d, P256Oid, q);
-		// Malformed DER, a PrivateKeyInfo, parameters that are absent, empty or two values, and keys that the importer rejects, the last in a PrivateKeyInfo of more than 256 bytes.
+		// Malformed DER, a PrivateKeyInfo, parameters that are absent, empty or two values, and keys that the importer rejects: version 0, the public key of another key and one with bytes after it.
 		byte[][] encodings =
 		[
 			[], [.. valid, 0], valid.AsSpan(0, valid.Length - 1).ToArray(), ExportPkcs8PrivateKey(key),

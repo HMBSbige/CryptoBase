@@ -639,8 +639,6 @@ internal sealed class EcdsaTest
 	[Test]
 	public async Task ReplacingTheKeyDropsTheTable()
 	{
-		CurveCase curve = CurveOf<EcdsaP256>();
-		byte[] algorithmIdentifier = AlgorithmIdentifier(curve.Parameters.Oid);
 		using EcdsaP256 first = EcdsaP256.GenerateKey();
 		using EcdsaP256 second = EcdsaP256.GenerateKey();
 		byte[] message = CreateDeterministicSource(20);
@@ -665,13 +663,13 @@ internal sealed class EcdsaTest
 					core.ImportPublicKey(secondPublicKey);
 					break;
 				case 1:
-					core.ImportSubjectPublicKeyInfo(algorithmIdentifier, subjectPublicKeyInfo);
+					core.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo);
 					break;
 				case 2:
 					core.ImportPrivateKey(secondPrivateKey);
 					break;
 				case 3:
-					core.ImportPkcs8PrivateKey(algorithmIdentifier, pkcs8);
+					core.ImportPkcs8PrivateKey(pkcs8);
 					break;
 				default:
 					core.GenerateKey();
@@ -694,29 +692,33 @@ internal sealed class EcdsaTest
 		await Assert.That(failures).IsEmpty();
 	}
 
+	// The import sets the key before it compares the public key, so it must erase the key when they differ, together with the table of the key it replaces.
 	[Test]
 	public async Task FailedPkcs8ImportErasesTheKey()
 	{
-		CurveCase curve = CurveOf<EcdsaP256>();
-		string curveOid = curve.Parameters.Oid;
-		byte[] algorithmIdentifier = AlgorithmIdentifier(curveOid);
+		string curveOid = CurveOf<EcdsaP256>().Parameters.Oid;
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
 		using EcdsaP256 other = EcdsaP256.GenerateKey();
 		byte[] d = ExportPrivateKey(key);
 		byte[] otherQ = ExportPublicKey(other);
+		byte[] message = CreateDeterministicSource(20);
+		byte[] signature = Sign(other, SignatureAlgorithm.EcdsaSha256, message, []);
 		List<bool> erased = [];
 
 		foreach (byte[] encoding in (byte[][])[Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, otherQ)), Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, null), otherQ)])
 		{
 			EcdsaKey<P256Curve, P256Field52, P256Order> core = default;
+			core.ImportPublicKey(otherQ);
+			// The second verification builds the table.
+			bool verified = core.Verify(SignatureAlgorithm.EcdsaSha256, message, signature) & core.Verify(SignatureAlgorithm.EcdsaSha256, message, signature);
 
 			try
 			{
-				core.ImportPkcs8PrivateKey(algorithmIdentifier, encoding);
+				core.ImportPkcs8PrivateKey(encoding);
 			}
 			catch (ArgumentException)
 			{
-				erased.Add(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<EcdsaKey<P256Curve, P256Field52, P256Order>, byte>(ref core), Unsafe.SizeOf<EcdsaKey<P256Curve, P256Field52, P256Order>>()).IndexOfAnyExcept((byte)0) < 0);
+				erased.Add(verified && MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<EcdsaKey<P256Curve, P256Field52, P256Order>, byte>(ref core), Unsafe.SizeOf<EcdsaKey<P256Curve, P256Field52, P256Order>>()).IndexOfAnyExcept((byte)0) < 0);
 			}
 		}
 

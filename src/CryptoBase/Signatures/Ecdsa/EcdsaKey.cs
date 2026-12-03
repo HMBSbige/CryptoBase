@@ -6,7 +6,6 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace CryptoBase.Signatures.Ecdsa;
 
-// algorithmIdentifier is the DER of id-ecPublicKey with the named curve.
 // Nothing on the signing path branches on or indexes by a secret, except the retries of the nonce derivation.
 // As with ECKey, keep a key in one writable location and do not copy it.
 // SM2 keeps its keys here too, as they take the same encodings and the same products u1·G + u2·Q to verify.
@@ -15,9 +14,6 @@ internal struct EcdsaKey<TCurve, TField, TOrder>
 	where TField : unmanaged, IECField<TField>
 	where TOrder : unmanaged, IMontgomeryModulus
 {
-	// The SEQUENCE header and the OID of id-ecPublicKey, which come before the named curve in an AlgorithmIdentifier.
-	private const int CurveOffset = 11;
-
 	private const int AdditionalDataLength = 32;
 
 	private ECKey<TCurve, TField, TOrder> _key;
@@ -33,24 +29,9 @@ internal struct EcdsaKey<TCurve, TField, TOrder>
 	[UnscopedRef]
 	internal readonly ref readonly ECKey<TCurve, TField, TOrder> Key => ref _key;
 
-	private static Asn1Tag ParametersTag => new(TagClass.ContextSpecific, 0, true);
+	internal static int SubjectPublicKeyInfoLength => ECKey<TCurve, TField, TOrder>.SubjectPublicKeyInfoLength;
 
-	private static Asn1Tag PublicKeyTag => new(TagClass.ContextSpecific, 1, true);
-
-	internal static int GetSubjectPublicKeyInfoLength(ReadOnlySpan<byte> algorithmIdentifier)
-	{
-		return KeyInfoDer.GetSubjectPublicKeyInfoLength(algorithmIdentifier, PublicKeyLength);
-	}
-
-	internal readonly int GetPkcs8PrivateKeyLength(ReadOnlySpan<byte> algorithmIdentifier)
-	{
-		if (!HasPrivateKey)
-		{
-			ThrowHelper.ThrowMissingKey("private key");
-		}
-
-		return KeyInfoDer.GetPrivateKeyInfoLength(algorithmIdentifier, GetECPrivateKeyLength(NamedCurve(algorithmIdentifier)));
-	}
+	internal readonly int Pkcs8PrivateKeyLength => _key.Pkcs8PrivateKeyLength;
 
 	internal void GenerateKey()
 	{
@@ -60,49 +41,32 @@ internal struct EcdsaKey<TCurve, TField, TOrder>
 
 	internal void ImportPrivateKey(ReadOnlySpan<byte> source)
 	{
-		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, PrivateKeyLength, nameof(source));
-
 		DropPointTable();
-
-		if (!_key.TryImportPrivateKey(source))
-		{
-			ThrowHelper.ThrowInvalidKey(nameof(source));
-		}
+		_key.ImportPrivateKey(source);
 	}
 
 	internal void ImportPublicKey(ReadOnlySpan<byte> source)
 	{
-		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, PublicKeyLength, nameof(source));
-
 		DropPointTable();
-
-		if (!_key.TryImportPublicKey(source))
-		{
-			ThrowHelper.ThrowInvalidKey(nameof(source));
-		}
+		_key.ImportPublicKey(source);
 	}
 
-	internal void ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> algorithmIdentifier, ReadOnlySpan<byte> source)
+	internal void ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source)
 	{
 		DropPointTable();
-
-		if (!KeyInfoDer.TryReadSubjectPublicKeyInfo(algorithmIdentifier, source, out ReadOnlySpan<byte> publicKey) || !_key.TryImportPublicKey(publicKey))
-		{
-			ThrowHelper.ThrowInvalidKey(nameof(source));
-		}
+		_key.ImportSubjectPublicKeyInfo(source);
 	}
 
-	internal void ImportPkcs8PrivateKey(ReadOnlySpan<byte> algorithmIdentifier, ReadOnlySpan<byte> source)
+	internal void ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
 	{
 		DropPointTable();
+		_key.ImportPkcs8PrivateKey(source);
+	}
 
-		if (!KeyInfoDer.TryReadPrivateKeyInfo(algorithmIdentifier, source, out ReadOnlySpan<byte> privateKey, out ReadOnlySpan<byte> publicKey)
-			|| !TryImportECPrivateKey(NamedCurve(algorithmIdentifier), privateKey)
-			|| !publicKey.IsEmpty && !MatchesPublicKey(publicKey))
-		{
-			Clear();
-			ThrowHelper.ThrowInvalidKey(nameof(source));
-		}
+	internal void ImportECPrivateKey(ReadOnlySpan<byte> source)
+	{
+		DropPointTable();
+		_key.ImportECPrivateKey(source);
 	}
 
 	internal readonly int ExportPrivateKey(Span<byte> destination)
@@ -115,54 +79,14 @@ internal struct EcdsaKey<TCurve, TField, TOrder>
 		return _key.ExportPublicKey(destination);
 	}
 
-	internal readonly int ExportSubjectPublicKeyInfo(ReadOnlySpan<byte> algorithmIdentifier, Span<byte> destination)
+	internal readonly int ExportSubjectPublicKeyInfo(Span<byte> destination)
 	{
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, GetSubjectPublicKeyInfoLength(algorithmIdentifier), nameof(destination));
-
-		Span<byte> publicKey = stackalloc byte[PublicKeyLength];
-		_key.ExportPublicKey(publicKey);
-		return KeyInfoDer.WriteSubjectPublicKeyInfo(algorithmIdentifier, publicKey, destination);
+		return _key.ExportSubjectPublicKeyInfo(destination);
 	}
 
-	internal readonly int ExportPkcs8PrivateKey(ReadOnlySpan<byte> algorithmIdentifier, Span<byte> destination)
+	internal readonly int ExportPkcs8PrivateKey(Span<byte> destination)
 	{
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, GetPkcs8PrivateKeyLength(algorithmIdentifier), nameof(destination));
-
-		ReadOnlySpan<byte> curve = NamedCurve(algorithmIdentifier);
-		int length = GetECPrivateKeyLength(curve);
-		using CryptoBuffer<byte> privateKey = new(stackalloc byte[PrivateKeyLength]);
-		using CryptoBuffer<byte> ecPrivateKey = new(stackalloc byte[length]);
-		Span<byte> publicKey = stackalloc byte[PublicKeyLength];
-		_key.ExportPrivateKey(privateKey.Span);
-		_key.ExportPublicKey(publicKey);
-		AsnWriter writer = new(AsnEncodingRules.DER, length);
-
-		try
-		{
-			using (writer.PushSequence())
-			{
-				writer.WriteInteger(1);
-				writer.WriteOctetString(privateKey.Span);
-
-				using (writer.PushSequence(ParametersTag))
-				{
-					writer.WriteEncodedValue(curve);
-				}
-
-				using (writer.PushSequence(PublicKeyTag))
-				{
-					writer.WriteBitString(publicKey);
-				}
-			}
-
-			writer.Encode(ecPrivateKey.Span);
-		}
-		finally
-		{
-			writer.Reset();
-		}
-
-		return KeyInfoDer.WritePrivateKeyInfo(algorithmIdentifier, ecPrivateKey.Span, destination);
+		return _key.ExportPkcs8PrivateKey(destination);
 	}
 
 	internal static bool Supports(SignatureAlgorithm algorithm)
@@ -225,19 +149,6 @@ internal struct EcdsaKey<TCurve, TField, TOrder>
 		}
 	}
 
-	private static ReadOnlySpan<byte> NamedCurve(ReadOnlySpan<byte> algorithmIdentifier)
-	{
-		ReadOnlySpan<byte> curve = algorithmIdentifier.Slice(CurveOffset);
-		Debug.Assert(curve is [0x06, var length, ..] && curve.Length == 2 + length);
-		return curve;
-	}
-
-	private static int GetECPrivateKeyLength(ReadOnlySpan<byte> curve)
-	{
-		int publicKeyLength = KeyInfoDer.GetEncodedLength(KeyInfoDer.GetEncodedLength(1 + PublicKeyLength));
-		return KeyInfoDer.GetEncodedLength(3 + KeyInfoDer.GetEncodedLength(PrivateKeyLength) + KeyInfoDer.GetEncodedLength(curve.Length) + publicKeyLength);
-	}
-
 	// The algorithm is supported.
 	private static int Hash(SignatureAlgorithm algorithm, ReadOnlySpan<byte> message, Span<byte> destination)
 	{
@@ -260,65 +171,6 @@ internal struct EcdsaKey<TCurve, TField, TOrder>
 		}
 
 		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, EcdsaEncoding<TOrder>.MaxDerLength, nameof(destination));
-	}
-
-	private bool TryImportECPrivateKey(ReadOnlySpan<byte> curve, ReadOnlySpan<byte> source)
-	{
-		ReadOnlySpan<byte> publicKey = default;
-
-		try
-		{
-			ValueAsnReader reader = new(source, AsnEncodingRules.DER);
-			ValueAsnReader contents = reader.ReadSequence();
-
-			if (reader.HasData || !contents.TryReadInt32(out int version) || version is not 1)
-			{
-				return false;
-			}
-
-			if (!contents.TryReadPrimitiveOctetString(out ReadOnlySpan<byte> privateKey) || privateKey.Length != PrivateKeyLength)
-			{
-				return false;
-			}
-
-			if (contents.PeekTagIs(ParametersTag))
-			{
-				if (!contents.PeekContentBytes().SequenceEqual(curve))
-				{
-					return false;
-				}
-
-				contents.ReadEncodedValue();
-			}
-
-			if (contents.HasData)
-			{
-				ValueAsnReader bitString = contents.ReadSequence(PublicKeyTag);
-
-				if (!bitString.TryReadPrimitiveBitString(out int unusedBits, out publicKey) || unusedBits is not 0 || bitString.HasData || publicKey.IsEmpty)
-				{
-					return false;
-				}
-			}
-
-			if (contents.HasData || !_key.TryImportPrivateKey(privateKey))
-			{
-				return false;
-			}
-		}
-		catch (AsnContentException)
-		{
-			return false;
-		}
-
-		return publicKey.IsEmpty || MatchesPublicKey(publicKey);
-	}
-
-	private readonly bool MatchesPublicKey(ReadOnlySpan<byte> publicKey)
-	{
-		Span<byte> encoding = stackalloc byte[PublicKeyLength];
-		_key.ExportPublicKey(encoding);
-		return publicKey.SequenceEqual(encoding);
 	}
 
 	// The algorithm is supported.

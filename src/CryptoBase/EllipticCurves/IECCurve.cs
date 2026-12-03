@@ -4,6 +4,17 @@ namespace CryptoBase.EllipticCurves;
 // The constants are plain values below p, least significant limb of 64 bits first, so that they hold for any IECField of p.
 internal interface IECCurve
 {
+	// The DER of the AlgorithmIdentifier of id-ecPublicKey with the curve's named curve (RFC 5480), which keys of the curve take in SubjectPublicKeyInfo and PKCS #8.
+	static abstract ReadOnlySpan<byte> AlgorithmIdentifier { get; }
+
+	// The OBJECT IDENTIFIER of the named curve, in DER: AlgorithmIdentifier after the SEQUENCE header and the OID of id-ecPublicKey.
+	static ReadOnlySpan<byte> NamedCurveOf<TCurve>() where TCurve : IECCurve
+	{
+		ReadOnlySpan<byte> namedCurve = TCurve.AlgorithmIdentifier.Slice(11);
+		Debug.Assert(namedCurve is [0x06, var length, ..] && length == namedCurve.Length - 2);
+		return namedCurve;
+	}
+
 	static abstract ReadOnlySpan<ulong> B { get; }
 
 	static abstract ReadOnlySpan<ulong> GeneratorX { get; }

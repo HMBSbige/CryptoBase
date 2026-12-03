@@ -114,7 +114,7 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 		get
 		{
 			ObjectDisposedException.ThrowIf(_disposed, this);
-			return KeyInfoDer.GetPrivateKeyInfoLength(_algorithmIdentifier, RsaKeyDer.GetRsaPrivateKeyLength(GetPrivateKey()));
+			return KeyInfoDer.GetPrivateKeyInfoLength(_algorithmIdentifier, RsaKeyDer.GetRsaPrivateKeyContentLength(GetPrivateKey()));
 		}
 	}
 
@@ -250,12 +250,8 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 
-		int publicKeyLength = RsaKeyDer.GetRsaPublicKeyLength(_publicKey);
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, KeyInfoDer.GetSubjectPublicKeyInfoLength(_algorithmIdentifier, publicKeyLength), nameof(destination));
-
-		Span<byte> publicKey = stackalloc byte[publicKeyLength];
-		RsaKeyDer.WriteRsaPublicKey(_publicKey, publicKey);
-		return KeyInfoDer.WriteSubjectPublicKeyInfo(_algorithmIdentifier, publicKey, destination);
+		int offset = KeyInfoDer.WriteSubjectPublicKeyInfoHeader(_algorithmIdentifier, RsaKeyDer.GetRsaPublicKeyLength(_publicKey), destination);
+		return offset + RsaKeyDer.WriteRsaPublicKey(_publicKey, destination.Slice(offset));
 	}
 
 	/// <inheritdoc />
@@ -264,12 +260,9 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 		ObjectDisposedException.ThrowIf(_disposed, this);
 
 		RsaPrivateOperation privateKey = GetPrivateKey();
-		int privateKeyLength = RsaKeyDer.GetRsaPrivateKeyLength(privateKey);
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, KeyInfoDer.GetPrivateKeyInfoLength(_algorithmIdentifier, privateKeyLength), nameof(destination));
-
-		using CryptoBuffer<byte> rsaPrivateKey = new(privateKeyLength);
-		RsaKeyDer.WriteRsaPrivateKey(privateKey, rsaPrivateKey.Span);
-		return KeyInfoDer.WritePrivateKeyInfo(_algorithmIdentifier, rsaPrivateKey.Span, destination);
+		int contentLength = RsaKeyDer.GetRsaPrivateKeyContentLength(privateKey);
+		int offset = KeyInfoDer.WritePrivateKeyInfoHeader(_algorithmIdentifier, KeyInfoDer.SequenceTag, contentLength, destination);
+		return offset + RsaKeyDer.WriteRsaPrivateKeyContents(privateKey, destination.Slice(offset));
 	}
 
 	/// <inheritdoc />

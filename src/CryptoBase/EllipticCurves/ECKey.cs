@@ -18,6 +18,32 @@ internal struct ECKey<TCurve, TField, TOrder>
 
 	internal static int SharedSecretLength => TField.ByteLength;
 
+	internal static int SubjectPublicKeyInfoLength => KeyInfoDer.GetSubjectPublicKeyInfoLength(TCurve.AlgorithmIdentifier, PublicKeyLength);
+
+	private static ReadOnlySpan<byte> NamedCurve => IECCurve.NamedCurveOf<TCurve>();
+
+	// The BIT STRING, with no unused bits, of the public key.
+	private static int PublicKeyBitStringLength => KeyInfoDer.GetEncodedLength(1 + PublicKeyLength);
+
+	// The contents of the ECPrivateKey of RFC 5915: version 1, the private key, the curve and the public key.
+	private static int ECPrivateKeyContentLength => 3 + KeyInfoDer.GetEncodedLength(PrivateKeyLength) + KeyInfoDer.GetEncodedLength(NamedCurve.Length) + KeyInfoDer.GetEncodedLength(PublicKeyBitStringLength);
+
+	// An export holds the curve and the public key, so the length is fixed.
+	private static int EncodedPkcs8Length => KeyInfoDer.GetPrivateKeyInfoLength(TCurve.AlgorithmIdentifier, ECPrivateKeyContentLength);
+
+	internal readonly int Pkcs8PrivateKeyLength
+	{
+		get
+		{
+			if (!HasPrivateKey)
+			{
+				ThrowHelper.ThrowMissingKey("private key");
+			}
+
+			return EncodedPkcs8Length;
+		}
+	}
+
 	internal bool HasPrivateKey { readonly get; private set; }
 
 	// Set whenever HasPrivateKey is.
@@ -111,6 +137,59 @@ internal struct ECKey<TCurve, TField, TOrder>
 		return true;
 	}
 
+	// The imports below throw ArgumentException for source, with the key cleared, for an invalid key or encoding; a raw key of the wrong length throws before the key changes.
+	internal void ImportPrivateKey(ReadOnlySpan<byte> source)
+	{
+		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, PrivateKeyLength, nameof(source));
+
+		if (!TryImportPrivateKey(source))
+		{
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
+	internal void ImportPublicKey(ReadOnlySpan<byte> source)
+	{
+		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, PublicKeyLength, nameof(source));
+
+		if (!TryImportPublicKey(source))
+		{
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
+	// A SubjectPublicKeyInfo of id-ecPublicKey with the named curve of TCurve.
+	internal void ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source)
+	{
+		if (!KeyInfoDer.TryReadSubjectPublicKeyInfo(TCurve.AlgorithmIdentifier, source, out ReadOnlySpan<byte> publicKey) || !TryImportPublicKey(publicKey))
+		{
+			Clear();
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
+	// A PrivateKeyInfo or OneAsymmetricKey (RFC 5958) of id-ecPublicKey with the named curve of TCurve, holding an ECPrivateKey; a public key in the outer structure is optional but must match.
+	internal void ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
+	{
+		if (!KeyInfoDer.TryReadPrivateKeyInfo(TCurve.AlgorithmIdentifier, source, out ReadOnlySpan<byte> privateKey, out ReadOnlySpan<byte> publicKey)
+			|| !TryImportECPrivateKey(privateKey)
+			|| !publicKey.IsEmpty && !MatchesPublicKey(publicKey))
+		{
+			Clear();
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
+	// An ECPrivateKey (RFC 5915, Sec. 3) alone.
+	internal void ImportECPrivateKey(ReadOnlySpan<byte> source)
+	{
+		if (!TryImportECPrivateKey(source))
+		{
+			Clear();
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
 	internal readonly int ExportPrivateKey(Span<byte> destination)
 	{
 		if (!HasPrivateKey)
@@ -137,6 +216,42 @@ internal struct ECKey<TCurve, TField, TOrder>
 		return PublicKeyLength;
 	}
 
+	internal readonly int ExportSubjectPublicKeyInfo(Span<byte> destination)
+	{
+		if (!HasPublicKey)
+		{
+			ThrowHelper.ThrowMissingKey("public key");
+		}
+
+		int offset = KeyInfoDer.WriteSubjectPublicKeyInfoHeader(TCurve.AlgorithmIdentifier, PublicKeyLength, destination);
+		ECGroup<TCurve, TField, TOrder>.Encode(in _publicKey, destination.Slice(offset, PublicKeyLength));
+		return SubjectPublicKeyInfoLength;
+	}
+
+	// ECPrivateKey { 1, OCTET STRING d, [0] curve, [1] BIT STRING Q }, written in place so that no other buffer holds d.
+	internal readonly int ExportPkcs8PrivateKey(Span<byte> destination)
+	{
+		if (!HasPrivateKey)
+		{
+			ThrowHelper.ThrowMissingKey("private key");
+		}
+
+		int offset = KeyInfoDer.WritePrivateKeyInfoHeader(TCurve.AlgorithmIdentifier, KeyInfoDer.SequenceTag, ECPrivateKeyContentLength, destination);
+		offset += KeyInfoDer.Write([0x02, 0x01, 0x01], destination.Slice(offset));
+		offset += KeyInfoDer.WriteHeader(KeyInfoDer.OctetStringTag, PrivateKeyLength, destination.Slice(offset));
+		FieldElement<TOrder>.Export(in _privateKey, destination.Slice(offset, PrivateKeyLength));
+		offset += PrivateKeyLength;
+		offset += KeyInfoDer.WriteHeader(0xA0, NamedCurve.Length, destination.Slice(offset));
+		offset += KeyInfoDer.Write(NamedCurve, destination.Slice(offset));
+		offset += KeyInfoDer.WriteHeader(0xA1, PublicKeyBitStringLength, destination.Slice(offset));
+		offset += KeyInfoDer.WriteHeader(KeyInfoDer.BitStringTag, 1 + PublicKeyLength, destination.Slice(offset));
+		destination[offset++] = 0;
+		ECGroup<TCurve, TField, TOrder>.Encode(in _publicKey, destination.Slice(offset, PublicKeyLength));
+		offset += PublicKeyLength;
+		Debug.Assert(offset == EncodedPkcs8Length);
+		return offset;
+	}
+
 	internal readonly bool TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> destination)
 	{
 		if (!HasPrivateKey)
@@ -160,6 +275,23 @@ internal struct ECKey<TCurve, TField, TOrder>
 		_publicKey.ZeroMemory();
 		HasPrivateKey = false;
 		HasPublicKey = false;
+	}
+
+	// The curve and the public key are optional but must match.
+	private bool TryImportECPrivateKey(ReadOnlySpan<byte> source)
+	{
+		return ECPrivateKeyDer.TryRead(source, out ReadOnlySpan<byte> privateKey, out ReadOnlySpan<byte> parameters, out ReadOnlySpan<byte> publicKey)
+			&& privateKey.Length == PrivateKeyLength
+			&& (parameters.IsEmpty || parameters.SequenceEqual(NamedCurve))
+			&& TryImportPrivateKey(privateKey)
+			&& (publicKey.IsEmpty || MatchesPublicKey(publicKey));
+	}
+
+	private readonly bool MatchesPublicKey(ReadOnlySpan<byte> publicKey)
+	{
+		Span<byte> encoding = stackalloc byte[PublicKeyLength];
+		ExportPublicKey(encoding);
+		return publicKey.SequenceEqual(encoding);
 	}
 
 	private void SetKey(in FieldElement<TOrder> privateKey)

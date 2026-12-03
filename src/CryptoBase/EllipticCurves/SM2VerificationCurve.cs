@@ -4,6 +4,8 @@ namespace CryptoBase.EllipticCurves;
 // Wider windows then take fewer rounds at no cost in scans, so verification's windows of G and key ECPointTable use this curve; tables scanned for secret scalars use SM2Curve.
 internal readonly struct SM2VerificationCurve : IECCurve
 {
+	public static ReadOnlySpan<byte> AlgorithmIdentifier => SM2Curve.AlgorithmIdentifier;
+
 	public static ReadOnlySpan<ulong> B => SM2Curve.B;
 
 	public static ReadOnlySpan<ulong> GeneratorX => SM2Curve.GeneratorX;

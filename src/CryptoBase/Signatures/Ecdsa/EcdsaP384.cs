@@ -55,7 +55,7 @@ public sealed class EcdsaP384 : IEcdsa<EcdsaP384>
 		get
 		{
 			ObjectDisposedException.ThrowIf(_disposed, this);
-			return EcdsaKey<P384Curve, P384CurveField, P384Order>.GetSubjectPublicKeyInfoLength(AlgorithmIdentifier);
+			return EcdsaKey<P384Curve, P384CurveField, P384Order>.SubjectPublicKeyInfoLength;
 		}
 	}
 
@@ -65,14 +65,9 @@ public sealed class EcdsaP384 : IEcdsa<EcdsaP384>
 		get
 		{
 			ObjectDisposedException.ThrowIf(_disposed, this);
-			return _key.GetPkcs8PrivateKeyLength(AlgorithmIdentifier);
+			return _key.Pkcs8PrivateKeyLength;
 		}
 	}
-
-	internal static ReadOnlySpan<byte> AlgorithmIdentifier =>
-	[
-		0x30, 0x10, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01, 0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x22,
-	];
 
 	/// <summary>
 	/// Generates a key pair from a new random private key.
@@ -116,7 +111,7 @@ public sealed class EcdsaP384 : IEcdsa<EcdsaP384>
 	public static EcdsaP384 ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source)
 	{
 		EcdsaP384 key = new();
-		key._key.ImportSubjectPublicKeyInfo(AlgorithmIdentifier, source);
+		key._key.ImportSubjectPublicKeyInfo(source);
 		return key;
 	}
 
@@ -124,7 +119,15 @@ public sealed class EcdsaP384 : IEcdsa<EcdsaP384>
 	public static EcdsaP384 ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
 	{
 		EcdsaP384 key = new();
-		key._key.ImportPkcs8PrivateKey(AlgorithmIdentifier, source);
+		key._key.ImportPkcs8PrivateKey(source);
+		return key;
+	}
+
+	// An ECPrivateKey (RFC 5915, Sec. 3) alone, as an EC PRIVATE KEY block holds it.
+	internal static EcdsaP384 ImportECPrivateKey(ReadOnlySpan<byte> source)
+	{
+		EcdsaP384 key = new();
+		key._key.ImportECPrivateKey(source);
 		return key;
 	}
 
@@ -161,14 +164,14 @@ public sealed class EcdsaP384 : IEcdsa<EcdsaP384>
 	public int ExportSubjectPublicKeyInfo(Span<byte> destination)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		return _key.ExportSubjectPublicKeyInfo(AlgorithmIdentifier, destination);
+		return _key.ExportSubjectPublicKeyInfo(destination);
 	}
 
 	/// <inheritdoc />
 	public int ExportPkcs8PrivateKey(Span<byte> destination)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		return _key.ExportPkcs8PrivateKey(AlgorithmIdentifier, destination);
+		return _key.ExportPkcs8PrivateKey(destination);
 	}
 
 	/// <inheritdoc />

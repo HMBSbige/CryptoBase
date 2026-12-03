@@ -3,6 +3,12 @@ namespace CryptoBase.EllipticCurves;
 // The recommended curve of GB/T 32918.5, with a = p − 3.
 internal readonly struct SM2Curve : IECCurve
 {
+	// The named curve is 1.2.156.10197.1.301.
+	public static ReadOnlySpan<byte> AlgorithmIdentifier =>
+	[
+		0x30, 0x13, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01, 0x06, 0x08, 0x2A, 0x81, 0x1C, 0xCF, 0x55, 0x01, 0x82, 0x2D,
+	];
+
 	public static ReadOnlySpan<ulong> B =>
 	[
 		0xDDBCBD414D940E93UL, 0xF39789F515AB8F92UL, 0x4D5A9E4BCF6509A7UL, 0x28E9FA9E9D9F5E34UL,

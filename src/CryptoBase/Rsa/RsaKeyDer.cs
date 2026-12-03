@@ -189,11 +189,15 @@ internal static class RsaKeyDer
 	// destination is at least GetRsaPrivateKeyLength long, and receives the private values directly.
 	internal static int WriteRsaPrivateKey(RsaPrivateOperation key, Span<byte> destination)
 	{
+		int offset = KeyInfoDer.WriteHeader(KeyInfoDer.SequenceTag, GetRsaPrivateKeyContentLength(key), destination);
+		return offset + WriteRsaPrivateKeyContents(key, destination.Slice(offset));
+	}
+
+	// The contents of RSAPrivateKey, version through coefficient; destination is at least GetRsaPrivateKeyContentLength long.
+	internal static int WriteRsaPrivateKeyContents(RsaPrivateOperation key, Span<byte> destination)
+	{
 		RsaPublicOperation publicKey = key.PublicKey;
-		int offset = KeyInfoDer.WriteHeader(0x30, GetRsaPrivateKeyContentLength(key), destination);
-		destination[offset++] = 0x02;
-		destination[offset++] = 0x01;
-		destination[offset++] = 0x00;
+		int offset = KeyInfoDer.Write([0x02, 0x01, 0x00], destination);
 		offset += WriteModulus(publicKey, destination.Slice(offset));
 		offset += WriteExponent(publicKey, destination.Slice(offset));
 
@@ -220,7 +224,7 @@ internal static class RsaKeyDer
 		}
 	}
 
-	private static int GetRsaPrivateKeyContentLength(RsaPrivateOperation key)
+	internal static int GetRsaPrivateKeyContentLength(RsaPrivateOperation key)
 	{
 		int length = VersionLength + GetModulusIntegerLength(key.PublicKey) + GetExponentIntegerLength(key.PublicKey);
 

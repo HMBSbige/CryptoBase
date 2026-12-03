@@ -23,9 +23,6 @@ internal struct Ed25519Key
 	private const byte ContextFlag = 0;
 	private const byte PreHashFlag = 1;
 
-	// CurvePrivateKey (RFC 8410 §7): an OCTET STRING of the seed.
-	private const int CurvePrivateKeyLength = 2 + PrivateKeyLength;
-
 	private InlineArray32<byte> _privateKey;
 	private InlineArray32<byte> _prefix;
 	private FieldElement<Ed25519Order> _montgomeryScalar;
@@ -48,7 +45,7 @@ internal struct Ed25519Key
 				ThrowHelper.ThrowMissingKey("private key");
 			}
 
-			return KeyInfoDer.GetPrivateKeyInfoLength(AlgorithmIdentifier, CurvePrivateKeyLength);
+			return KeyInfoDer.GetPrivateKeyInfoLength(AlgorithmIdentifier, PrivateKeyLength);
 		}
 	}
 
@@ -93,11 +90,10 @@ internal struct Ed25519Key
 		}
 	}
 
-	// privateKey holds a CurvePrivateKey in DER, and a publicKey of OneAsymmetricKey must match the private key.
+	// A publicKey of OneAsymmetricKey must match the private key.
 	internal void ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
 	{
-		if (KeyInfoDer.TryReadPrivateKeyInfo(AlgorithmIdentifier, source, out ReadOnlySpan<byte> privateKey, out ReadOnlySpan<byte> publicKey)
-			&& privateKey is [0x04, PrivateKeyLength, .. var seed] && seed.Length is PrivateKeyLength)
+		if (KeyInfoDer.TryReadCurvePrivateKeyInfo(AlgorithmIdentifier, source, PrivateKeyLength, out ReadOnlySpan<byte> seed, out ReadOnlySpan<byte> publicKey))
 		{
 			SetPrivateKey(seed);
 
@@ -134,21 +130,18 @@ internal struct Ed25519Key
 
 	internal readonly int ExportSubjectPublicKeyInfo(Span<byte> destination)
 	{
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, SubjectPublicKeyInfoLength, nameof(destination));
-
 		return KeyInfoDer.WriteSubjectPublicKeyInfo(AlgorithmIdentifier, PublicKey, destination);
 	}
 
 	// Version 1, without the public key, which RFC 8410 §7 leaves optional.
 	internal readonly int ExportPkcs8PrivateKey(Span<byte> destination)
 	{
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, Pkcs8PrivateKeyLength, nameof(destination));
+		if (!HasPrivateKey)
+		{
+			ThrowHelper.ThrowMissingKey("private key");
+		}
 
-		using CryptoBuffer<byte> curvePrivateKey = new(stackalloc byte[CurvePrivateKeyLength]);
-		curvePrivateKey.Span[0] = 0x04;
-		curvePrivateKey.Span[1] = PrivateKeyLength;
-		((ReadOnlySpan<byte>)_privateKey).CopyTo(curvePrivateKey.Span.Slice(2));
-		return KeyInfoDer.WritePrivateKeyInfo(AlgorithmIdentifier, curvePrivateKey.Span, destination);
+		return KeyInfoDer.WritePrivateKeyInfo(AlgorithmIdentifier, KeyInfoDer.OctetStringTag, _privateKey, destination);
 	}
 
 	internal static bool Supports(SignatureAlgorithm algorithm)

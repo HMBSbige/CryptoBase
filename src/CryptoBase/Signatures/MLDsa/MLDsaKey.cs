@@ -75,7 +75,7 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 				ThrowHelper.ThrowMissingKey("private key");
 			}
 
-			return KeyInfoDer.GetPrivateKeyInfoLength(TParameters.AlgorithmIdentifier, PrivateKeyChoiceLength);
+			return KeyInfoDer.GetPrivateKeyInfoLength(TParameters.AlgorithmIdentifier, HasPrivateSeed ? SeedLength : PrivateKeyLength);
 		}
 	}
 
@@ -98,13 +98,6 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 	private static int CommitmentHashLength => TParameters.Lambda / 4;
 
 	private static int T0Offset => SecretsOffset + (L + K) * EtaLength;
-
-	// The tag of the seed form of the private key CHOICE (RFC 9881, Sec. 6).
-	// A property, so that each parameter set does not keep a copy.
-	private static Asn1Tag SeedTag => new(TagClass.ContextSpecific, 0);
-
-	// The ML-DSA-*-PrivateKey CHOICE of RFC 9881, Sec. 6: seed when the instance holds it, else expandedKey.
-	private readonly int PrivateKeyChoiceLength => KeyInfoDer.GetEncodedLength(HasPrivateSeed ? SeedLength : PrivateKeyLength);
 
 	private readonly Span<int> Rows => _rows.AsSpan();
 
@@ -221,38 +214,20 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 
 	internal readonly int ExportSubjectPublicKeyInfo(Span<byte> destination)
 	{
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, SubjectPublicKeyInfoLength, nameof(destination));
-
 		return KeyInfoDer.WriteSubjectPublicKeyInfo(TParameters.AlgorithmIdentifier, _publicKey, destination);
 	}
 
+	// The ML-DSA-*-PrivateKey CHOICE of RFC 9881, Sec. 6: seed when the instance holds it, else expandedKey.
 	internal readonly int ExportPkcs8PrivateKey(Span<byte> destination)
 	{
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, Pkcs8PrivateKeyLength, nameof(destination));
-
-		int choiceLength = PrivateKeyChoiceLength;
-		using CryptoBuffer<byte> choice = CryptoBuffer<byte>.ShouldUsePool(choiceLength) ? new CryptoBuffer<byte>(choiceLength) : new CryptoBuffer<byte>(stackalloc byte[choiceLength]);
-		AsnWriter writer = new(AsnEncodingRules.DER, choiceLength);
-
-		try
+		if (!HasPrivateKey)
 		{
-			if (HasPrivateSeed)
-			{
-				writer.WriteOctetString(PrivateSeed, SeedTag);
-			}
-			else
-			{
-				writer.WriteOctetString(_privateKey);
-			}
-
-			writer.Encode(choice.Span);
-		}
-		finally
-		{
-			writer.Reset();
+			ThrowHelper.ThrowMissingKey("private key");
 		}
 
-		return KeyInfoDer.WritePrivateKeyInfo(TParameters.AlgorithmIdentifier, choice.Span, destination);
+		return HasPrivateSeed
+			? KeyInfoDer.WritePrivateKeyInfo(TParameters.AlgorithmIdentifier, KeyInfoDer.SeedTag, PrivateSeed, destination)
+			: KeyInfoDer.WritePrivateKeyInfo(TParameters.AlgorithmIdentifier, KeyInfoDer.OctetStringTag, _privateKey, destination);
 	}
 
 	internal static bool Supports(SignatureAlgorithm algorithm)
@@ -538,63 +513,21 @@ internal struct MLDsaKey<TParameters> where TParameters : struct, IMLDsaParamete
 		ExpandMatrix<TKernel>(source);
 	}
 
-	// The tag tells the CHOICE (RFC 9881, Sec. 6); seed and expandedKey together must agree (Sec. 8.2).
+	// Seed and expandedKey together must agree (RFC 9881, Sec. 8.2).
 	private bool ImportPrivateKeyChoice(ReadOnlySpan<byte> source)
 	{
-		try
-		{
-			ValueAsnReader reader = new(source, AsnEncodingRules.DER);
-			Asn1Tag tag = reader.PeekTag();
-			ReadOnlySpan<byte> seed;
-			ReadOnlySpan<byte> expandedKey;
-
-			if (tag == SeedTag)
-			{
-				if (!TryReadOctetString(ref reader, SeedTag, SeedLength, out seed) || reader.HasData)
-				{
-					return false;
-				}
-
-				GenerateKey<MLDsaKernelDispatch>(seed);
-				return true;
-			}
-
-			if (tag == Asn1Tag.PrimitiveOctetString)
-			{
-				return TryReadOctetString(ref reader, Asn1Tag.PrimitiveOctetString, PrivateKeyLength, out expandedKey)
-					&& !reader.HasData
-					&& ImportPrivateKey<MLDsaKernelDispatch>(expandedKey);
-			}
-
-			if (tag != Asn1Tag.Sequence)
-			{
-				return false;
-			}
-
-			ValueAsnReader contents = reader.ReadSequence();
-
-			if (reader.HasData || !TryReadOctetString(ref contents, Asn1Tag.PrimitiveOctetString, SeedLength, out seed))
-			{
-				return false;
-			}
-
-			if (!TryReadOctetString(ref contents, Asn1Tag.PrimitiveOctetString, PrivateKeyLength, out expandedKey) || contents.HasData)
-			{
-				return false;
-			}
-
-			GenerateKey<MLDsaKernelDispatch>(seed);
-			return FixedTime.Equals(_privateKey, expandedKey);
-		}
-		catch (AsnContentException)
+		if (!KeyInfoDer.TryReadSeedOrExpandedKey(source, SeedLength, PrivateKeyLength, out ReadOnlySpan<byte> seed, out ReadOnlySpan<byte> expandedKey))
 		{
 			return false;
 		}
-	}
 
-	private static bool TryReadOctetString(scoped ref ValueAsnReader reader, Asn1Tag tag, int length, out ReadOnlySpan<byte> value)
-	{
-		return reader.TryReadPrimitiveOctetString(out value, tag) && value.Length == length;
+		if (seed.IsEmpty)
+		{
+			return ImportPrivateKey<MLDsaKernelDispatch>(expandedKey);
+		}
+
+		GenerateKey<MLDsaKernelDispatch>(seed);
+		return expandedKey.IsEmpty || FixedTime.Equals(_privateKey, expandedKey);
 	}
 
 	// BitPack(s, η, η) of s1 then s2 (Algorithm 24).

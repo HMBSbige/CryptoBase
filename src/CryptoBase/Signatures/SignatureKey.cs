@@ -1,3 +1,4 @@
+using CryptoBase.EllipticCurves;
 using CryptoBase.Rsa;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
@@ -30,9 +31,6 @@ public static class SignatureKey
 	private const string SM2PrivateKeyLabel = "SM2 PRIVATE KEY";
 	private const string RsaPublicKeyLabel = "RSA PUBLIC KEY";
 	private const string RsaPrivateKeyLabel = "RSA PRIVATE KEY";
-	private const string ECPublicKeyOid = "1.2.840.10045.2.1";
-
-	private static Asn1Tag ParametersTag => new(TagClass.ContextSpecific, 0, true);
 
 	/// <summary>
 	/// Imports a public key from a DER-encoded X.509 SubjectPublicKeyInfo (RFC 5280).
@@ -65,8 +63,7 @@ public static class SignatureKey
 	/// <remarks>
 	/// <para>
 	/// An RSA PUBLIC KEY or RSA PRIVATE KEY block holds a PKCS #1 RSAPublicKey or RSAPrivateKey (RFC 8017, Appendices A.1.1 and A.1.2), which <see cref="RsaKey.ImportRsaPublicKey" /> or <see cref="RsaKey.ImportRsaPrivateKey" /> imports.
-	/// An EC PRIVATE KEY block holds an ECPrivateKey (RFC 5915, Sec. 4), which is imported as the PrivateKeyInfo that carries it with id-ecPublicKey and its parameters (Sec. 1).
-	/// Its parameters, which RFC 5915 requires, must therefore name P-256, P-384, P-521 or the curve of SM2.
+	/// An EC PRIVATE KEY block holds an ECPrivateKey (RFC 5915, Sec. 4), which is imported by the type of the curve that its parameters, which RFC 5915 requires, name: P-256, P-384, P-521 or the curve of SM2.
 	/// An SM2 PRIVATE KEY block holds the same ECPrivateKey, and its parameters must name the curve of SM2.
 	/// </para>
 	/// <para>
@@ -184,10 +181,10 @@ public static class SignatureKey
 
 		return algorithm switch
 		{
-			_ when algorithm.SequenceEqual(EcdsaP256.AlgorithmIdentifier) => Import<EcdsaP256>(source, privateKey),
-			_ when algorithm.SequenceEqual(EcdsaP384.AlgorithmIdentifier) => Import<EcdsaP384>(source, privateKey),
-			_ when algorithm.SequenceEqual(EcdsaP521.AlgorithmIdentifier) => Import<EcdsaP521>(source, privateKey),
-			_ when algorithm.SequenceEqual(SM2Key.AlgorithmIdentifier) => Import<SM2Key>(source, privateKey),
+			_ when algorithm.SequenceEqual(P256Curve.AlgorithmIdentifier) => Import<EcdsaP256>(source, privateKey),
+			_ when algorithm.SequenceEqual(P384Curve.AlgorithmIdentifier) => Import<EcdsaP384>(source, privateKey),
+			_ when algorithm.SequenceEqual(P521Curve.AlgorithmIdentifier) => Import<EcdsaP521>(source, privateKey),
+			_ when algorithm.SequenceEqual(SM2Curve.AlgorithmIdentifier) => Import<SM2Key>(source, privateKey),
 			_ when algorithm.SequenceEqual(Ed25519Key.AlgorithmIdentifier) => Import<Ed25519>(source, privateKey),
 			_ when algorithm.SequenceEqual(Ed448Key.AlgorithmIdentifier) => Import<Ed448>(source, privateKey),
 			_ when algorithm.SequenceEqual(MLDsa44Parameters.AlgorithmIdentifier) => Import<MLDsa44>(source, privateKey),
@@ -203,29 +200,28 @@ public static class SignatureKey
 		return privateKey ? T.ImportPkcs8PrivateKey(source) : T.ImportSubjectPublicKeyInfo(source);
 	}
 
-	// source is an ECPrivateKey, imported as the PrivateKeyInfo that carries it under id-ecPublicKey with its parameters (RFC 5915, Sec. 1); the PrivateKeyInfo is erased after the import.
-	// sm2 requires the parameters to name the curve of SM2, as the label SM2 PRIVATE KEY does.
+	// source is an ECPrivateKey whose parameters name the curve; sm2 requires the curve of SM2, as the label SM2 PRIVATE KEY does.
 	private static ISignatureKey ImportECPrivateKey(ReadOnlySpan<byte> source, bool sm2)
 	{
-		AsnWriter writer = new(AsnEncodingRules.DER);
-
-		using (writer.PushSequence())
+		if (!ECPrivateKeyDer.TryRead(source, out _, out ReadOnlySpan<byte> curve, out _))
 		{
-			writer.WriteObjectIdentifier(ECPublicKeyOid);
-			writer.WriteEncodedValue(ReadParameters(source));
+			throw new ArgumentException("The key encoding is invalid.", nameof(source));
 		}
 
-		byte[] algorithmIdentifier = writer.Encode();
-
-		if (sm2 && !algorithmIdentifier.AsSpan().SequenceEqual(SM2Key.AlgorithmIdentifier))
+		if (curve.IsEmpty)
 		{
-			throw new ArgumentException("The SM2 PRIVATE KEY block names another curve.", nameof(source));
+			throw new ArgumentException("The ECPrivateKey names no curve.", nameof(source));
 		}
 
-		int privateKeyInfoLength = KeyInfoDer.GetPrivateKeyInfoLength(algorithmIdentifier, source.Length);
-		using CryptoBuffer<byte> privateKeyInfo = CryptoBuffer<byte>.ShouldUsePool(privateKeyInfoLength) ? new CryptoBuffer<byte>(privateKeyInfoLength) : new CryptoBuffer<byte>(stackalloc byte[privateKeyInfoLength]);
-		KeyInfoDer.WritePrivateKeyInfo(algorithmIdentifier, source, privateKeyInfo.Span);
-		return Import(privateKeyInfo.Span, privateKey: true);
+		return curve switch
+		{
+			_ when curve.SequenceEqual(IECCurve.NamedCurveOf<SM2Curve>()) => SM2Key.ImportECPrivateKey(source),
+			_ when sm2 => throw new ArgumentException("The SM2 PRIVATE KEY block names another curve.", nameof(source)),
+			_ when curve.SequenceEqual(IECCurve.NamedCurveOf<P256Curve>()) => EcdsaP256.ImportECPrivateKey(source),
+			_ when curve.SequenceEqual(IECCurve.NamedCurveOf<P384Curve>()) => EcdsaP384.ImportECPrivateKey(source),
+			_ when curve.SequenceEqual(IECCurve.NamedCurveOf<P521Curve>()) => EcdsaP521.ImportECPrivateKey(source),
+			_ => throw new NotSupportedException("The key algorithm is not supported.")
+		};
 	}
 
 	// The AlgorithmIdentifier, checked to be one, of the SubjectPublicKeyInfo or the PrivateKeyInfo that fills source.
@@ -254,28 +250,6 @@ public static class SignatureKey
 			}
 
 			return algorithmIdentifier;
-		}
-		catch (AsnContentException e)
-		{
-			throw new ArgumentException("The key encoding is invalid.", nameof(source), e);
-		}
-	}
-
-	// The parameters, checked to be one value, of the ECPrivateKey that fills source; version and privateKey before them are skipped.
-	// The importer checks the rest.
-	private static ReadOnlySpan<byte> ReadParameters(ReadOnlySpan<byte> source)
-	{
-		try
-		{
-			ValueAsnReader reader = new(source, AsnEncodingRules.DER);
-			ValueAsnReader contents = reader.ReadSequence();
-			reader.ThrowIfNotEmpty();
-			contents.ReadEncodedValue();
-			contents.ReadEncodedValue();
-			ValueAsnReader parameters = contents.ReadSequence(ParametersTag);
-			ReadOnlySpan<byte> value = parameters.ReadEncodedValue();
-			parameters.ThrowIfNotEmpty();
-			return value;
 		}
 		catch (AsnContentException e)
 		{

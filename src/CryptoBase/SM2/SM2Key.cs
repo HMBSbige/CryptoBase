@@ -91,8 +91,6 @@ public sealed class SM2Key : ISignatureKey<SM2Key>
 		}
 	}
 
-	internal static ReadOnlySpan<byte> AlgorithmIdentifier => SM2KeyState.AlgorithmIdentifier;
-
 	/// <summary>
 	/// Gets the length of the ciphertext C1 ‖ C3 ‖ C2 that <see cref="Encrypt(ReadOnlySpan{byte}, Span{byte})" /> writes.
 	/// </summary>
@@ -176,6 +174,14 @@ public sealed class SM2Key : ISignatureKey<SM2Key>
 	{
 		SM2Key key = new();
 		key._key.ImportPkcs8PrivateKey(source);
+		return key;
+	}
+
+	// An ECPrivateKey (RFC 5915, Sec. 3) alone, as an EC PRIVATE KEY block holds it.
+	internal static SM2Key ImportECPrivateKey(ReadOnlySpan<byte> source)
+	{
+		SM2Key key = new();
+		key._key.ImportECPrivateKey(source);
 		return key;
 	}
 
