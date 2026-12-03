@@ -1,8 +1,12 @@
 using CryptoBase.Abstractions.Kems;
 using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha3;
+using CryptoBase.Internal;
 using CryptoBase.Kems.MLKem;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace CryptoBase.Tests.Kems.MLKem;
@@ -17,6 +21,30 @@ internal static class MLKemTestUtils
 
 	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_key")]
 	public static extern ref MLKemKey<MLKem1024Parameters> KeyOf(MLKem1024 kem);
+
+	// The number of nonzero elements or set flags in each field of the key an instance holds; arrays receives the arrays it references.
+	public static Dictionary<string, int> KeyContents<T>(T kem, List<short[]> arrays) where T : class, IKem<T>
+	{
+		return kem switch
+		{
+			MLKem512 mlKem512 => FieldContents(KeyOf(mlKem512), arrays),
+			MLKem768 mlKem768 => FieldContents(KeyOf(mlKem768), arrays),
+			MLKem1024 mlKem1024 => FieldContents(KeyOf(mlKem1024), arrays),
+			_ => throw new NotSupportedException(typeof(T).Name)
+		};
+	}
+
+	// Whether MLKemKey.ImportPkcs8PrivateKey of encoding into a new key throws, and the contents of the key afterwards; arrays receives the arrays it references.
+	public static (bool Thrown, Dictionary<string, int> Contents) ImportPkcs8Into<T>(byte[] encoding, List<short[]> arrays) where T : class, IKem<T>
+	{
+		return typeof(T) switch
+		{
+			{ } type when type == typeof(MLKem512) => ImportPkcs8IntoKey<MLKem512Parameters>(encoding, arrays),
+			{ } type when type == typeof(MLKem768) => ImportPkcs8IntoKey<MLKem768Parameters>(encoding, arrays),
+			{ } type when type == typeof(MLKem1024) => ImportPkcs8IntoKey<MLKem1024Parameters>(encoding, arrays),
+			_ => throw new NotSupportedException(typeof(T).Name)
+		};
+	}
 
 	// k, from ek = ByteEncode_12(t̂) ‖ ρ.
 	public static int Rank<T>() where T : class, IKem<T>
@@ -115,18 +143,103 @@ internal static class MLKemTestUtils
 		return changed;
 	}
 
+	// The DER of each PEM block of an embedded RFC 9935 example file, in order.
+	public static byte[][] ReadExamples(string file)
+	{
+		string text = TestUtils.ReadResource(file);
+		List<byte[]> blocks = [];
+
+		while (PemEncoding.TryFind(text, out PemFields fields))
+		{
+			blocks.Add(Convert.FromBase64String(text[fields.Base64Data]));
+			text = text[fields.Location.End..];
+		}
+
+		return [.. blocks];
+	}
+
 	public static MLKemAlgorithm BclAlgorithm<T>() where T : class, IKem<T>
 	{
-		if (typeof(T) == typeof(MLKem512))
+		return typeof(T) switch
 		{
-			return MLKemAlgorithm.MLKem512;
+			{ } type when type == typeof(MLKem512) => MLKemAlgorithm.MLKem512,
+			{ } type when type == typeof(MLKem768) => MLKemAlgorithm.MLKem768,
+			{ } type when type == typeof(MLKem1024) => MLKemAlgorithm.MLKem1024,
+			_ => throw new NotSupportedException(typeof(T).Name)
+		};
+	}
+
+	private static (bool Thrown, Dictionary<string, int> Contents) ImportPkcs8IntoKey<TParameters>(byte[] encoding, List<short[]> arrays) where TParameters : struct, IMLKemParameters
+	{
+		MLKemKey<TParameters> key = default;
+		bool thrown = false;
+
+		try
+		{
+			key.ImportPkcs8PrivateKey(encoding);
+		}
+		catch (ArgumentException)
+		{
+			thrown = true;
 		}
 
-		if (typeof(T) == typeof(MLKem768))
+		return (thrown, FieldContents(key, arrays));
+	}
+
+	private static Dictionary<string, int> FieldContents<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)] TKey>(TKey key, List<short[]> arrays) where TKey : struct
+	{
+		object state = key;
+		Dictionary<string, int> contents = [];
+
+		foreach (FieldInfo field in typeof(TKey).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
 		{
-			return MLKemAlgorithm.MLKem768;
+			object? value = field.GetValue(state);
+
+			switch (value)
+			{
+				case null:
+				{
+					contents[field.Name] = 0;
+					break;
+				}
+				case short[] array:
+				{
+					arrays.Add(array);
+					contents[field.Name] = array.Length - array.AsSpan().Count((short)0);
+					break;
+				}
+				case InlineArray32<byte> bytes:
+				{
+					contents[field.Name] = CountNonZero(bytes);
+					break;
+				}
+				case KeccakSponge<KeccakRate136> sponge:
+				{
+					contents[field.Name] = CountNonZero(MemoryMarshal.AsBytes(new ReadOnlySpan<KeccakSponge<KeccakRate136>>(in sponge)));
+					break;
+				}
+				case int number:
+				{
+					contents[field.Name] = number is 0 ? 0 : 1;
+					break;
+				}
+				case bool flag:
+				{
+					contents[field.Name] = flag ? 1 : 0;
+					break;
+				}
+				default:
+				{
+					throw new InvalidOperationException($"The test does not know how to check {field.Name}.");
+				}
+			}
 		}
 
-		return typeof(T) == typeof(MLKem1024) ? MLKemAlgorithm.MLKem1024 : throw new NotSupportedException(typeof(T).Name);
+		return contents;
+	}
+
+	private static int CountNonZero(ReadOnlySpan<byte> bytes)
+	{
+		return bytes.Length - bytes.Count((byte)0);
 	}
 }

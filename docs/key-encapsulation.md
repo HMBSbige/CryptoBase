@@ -48,6 +48,8 @@ if (!receiver.TryDecapsulate(ciphertext, receiverSecret))
 ### Keys
 
 ```csharp
+using System.Security.Cryptography;
+
 // Private seed, PrivateSeedLength bytes.
 byte[] seed = new byte[MLKem768.PrivateSeedLength];
 key.ExportPrivateSeed(seed);
@@ -63,6 +65,19 @@ using MLKem768 fromDecapsulationKey = MLKem768.ImportDecapsulationKey(decapsulat
 // or, for a decapsulation key, the pairwise consistency test of Sec. 7.1.
 bool hasSeed = key.HasPrivateSeed; // GenerateKey, ImportPrivateSeed
 bool hasDecapsulationKey = key.HasDecapsulationKey; // also ImportDecapsulationKey
+
+// SubjectPublicKeyInfo and PKCS #8 (RFC 9935). The PKCS #8 export holds the seed if the instance has one,
+// and the decapsulation key otherwise; the import accepts the seed, the decapsulation key or both, which must agree.
+byte[] spki = new byte[key.SubjectPublicKeyInfoLength];
+key.ExportSubjectPublicKeyInfo(spki);
+byte[] pkcs8 = new byte[key.Pkcs8PrivateKeyLength];
+key.ExportPkcs8PrivateKey(pkcs8);
+
+using MLKem768 fromSpki = MLKem768.ImportSubjectPublicKeyInfo(spki); // encapsulation key only
+using MLKem768 fromPkcs8 = MLKem768.ImportPkcs8PrivateKey(pkcs8);
+
+string publicPem = PemEncoding.WriteString("PUBLIC KEY", spki);
+string privatePem = PemEncoding.WriteString("PRIVATE KEY", pkcs8);
 ```
 
 ## Hybrid KEMs
@@ -112,7 +127,8 @@ using System.Security.Cryptography;
 using CryptoBase.Abstractions.Kems;
 using CryptoBase.Kems.MLKem;
 
-// The ML-KEM and hybrid types implement IKem<TSelf>.
+// The ML-KEM and hybrid types implement IKem<TSelf>. The ML-KEM types also implement IDerKey<TSelf> for SubjectPublicKeyInfo
+// and PKCS #8; the hybrid KEMs have no standard DER encodings.
 static byte[] Encapsulate<T>(ReadOnlySpan<byte> encapsulationKey, Span<byte> sharedSecret) where T : class, IKem<T>
 {
     using T kem = T.ImportEncapsulationKey(encapsulationKey);

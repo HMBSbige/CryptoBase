@@ -1,13 +1,10 @@
+using CryptoBase.Abstractions;
 using CryptoBase.Abstractions.Kems;
 using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha3;
-using CryptoBase.Internal;
 using CryptoBase.Kems.MLKem;
 using CryptoBase.Tests.Hashes.Sha3;
 using System.Buffers.Binary;
-using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
-using System.Runtime.InteropServices;
 using static CryptoBase.Tests.Kems.KemTestUtils;
 using static CryptoBase.Tests.Kems.MLKem.MLKemTestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -17,7 +14,7 @@ namespace CryptoBase.Tests.Kems.MLKem;
 [GenerateGenericTest(typeof(MLKem512))]
 [GenerateGenericTest(typeof(MLKem768))]
 [GenerateGenericTest(typeof(MLKem1024))]
-public class MLKemTest<T> where T : class, IKem<T>
+internal sealed class MLKemTest<T> where T : class, IKem<T>, IDerKey<T>
 {
 	// A ciphertext that does not re-encrypt to itself yields K̄ = J(z ‖ c) (Algorithm 18, lines 8 to 11), z being the last 32 bytes of dk.
 	[Test]
@@ -262,10 +259,12 @@ public class MLKemTest<T> where T : class, IKem<T>
 		byte[] ciphertext = new byte[T.CiphertextLength];
 		byte[] sharedSecret = new byte[T.SharedSecretLength];
 		byte[] decapsulated = new byte[T.SharedSecretLength];
+		byte[] subjectPublicKeyInfo = new byte[kem.SubjectPublicKeyInfoLength];
+		byte[] pkcs8 = new byte[kem.Pkcs8PrivateKeyLength];
 
-		Exercise(kem, seed, decapsulationKey, encapsulationKey, ciphertext, sharedSecret, decapsulated);
+		Exercise(kem, seed, decapsulationKey, encapsulationKey, subjectPublicKeyInfo, pkcs8, ciphertext, sharedSecret, decapsulated);
 		long before = GC.GetAllocatedBytesForCurrentThread();
-		Exercise(kem, seed, decapsulationKey, encapsulationKey, ciphertext, sharedSecret, decapsulated);
+		Exercise(kem, seed, decapsulationKey, encapsulationKey, subjectPublicKeyInfo, pkcs8, ciphertext, sharedSecret, decapsulated);
 		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
 		using (Assert.Multiple())
@@ -311,79 +310,17 @@ public class MLKemTest<T> where T : class, IKem<T>
 		return seeds;
 	}
 
-	private static void Exercise(T kem, byte[] seed, byte[] decapsulationKey, byte[] encapsulationKey, byte[] ciphertext, byte[] sharedSecret, byte[] decapsulated)
+	private static void Exercise(T kem, byte[] seed, byte[] decapsulationKey, byte[] encapsulationKey, byte[] subjectPublicKeyInfo, byte[] pkcs8, byte[] ciphertext, byte[] sharedSecret, byte[] decapsulated)
 	{
 		for (int i = 0; i < 4; ++i)
 		{
 			kem.ExportPrivateSeed(seed);
 			kem.ExportDecapsulationKey(decapsulationKey);
 			kem.ExportEncapsulationKey(encapsulationKey);
+			kem.ExportSubjectPublicKeyInfo(subjectPublicKeyInfo);
+			kem.ExportPkcs8PrivateKey(pkcs8);
 			kem.Encapsulate(ciphertext, sharedSecret);
 			kem.TryDecapsulate(ciphertext, decapsulated);
 		}
-	}
-
-	// The number of nonzero elements or set flags in each field of the key an instance holds; arrays receives the arrays it references.
-	private static Dictionary<string, int> KeyContents(T kem, List<short[]> arrays)
-	{
-		return kem switch
-		{
-			MLKem512 mlKem512 => KeyContents(MLKemTestUtils.KeyOf(mlKem512), arrays),
-			MLKem768 mlKem768 => KeyContents(MLKemTestUtils.KeyOf(mlKem768), arrays),
-			MLKem1024 mlKem1024 => KeyContents(MLKemTestUtils.KeyOf(mlKem1024), arrays),
-			_ => throw new InvalidOperationException($"{typeof(T).Name} has no key field.")
-		};
-	}
-
-	private static Dictionary<string, int> KeyContents<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)] TKey>(TKey key, List<short[]> arrays) where TKey : struct
-	{
-		object state = key;
-		Dictionary<string, int> contents = [];
-
-		foreach (FieldInfo field in typeof(TKey).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-		{
-			object? value = field.GetValue(state);
-
-			switch (value)
-			{
-				case short[] array:
-				{
-					arrays.Add(array);
-					contents[field.Name] = array.Length - array.AsSpan().Count((short)0);
-					break;
-				}
-				case InlineArray32<byte> bytes:
-				{
-					contents[field.Name] = CountNonZero(bytes);
-					break;
-				}
-				case KeccakSponge<KeccakRate136> sponge:
-				{
-					contents[field.Name] = CountNonZero(MemoryMarshal.AsBytes(new ReadOnlySpan<KeccakSponge<KeccakRate136>>(in sponge)));
-					break;
-				}
-				case int number:
-				{
-					contents[field.Name] = number is 0 ? 0 : 1;
-					break;
-				}
-				case bool flag:
-				{
-					contents[field.Name] = flag ? 1 : 0;
-					break;
-				}
-				default:
-				{
-					throw new InvalidOperationException($"The test does not know how to check {field.Name}.");
-				}
-			}
-		}
-
-		return contents;
-	}
-
-	private static int CountNonZero(ReadOnlySpan<byte> bytes)
-	{
-		return bytes.Length - bytes.Count((byte)0);
 	}
 }

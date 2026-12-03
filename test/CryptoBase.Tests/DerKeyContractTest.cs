@@ -1,4 +1,5 @@
 using CryptoBase.Abstractions;
+using CryptoBase.Kems.MLKem;
 using CryptoBase.Rsa;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
@@ -22,6 +23,9 @@ namespace CryptoBase.Tests;
 [GenerateGenericTest(typeof(Ed448))]
 [GenerateGenericTest(typeof(RsaKey))]
 [GenerateGenericTest(typeof(SM2Key))]
+[GenerateGenericTest(typeof(MLKem512))]
+[GenerateGenericTest(typeof(MLKem768))]
+[GenerateGenericTest(typeof(MLKem1024))]
 public class DerKeyContractTest<T> where T : class, IDerKey<T>
 {
 	[Test]

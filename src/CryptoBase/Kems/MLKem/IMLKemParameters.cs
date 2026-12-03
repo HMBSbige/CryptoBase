@@ -10,4 +10,7 @@ internal interface IMLKemParameters
 	static abstract int Du { get; }
 
 	static abstract int Dv { get; }
+
+	// The DER AlgorithmIdentifier, with absent parameters (RFC 9935, Sec. 3).
+	static abstract ReadOnlySpan<byte> AlgorithmIdentifier { get; }
 }

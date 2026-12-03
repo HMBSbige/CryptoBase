@@ -1,11 +1,14 @@
 using CryptoBase.Abstractions;
+using CryptoBase.Abstractions.Kems;
 using CryptoBase.Abstractions.Signatures;
+using CryptoBase.Kems.MLKem;
 using CryptoBase.Rsa;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
 using CryptoBase.Signatures.MLDsa;
 using CryptoBase.SM2;
 using CryptoBase.Tests.Signatures;
+using static CryptoBase.Tests.Kems.KemTestUtils;
 using static CryptoBase.Tests.KeyInfoTestUtils;
 using static CryptoBase.Tests.Signatures.MLDsa.MLDsaTestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -14,7 +17,7 @@ namespace CryptoBase.Tests;
 
 internal static class DerKeyTestUtils
 {
-	// Each type creates a key of every private key form that its PKCS #8 export writes: ML-DSA writes a key without its seed in the expandedKey form.
+	// Each type creates a key of every private key form that its PKCS #8 export writes: ML-DSA and ML-KEM write a key without its seed in the expandedKey form.
 	public static readonly KeyType[] KeyTypes =
 	[
 		Signature<MLDsa44>(MLDsaWithoutSeed<MLDsa44>),
@@ -26,7 +29,10 @@ internal static class DerKeyTestUtils
 		Signature<Ed25519>(),
 		Signature<Ed448>(),
 		Signature<RsaKey>(),
-		Signature<SM2Key>()
+		Signature<SM2Key>(),
+		Encapsulation<MLKem512>(),
+		Encapsulation<MLKem768>(),
+		Encapsulation<MLKem1024>()
 	];
 
 	// A key of T in each private key form of T, disposed once the loop moves past it.
@@ -79,10 +85,21 @@ internal static class DerKeyTestUtils
 		return new KeyType(typeof(T), [SignatureTestUtils.GenerateKey<T>, .. otherForms]);
 	}
 
+	private static KeyType Encapsulation<T>() where T : class, IKem<T>, IDerKey<T>
+	{
+		return new KeyType(typeof(T), [static () => T.GenerateKey(), MLKemWithoutSeed<T>]);
+	}
+
 	private static T MLDsaWithoutSeed<T>() where T : class, IMLDsa<T>
 	{
 		using T generated = T.GenerateKey();
 		return T.ImportPrivateKey(ExportPrivateKey(generated));
+	}
+
+	private static T MLKemWithoutSeed<T>() where T : class, IKem<T>
+	{
+		using T generated = T.GenerateKey();
+		return T.ImportDecapsulationKey(ExportDecapsulationKey(generated));
 	}
 
 	public sealed record KeyType(Type Type, Func<IDerKey>[] PrivateKeyForms);

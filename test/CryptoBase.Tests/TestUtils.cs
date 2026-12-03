@@ -157,6 +157,14 @@ public static class TestUtils
 		return encoding;
 	}
 
+	// The text of an embedded file, such as the PEM of an example of an RFC.
+	public static string ReadResource(string file)
+	{
+		using Stream stream = typeof(TestUtils).Assembly.GetManifestResourceStream(file) ?? throw new FileNotFoundException($"'{file}' is not embedded.", file);
+		using StreamReader reader = new(stream);
+		return reader.ReadToEnd();
+	}
+
 	public static async Task AssertOutput(byte[] destination, byte[] expected, int written)
 	{
 		using (Assert.Multiple())

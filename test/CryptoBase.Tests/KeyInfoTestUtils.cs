@@ -3,7 +3,7 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests;
 
-// The DER envelopes of keys, and the private key CHOICE of ML-DSA (RFC 9881, Sec. 6).
+// The DER envelopes of keys, and the private key CHOICE that ML-DSA (RFC 9881, Sec. 6) and ML-KEM (RFC 9935, Sec. 6) share.
 // The builders write DER for valid input and take already-encoded fields, so that tests can build malformed ones.
 internal static class KeyInfoTestUtils
 {

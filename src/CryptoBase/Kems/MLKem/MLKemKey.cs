@@ -49,12 +49,30 @@ internal struct MLKemKey<TParameters> where TParameters : struct, IMLKemParamete
 		get => SymmetricLength * (TParameters.Du * K + TParameters.Dv);
 	}
 
+	internal static int SubjectPublicKeyInfoLength => KeyInfoDer.GetSubjectPublicKeyInfoLength(TParameters.AlgorithmIdentifier, EncapsulationKeyLength);
+
+	internal readonly int Pkcs8PrivateKeyLength
+	{
+		get
+		{
+			if (!HasDecapsulationKey)
+			{
+				ThrowHelper.ThrowMissingKey("decapsulation key");
+			}
+
+			return KeyInfoDer.GetPrivateKeyInfoLength(TParameters.AlgorithmIdentifier, PrivateKeyLength);
+		}
+	}
+
 	// The longer of the η1 and η2 outputs, so that all 2k + 1 PRF streams share batches.
 	private static int EncryptionPrfLength => 64 * Math.Max(TParameters.Eta1, Eta2);
 
 	internal bool HasPrivateSeed { readonly get; private set; }
 
 	internal bool HasDecapsulationKey { readonly get; private set; }
+
+	// The key in the private key CHOICE of RFC 9935, Sec. 6: the seed when the instance holds it, else expandedKey.
+	private readonly int PrivateKeyLength => HasPrivateSeed ? PrivateSeedLength : DecapsulationKeyLength;
 
 	private static int K => TParameters.K;
 
@@ -96,27 +114,38 @@ internal struct MLKemKey<TParameters> where TParameters : struct, IMLKemParamete
 	{
 		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, EncapsulationKeyLength, nameof(source));
 
-		_polynomials = GC.AllocateUninitializedArray<short>((K * K + K) * N);
-
-		if (!ImportEncapsulationKey<MLKemKernelDispatch>(source))
+		if (!TryImportEncapsulationKey(source))
 		{
-			Clear();
 			ThrowHelper.ThrowInvalidKey(nameof(source));
 		}
 	}
 
-	// The checks of Sec. 7.3, the modulus check on ŝ and the pairwise consistency test.
 	internal void ImportDecapsulationKey(ReadOnlySpan<byte> source)
 	{
 		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, DecapsulationKeyLength, nameof(source));
 
-		// Drawn before the secrets are copied, so that no exception can skip their erasure.
-		using CryptoBuffer<byte> message = new(stackalloc byte[SymmetricLength]);
-		SystemRandom.Fill(message.Span);
-		_polynomials = GC.AllocateUninitializedArray<short>((K * K + 2 * K) * N);
-
-		if (!ImportDecapsulationKey<MLKemKernelDispatch>(source) || !IsPairwiseConsistent<MLKemKernelDispatch>(message.Span))
+		if (!TryImportDecapsulationKey(source))
 		{
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
+	internal void ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source)
+	{
+		if (!KeyInfoDer.TryReadSubjectPublicKeyInfo(TParameters.AlgorithmIdentifier, source, out ReadOnlySpan<byte> encapsulationKey) || !TryImportEncapsulationKey(encapsulationKey))
+		{
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
+	// A publicKey of OneAsymmetricKey must be the encapsulation key.
+	internal void ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
+	{
+		if (!KeyInfoDer.TryReadPrivateKeyInfo(TParameters.AlgorithmIdentifier, source, out ReadOnlySpan<byte> privateKey, out ReadOnlySpan<byte> publicKey)
+			|| !ImportPrivateKeyChoice(privateKey)
+			|| !publicKey.IsEmpty && !IsEncapsulationKey(publicKey))
+		{
+			// For the failures that TryImport* do not clear: a seed and expandedKey that disagree, and a publicKey mismatch.
 			Clear();
 			ThrowHelper.ThrowInvalidKey(nameof(source));
 		}
@@ -169,6 +198,31 @@ internal struct MLKemKey<TParameters> where TParameters : struct, IMLKemParamete
 
 		EncodeEncapsulationKey<MLKemKernelDispatch>(destination);
 		return EncapsulationKeyLength;
+	}
+
+	internal readonly int ExportSubjectPublicKeyInfo(Span<byte> destination)
+	{
+		int offset = KeyInfoDer.WriteSubjectPublicKeyInfoHeader(TParameters.AlgorithmIdentifier, EncapsulationKeyLength, destination);
+		EncodeEncapsulationKey<MLKemKernelDispatch>(destination.Slice(offset));
+		return offset + EncapsulationKeyLength;
+	}
+
+	// Written in place, so that no other buffer holds the key.
+	internal int ExportPkcs8PrivateKey(Span<byte> destination)
+	{
+		int length = Pkcs8PrivateKeyLength;
+		Span<byte> key = destination.Slice(KeyInfoDer.WritePrivateKeyInfoHeader(TParameters.AlgorithmIdentifier, HasPrivateSeed ? KeyInfoDer.SeedTag : KeyInfoDer.OctetStringTag, PrivateKeyLength, destination));
+
+		if (HasPrivateSeed)
+		{
+			ExportPrivateSeed(key);
+		}
+		else
+		{
+			ExportDecapsulationKey(key);
+		}
+
+		return length;
 	}
 
 	internal void Encapsulate(Span<byte> ciphertext, Span<byte> sharedSecret)
@@ -346,6 +400,49 @@ internal struct MLKemKey<TParameters> where TParameters : struct, IMLKemParamete
 		return true;
 	}
 
+	// The modulus check of Sec. 7.2; false, with the key cleared, if it fails.
+	private bool TryImportEncapsulationKey(ReadOnlySpan<byte> source)
+	{
+		if (source.Length != EncapsulationKeyLength)
+		{
+			Clear();
+			return false;
+		}
+
+		_polynomials = GC.AllocateUninitializedArray<short>((K * K + K) * N);
+
+		if (ImportEncapsulationKey<MLKemKernelDispatch>(source))
+		{
+			return true;
+		}
+
+		Clear();
+		return false;
+	}
+
+	// The checks of Sec. 7.3, the modulus check on ŝ and the pairwise consistency test; false, with the key cleared, if any fails.
+	private bool TryImportDecapsulationKey(ReadOnlySpan<byte> source)
+	{
+		if (source.Length != DecapsulationKeyLength)
+		{
+			Clear();
+			return false;
+		}
+
+		// Drawn before the secrets are copied, so that no exception can skip their erasure.
+		using CryptoBuffer<byte> message = new(stackalloc byte[SymmetricLength]);
+		SystemRandom.Fill(message.Span);
+		_polynomials = GC.AllocateUninitializedArray<short>((K * K + 2 * K) * N);
+
+		if (ImportDecapsulationKey<MLKemKernelDispatch>(source) && IsPairwiseConsistent<MLKemKernelDispatch>(message.Span))
+		{
+			return true;
+		}
+
+		Clear();
+		return false;
+	}
+
 	// The pairwise consistency test of Sec. 7.1, step 4, which Sec. 7.3 omits; an ŝ that is not t̂'s would make every decapsulation return the implicit rejection value.
 	// m is random, so no ŝ can be built to pass it, and a valid key fails only at the decapsulation failure rate of Table 1.
 	private bool IsPairwiseConsistent<TKernel>(ReadOnlySpan<byte> message) where TKernel : IMLKemKernel
@@ -357,6 +454,43 @@ internal struct MLKemKey<TParameters> where TParameters : struct, IMLKemParamete
 		Encapsulate<TKernel>(message, ciphertext, encapsulated);
 		Decapsulate<TKernel>(ciphertext, decapsulated);
 		return FixedTime.Equals(encapsulated, decapsulated);
+	}
+
+	// Seed and expandedKey together must agree (RFC 9935, Sec. 8).
+	private bool ImportPrivateKeyChoice(ReadOnlySpan<byte> source)
+	{
+		if (!KeyInfoDer.TryReadSeedOrExpandedKey(source, PrivateSeedLength, DecapsulationKeyLength, out ReadOnlySpan<byte> seed, out ReadOnlySpan<byte> expandedKey))
+		{
+			return false;
+		}
+
+		if (seed.IsEmpty)
+		{
+			return TryImportDecapsulationKey(expandedKey);
+		}
+
+		GenerateKey<MLKemKernelDispatch>(seed);
+		return expandedKey.IsEmpty || IsDecapsulationKey(expandedKey);
+	}
+
+	// The seed consistency check of RFC 9935, Sec. 8: the whole decapsulation key, compared in constant time.
+	private bool IsDecapsulationKey(ReadOnlySpan<byte> source)
+	{
+		using CryptoBuffer<byte> decapsulationKey = new(stackalloc byte[DecapsulationKeyLength]);
+		ExportDecapsulationKey(decapsulationKey.Span);
+		return FixedTime.Equals(decapsulationKey.Span, source);
+	}
+
+	private readonly bool IsEncapsulationKey(ReadOnlySpan<byte> source)
+	{
+		if (source.Length != EncapsulationKeyLength)
+		{
+			return false;
+		}
+
+		Span<byte> encapsulationKey = stackalloc byte[EncapsulationKeyLength];
+		EncodeEncapsulationKey<MLKemKernelDispatch>(encapsulationKey);
+		return encapsulationKey.SequenceEqual(source);
 	}
 
 	// ML-KEM.Encaps_internal (Algorithm 17).

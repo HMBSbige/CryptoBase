@@ -8,7 +8,7 @@ internal static class KeyInfoDer
 	internal const byte OctetStringTag = 0x04;
 	internal const byte BitStringTag = 0x03;
 
-	// seed [0] IMPLICIT OCTET STRING of RFC 9881.
+	// seed [0] IMPLICIT OCTET STRING of RFC 9881 and RFC 9935.
 	internal const byte SeedTag = 0x80;
 
 	private static readonly Asn1Tag AttributesAsn1Tag = new(TagClass.ContextSpecific, 0, true);
@@ -212,7 +212,7 @@ internal static class KeyInfoDer
 		}
 	}
 
-	// The seed [0] IMPLICIT OCTET STRING, expandedKey OCTET STRING or both SEQUENCE CHOICE that fills source, each part of its length, as the private keys of ML-DSA (RFC 9881, Sec. 6) take it.
+	// The seed [0] IMPLICIT OCTET STRING, expandedKey OCTET STRING or both SEQUENCE CHOICE that fills source, each part of its length, as the private keys of ML-DSA (RFC 9881, Sec. 6) and ML-KEM (RFC 9935, Sec. 6) take it.
 	// An absent part is empty; the results are slices of source.
 	internal static bool TryReadSeedOrExpandedKey(ReadOnlySpan<byte> source, int seedLength, int expandedKeyLength, out ReadOnlySpan<byte> seed, out ReadOnlySpan<byte> expandedKey)
 	{
