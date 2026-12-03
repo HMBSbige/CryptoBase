@@ -18,6 +18,9 @@ internal struct ECKey<TCurve, TField, TOrder>
 
 	internal static int SharedSecretLength => TField.ByteLength;
 
+	// Clears the bits above the bit length of n.
+	internal static byte PrivateKeyMask => (byte)(0xFF >> 8 * TOrder.ByteLength - TOrder.BitLength);
+
 	internal static int SubjectPublicKeyInfoLength => KeyInfoDer.GetSubjectPublicKeyInfoLength(TCurve.AlgorithmIdentifier, PublicKeyLength);
 
 	private static ReadOnlySpan<byte> NamedCurve => IECCurve.NamedCurveOf<TCurve>();
@@ -102,7 +105,7 @@ internal struct ECKey<TCurve, TField, TOrder>
 		do
 		{
 			fill(candidate);
-			candidate[0] &= (byte)(0xFF >> 8 * TOrder.ByteLength - TOrder.BitLength);
+			candidate[0] &= PrivateKeyMask;
 		}
 		while (!FieldElement<TOrder>.TryImportNonzero(candidate, out result));
 	}
@@ -252,21 +255,21 @@ internal struct ECKey<TCurve, TField, TOrder>
 		return offset;
 	}
 
-	internal readonly bool TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> destination)
+	internal readonly bool TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> sharedSecret)
 	{
 		if (!HasPrivateKey)
 		{
 			ThrowHelper.ThrowMissingKey("private key");
 		}
 
-		ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, SharedSecretLength, nameof(destination));
+		ArgumentOutOfRangeException.ThrowIfLessThan(sharedSecret.Length, SharedSecretLength, nameof(sharedSecret));
 
 		if (!ECGroup<TCurve, TField, TOrder>.TryDecode(peerPublicKey, out AffinePoint<TField> peer))
 		{
 			return false;
 		}
 
-		return ECGroup<TCurve, TField, TOrder>.TryMultiplyExportX(in peer, in _privateKey, destination.Slice(0, SharedSecretLength));
+		return ECGroup<TCurve, TField, TOrder>.TryMultiplyExportX(in peer, in _privateKey, sharedSecret.Slice(0, SharedSecretLength));
 	}
 
 	internal void Clear()

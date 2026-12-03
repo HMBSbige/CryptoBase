@@ -10,7 +10,7 @@ namespace CryptoBase.Tests.Signatures.Ecdsa;
 
 internal static class EcdsaTestUtils
 {
-	private const string ECPublicKeyOid = "1.2.840.10045.2.1";
+	public const string ECPublicKeyOid = "1.2.840.10045.2.1";
 
 	public static readonly SignatureAlgorithm[] Algorithms = [SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.EcdsaSha384, SignatureAlgorithm.EcdsaSha512];
 

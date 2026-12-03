@@ -231,7 +231,7 @@ public class ECKeyTest
 			await Assert.That(sharedSecret).IsEquivalentTo((byte[])[.. curve.EncodeCoordinate(key.PublicPoint.X), 0xA5], CollectionOrdering.Matching);
 			await Assert.That(() => key.ExportPrivateKey(new byte[key.PrivateKeyLength - 1])).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
 			await Assert.That(() => key.ExportPublicKey(new byte[key.PublicKeyLength - 1])).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
-			await Assert.That(() => key.TryDeriveSharedSecret(peer, new byte[key.SharedSecretLength - 1])).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
+			await Assert.That(() => key.TryDeriveSharedSecret(peer, new byte[key.SharedSecretLength - 1])).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("sharedSecret");
 		}
 	}
 

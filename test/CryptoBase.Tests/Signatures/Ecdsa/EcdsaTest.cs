@@ -427,44 +427,6 @@ internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 	}
 
 	[Test]
-	public async Task Pkcs8ImportAcceptsOptionalPartsThatMatch()
-	{
-		string curveOid = CurveOf<T>().Parameters.Oid;
-		using T key = T.GenerateKey();
-		byte[] expected = ExportPkcs8PrivateKey(key);
-		byte[][] encodings = Pkcs8EncodingsWithOptionalParts(curveOid, ExportPrivateKey(key), ExportPublicKey(key));
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(encodings[3]).IsEquivalentTo(expected, CollectionOrdering.Matching);
-
-			foreach (byte[] encoding in encodings)
-			{
-				using T imported = T.ImportPkcs8PrivateKey(encoding);
-				await Assert.That(ExportPkcs8PrivateKey(imported)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			}
-		}
-	}
-
-	[Test]
-	public async Task Pkcs8ImportRejectsInconsistentKeys()
-	{
-		CurveCase curve = CurveOf<T>();
-		using T key = T.GenerateKey();
-		using T other = T.GenerateKey();
-		byte[][] invalid = InvalidPkcs8Encodings(curve, ExportPrivateKey(key), ExportPublicKey(key), ExportPublicKey(other));
-
-		using (Assert.Multiple())
-		{
-			for (int i = 0; i < invalid.Length; ++i)
-			{
-				byte[] encoding = invalid[i];
-				await Assert.That(() => T.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source").Because($"case {i}");
-			}
-		}
-	}
-
-	[Test]
 	public async Task DisposedInstancesThrow()
 	{
 		T key = T.GenerateKey();

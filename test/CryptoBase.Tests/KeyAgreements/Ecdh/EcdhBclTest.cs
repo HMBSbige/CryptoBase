@@ -4,6 +4,7 @@ using CryptoBase.Tests.EllipticCurves;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.KeyAgreements.Ecdh.EcdhTestUtils;
 using static CryptoBase.Tests.KeyAgreements.KeyAgreementTestUtils;
+using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.KeyAgreements.Ecdh;
 
@@ -53,6 +54,38 @@ public class EcdhBclTest<T> where T : class, IKeyAgreement<T>
 				await Assert.That(ExportPublicKey(fromBcl)).IsEquivalentTo(Encode(curve, parameters.Q), CollectionOrdering.Matching);
 				await Assert.That(DeriveSharedSecret(fromBcl, peerPublicKey)).IsEquivalentTo(bcl.DeriveRawSecretAgreement(bclPeer.PublicKey), CollectionOrdering.Matching);
 				await Assert.That(toBcl.DeriveRawSecretAgreement(bclPeer.PublicKey)).IsEquivalentTo(DeriveSharedSecret(key, peerPublicKey), CollectionOrdering.Matching);
+			}
+		}
+	}
+
+	// The platform writes the ECPrivateKey with or without the curve and the public key, which the import takes either way.
+	[Test]
+	public async Task EncodingsMoveBetweenImplementations()
+	{
+		CurveCase curve = CurveOf<T>();
+		SkipUnlessSupported(curve);
+
+		for (int i = 0; i < Iterations; ++i)
+		{
+			using ECDiffieHellman bcl = ECDiffieHellman.Create(BclCurve(curve));
+			ECParameters parameters = bcl.ExportParameters(true);
+			using T fromBcl = T.ImportPkcs8PrivateKey(bcl.ExportPkcs8PrivateKey());
+			using T fromBclPublicKey = T.ImportSubjectPublicKeyInfo(bcl.ExportSubjectPublicKeyInfo());
+
+			using T key = T.GenerateKey();
+			using ECDiffieHellman fromOurs = ECDiffieHellman.Create();
+			using ECDiffieHellman fromOursPublicKey = ECDiffieHellman.Create();
+			fromOurs.ImportPkcs8PrivateKey(ExportPkcs8PrivateKey(key), out int read);
+			fromOursPublicKey.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(key), out int publicKeyRead);
+
+			using (Assert.Multiple())
+			{
+				await Assert.That(ExportPrivateKey(fromBcl)).IsEquivalentTo(Normalize(parameters.D, curve.ScalarLength), CollectionOrdering.Matching);
+				await Assert.That(ExportPublicKey(fromBcl)).IsEquivalentTo(Encode(curve, parameters.Q), CollectionOrdering.Matching);
+				await Assert.That(ExportSubjectPublicKeyInfo(fromBclPublicKey)).IsEquivalentTo(bcl.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
+				await Assert.That((read, publicKeyRead)).IsEqualTo((key.Pkcs8PrivateKeyLength, key.SubjectPublicKeyInfoLength));
+				await Assert.That(Normalize(fromOurs.ExportParameters(true).D, curve.ScalarLength)).IsEquivalentTo(ExportPrivateKey(key), CollectionOrdering.Matching);
+				await Assert.That(fromOursPublicKey.ExportSubjectPublicKeyInfo()).IsEquivalentTo(ExportSubjectPublicKeyInfo(key), CollectionOrdering.Matching);
 			}
 		}
 	}

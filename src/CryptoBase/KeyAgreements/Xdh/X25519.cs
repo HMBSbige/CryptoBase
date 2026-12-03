@@ -10,9 +10,15 @@ namespace CryptoBase.KeyAgreements.Xdh;
 /// The public key and the shared secret are 32-byte little-endian u-coordinates.
 /// </para>
 /// <para>
-/// A peer public key of 32 bytes is accepted in any encoding: the most significant bit is ignored and a u-coordinate of the field prime or more is reduced, as RFC 7748 requires.
-/// <see cref="TryDeriveSharedSecret" /> returns <see langword="false" /> if the peer public key has the wrong length or a point of small order, which gives an all-zero shared secret.
+/// A public key of 32 bytes is accepted in any encoding: the most significant bit is ignored and a u-coordinate of the field prime or more is reduced, as RFC 7748 requires.
+/// Only a point of small order, which gives an all-zero shared secret, is rejected: <see cref="ImportPublicKey" /> and <see cref="ImportSubjectPublicKeyInfo" /> throw for it, and <see cref="TryDeriveSharedSecret" /> returns <see langword="false" /> for it as for a peer public key of the wrong length.
+/// An imported public key is kept as given, and <see cref="ExportPublicKey" /> writes it back.
 /// Exports and derivations may run concurrently on one instance.
+/// </para>
+/// <para>
+/// The DER encodings are those of RFC 8410, with the parameters of the algorithm identifier absent.
+/// A PKCS #8 export holds the private key alone in a version 1 PrivateKeyInfo.
+/// A PKCS #8 import rejects a public key other than the canonical one that the private key gives.
 /// </para>
 /// </remarks>
 public sealed class X25519 : IKeyAgreement<X25519>
@@ -32,6 +38,36 @@ public sealed class X25519 : IKeyAgreement<X25519>
 	public static int SharedSecretLength => X25519Key.SharedSecretLength;
 
 	/// <inheritdoc />
+	public bool HasPrivateKey
+	{
+		get
+		{
+			ObjectDisposedException.ThrowIf(_disposed, this);
+			return _key.HasPrivateKey;
+		}
+	}
+
+	/// <inheritdoc />
+	public int SubjectPublicKeyInfoLength
+	{
+		get
+		{
+			ObjectDisposedException.ThrowIf(_disposed, this);
+			return X25519Key.SubjectPublicKeyInfoLength;
+		}
+	}
+
+	/// <inheritdoc />
+	public int Pkcs8PrivateKeyLength
+	{
+		get
+		{
+			ObjectDisposedException.ThrowIf(_disposed, this);
+			return _key.Pkcs8PrivateKeyLength;
+		}
+	}
+
+	/// <inheritdoc />
 	public static X25519 GenerateKey()
 	{
 		X25519 x25519 = new();
@@ -48,6 +84,30 @@ public sealed class X25519 : IKeyAgreement<X25519>
 	}
 
 	/// <inheritdoc />
+	public static X25519 ImportPublicKey(ReadOnlySpan<byte> source)
+	{
+		X25519 x25519 = new();
+		x25519._key.ImportPublicKey(source);
+		return x25519;
+	}
+
+	/// <inheritdoc />
+	public static X25519 ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source)
+	{
+		X25519 x25519 = new();
+		x25519._key.ImportSubjectPublicKeyInfo(source);
+		return x25519;
+	}
+
+	/// <inheritdoc />
+	public static X25519 ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
+	{
+		X25519 x25519 = new();
+		x25519._key.ImportPkcs8PrivateKey(source);
+		return x25519;
+	}
+
+	/// <inheritdoc />
 	public int ExportPrivateKey(Span<byte> destination)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
@@ -59,6 +119,20 @@ public sealed class X25519 : IKeyAgreement<X25519>
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		return _key.ExportPublicKey(destination);
+	}
+
+	/// <inheritdoc />
+	public int ExportSubjectPublicKeyInfo(Span<byte> destination)
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		return _key.ExportSubjectPublicKeyInfo(destination);
+	}
+
+	/// <inheritdoc />
+	public int ExportPkcs8PrivateKey(Span<byte> destination)
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		return _key.ExportPkcs8PrivateKey(destination);
 	}
 
 	/// <inheritdoc />

@@ -1,5 +1,7 @@
 using CryptoBase.Abstractions;
 using CryptoBase.Kems.MLKem;
+using CryptoBase.KeyAgreements.Ecdh;
+using CryptoBase.KeyAgreements.Xdh;
 using CryptoBase.Rsa;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
@@ -23,6 +25,12 @@ namespace CryptoBase.Tests;
 [GenerateGenericTest(typeof(Ed448))]
 [GenerateGenericTest(typeof(RsaKey))]
 [GenerateGenericTest(typeof(SM2Key))]
+[GenerateGenericTest(typeof(EcdhP256))]
+[GenerateGenericTest(typeof(EcdhP384))]
+[GenerateGenericTest(typeof(EcdhP521))]
+[GenerateGenericTest(typeof(EcdhSM2))]
+[GenerateGenericTest(typeof(X25519))]
+[GenerateGenericTest(typeof(X448))]
 [GenerateGenericTest(typeof(MLKem512))]
 [GenerateGenericTest(typeof(MLKem768))]
 [GenerateGenericTest(typeof(MLKem1024))]

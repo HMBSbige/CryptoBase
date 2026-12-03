@@ -118,6 +118,7 @@ public class X448Test
 	[Test]
 	public async Task ClampedMultiplesOfTheOrderAreRejected()
 	{
+		byte[] algorithmIdentifier = KeyInfoTestUtils.AlgorithmIdentifier("1.3.101.111");
 		byte[] privateKey = EncodeInteger(4 * L);
 		using X448 peer = X448.GenerateKey();
 		byte[] twistPoint = EncodeInteger(6);
@@ -130,8 +131,10 @@ public class X448Test
 		{
 			foreach (byte[] clamped in ClampedMultiplesOfTheOrder())
 			{
+				byte[] pkcs8 = KeyInfoTestUtils.PrivateKeyInfo(0, algorithmIdentifier, KeyInfoTestUtils.CurvePrivateKey(clamped));
 				await Assert.That(DecodeScalar(clamped)).IsEqualTo(4 * L);
 				await Assert.That(() => X448.ImportPrivateKey(clamped)).Throws<ArgumentException>().WithParameterName("source");
+				await Assert.That(() => X448.ImportPkcs8PrivateKey(pkcs8)).Throws<ArgumentException>().WithParameterName("source");
 			}
 
 			await Assert.That(curveResult).IsFalse();

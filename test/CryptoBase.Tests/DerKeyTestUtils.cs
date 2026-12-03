@@ -1,7 +1,10 @@
 using CryptoBase.Abstractions;
 using CryptoBase.Abstractions.Kems;
+using CryptoBase.Abstractions.KeyAgreements;
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Kems.MLKem;
+using CryptoBase.KeyAgreements.Ecdh;
+using CryptoBase.KeyAgreements.Xdh;
 using CryptoBase.Rsa;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
@@ -30,6 +33,12 @@ internal static class DerKeyTestUtils
 		Signature<Ed448>(),
 		Signature<RsaKey>(),
 		Signature<SM2Key>(),
+		KeyAgreement<EcdhP256>(),
+		KeyAgreement<EcdhP384>(),
+		KeyAgreement<EcdhP521>(),
+		KeyAgreement<EcdhSM2>(),
+		KeyAgreement<X25519>(),
+		KeyAgreement<X448>(),
 		Encapsulation<MLKem512>(),
 		Encapsulation<MLKem768>(),
 		Encapsulation<MLKem1024>()
@@ -51,7 +60,7 @@ internal static class DerKeyTestUtils
 		return (T)KeyTypeOf<T>().PrivateKeyForms[0]();
 	}
 
-	// One key of every other type whose SubjectPublicKeyInfo names another algorithm than key does.
+	// One key of every other type whose SubjectPublicKeyInfo names another algorithm than key does; ECDH and ECDSA or SM2 on one curve share their encodings.
 	public static IEnumerable<IDerKey> KeysOfOtherAlgorithms<T>(T key) where T : class, IDerKey<T>
 	{
 		byte[] algorithm = ReadSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(key)).AlgorithmIdentifier;
@@ -83,6 +92,11 @@ internal static class DerKeyTestUtils
 	private static KeyType Signature<T>(params Func<IDerKey>[] otherForms) where T : class, ISignatureKey<T>
 	{
 		return new KeyType(typeof(T), [SignatureTestUtils.GenerateKey<T>, .. otherForms]);
+	}
+
+	private static KeyType KeyAgreement<T>() where T : class, IKeyAgreement<T>
+	{
+		return new KeyType(typeof(T), [static () => T.GenerateKey()]);
 	}
 
 	private static KeyType Encapsulation<T>() where T : class, IKem<T>, IDerKey<T>

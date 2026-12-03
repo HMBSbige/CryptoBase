@@ -15,10 +15,28 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 	private InlineArray32<byte> _privateKey;
 	private InlineArray32<byte> _publicKey;
 
-	internal bool HasPrivateKey { readonly get; private set; }
+	// id-X25519 (RFC 8410 §3), whose parameters are absent.
+	private static ReadOnlySpan<byte> AlgorithmIdentifier => [0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x6E];
+
+	internal static int SubjectPublicKeyInfoLength => KeyInfoDer.GetSubjectPublicKeyInfoLength(AlgorithmIdentifier, PublicKeyLength);
+
+	internal readonly int Pkcs8PrivateKeyLength
+	{
+		get
+		{
+			if (!HasPrivateKey)
+			{
+				ThrowHelper.ThrowMissingKey("private key");
+			}
+
+			return KeyInfoDer.GetPrivateKeyInfoLength(AlgorithmIdentifier, PrivateKeyLength);
+		}
+	}
+
+	public bool HasPrivateKey { readonly get; private set; }
 
 	// Set whenever HasPrivateKey is.
-	internal bool HasPublicKey { readonly get; private set; }
+	public bool HasPublicKey { readonly get; private set; }
 
 	[UnscopedRef]
 	internal readonly ReadOnlySpan<byte> PublicKey
@@ -46,8 +64,56 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 		SetKey(source);
 	}
 
-	// For a key that is used without a private key, as an encapsulation key is: false, with the key cleared, for the wrong length or a point whose shared secret is all zeros with every private key.
-	internal bool TryImportPublicKey(ReadOnlySpan<byte> source)
+	internal void ImportPublicKey(ReadOnlySpan<byte> source)
+	{
+		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, PublicKeyLength, nameof(source));
+
+		if (!TryImportPublicKey(source))
+		{
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
+	internal void ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source)
+	{
+		if (!KeyInfoDer.TryReadSubjectPublicKeyInfo(AlgorithmIdentifier, source, out ReadOnlySpan<byte> publicKey) || !TryImportPublicKey(publicKey))
+		{
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
+	}
+
+	// A publicKey of OneAsymmetricKey must be the one that the private key gives, byte for byte.
+	internal void ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
+	{
+		if (KeyInfoDer.TryReadCurvePrivateKeyInfo(AlgorithmIdentifier, source, PrivateKeyLength, out ReadOnlySpan<byte> key, out ReadOnlySpan<byte> publicKey))
+		{
+			SetKey(key);
+
+			if (publicKey.IsEmpty || publicKey.SequenceEqual(PublicKey))
+			{
+				return;
+			}
+		}
+
+		Clear();
+		ThrowHelper.ThrowInvalidKey(nameof(source));
+	}
+
+	// Every 32-byte string is a private key: false, with the key cleared, for the wrong length alone.
+	public bool TryImportPrivateKey(ReadOnlySpan<byte> source)
+	{
+		if (source.Length is not PrivateKeyLength)
+		{
+			Clear();
+			return false;
+		}
+
+		SetKey(source);
+		return true;
+	}
+
+	// For a key without the private key, as an encapsulation key or a public key imported alone is: false, with the key cleared, for the wrong length or a point whose shared secret is all zeros with every private key.
+	public bool TryImportPublicKey(ReadOnlySpan<byte> source)
 	{
 		Clear();
 
@@ -61,7 +127,8 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 		return true;
 	}
 
-	internal readonly int ExportPrivateKey(Span<byte> destination)
+	// As stored, without clamping, as draft-ietf-hpke-hpke serializes it; RFC 9180, Sec. 7.1.2 and its erratum 7121 clamp it instead, which gives the same key.
+	public readonly int ExportPrivateKey(Span<byte> destination)
 	{
 		if (!HasPrivateKey)
 		{
@@ -74,7 +141,7 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 		return PrivateKeyLength;
 	}
 
-	internal readonly int ExportPublicKey(Span<byte> destination)
+	public readonly int ExportPublicKey(Span<byte> destination)
 	{
 		if (!HasPublicKey)
 		{
@@ -87,7 +154,28 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 		return PublicKeyLength;
 	}
 
-	internal readonly bool TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> sharedSecret)
+	internal readonly int ExportSubjectPublicKeyInfo(Span<byte> destination)
+	{
+		if (!HasPublicKey)
+		{
+			ThrowHelper.ThrowMissingKey("public key");
+		}
+
+		return KeyInfoDer.WriteSubjectPublicKeyInfo(AlgorithmIdentifier, PublicKey, destination);
+	}
+
+	// Version 1, without the public key, which RFC 8410 §7 leaves optional.
+	internal readonly int ExportPkcs8PrivateKey(Span<byte> destination)
+	{
+		if (!HasPrivateKey)
+		{
+			ThrowHelper.ThrowMissingKey("private key");
+		}
+
+		return KeyInfoDer.WritePrivateKeyInfo(AlgorithmIdentifier, KeyInfoDer.OctetStringTag, _privateKey, destination);
+	}
+
+	public readonly bool TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> sharedSecret)
 	{
 		if (!HasPrivateKey)
 		{
@@ -99,7 +187,7 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 		return TryDeriveSharedSecret(_privateKey, peerPublicKey, sharedSecret);
 	}
 
-	internal void Clear()
+	public void Clear()
 	{
 		_privateKey.ZeroMemory();
 		_publicKey.ZeroMemory();
@@ -218,7 +306,6 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 	}
 
 	// The DHKEM view of the key.
-	// Every 32-byte string is a private key, exported as imported.
 	// A public key comes from TryImportPublicKey, which rejects the points of small order, or from a private key, so the shared secrets below are never all zeros.
 	static int IDiffieHellmanKey<X25519Key>.PrivateKeyLength => PrivateKeyLength;
 
@@ -229,43 +316,6 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 	static bool IDiffieHellmanKey<X25519Key>.ClampsPrivateKey => true;
 
 	static byte IDiffieHellmanKey<X25519Key>.PrivateKeyMask => 0xFF;
-
-	readonly bool IDiffieHellmanKey<X25519Key>.HasPrivateKey => HasPrivateKey;
-
-	readonly bool IDiffieHellmanKey<X25519Key>.HasPublicKey => HasPublicKey;
-
-	bool IDiffieHellmanKey<X25519Key>.TryImportPrivateKey(ReadOnlySpan<byte> source)
-	{
-		if (source.Length is not PrivateKeyLength)
-		{
-			Clear();
-			return false;
-		}
-
-		SetKey(source);
-		return true;
-	}
-
-	bool IDiffieHellmanKey<X25519Key>.TryImportPublicKey(ReadOnlySpan<byte> source)
-	{
-		return TryImportPublicKey(source);
-	}
-
-	// Unclamped, as draft-ietf-hpke-hpke serializes it; RFC 9180, Sec. 7.1.2 and its erratum 7121 clamp it instead, which gives the same key.
-	readonly int IDiffieHellmanKey<X25519Key>.ExportPrivateKey(Span<byte> destination)
-	{
-		return ExportPrivateKey(destination);
-	}
-
-	readonly int IDiffieHellmanKey<X25519Key>.ExportPublicKey(Span<byte> destination)
-	{
-		return ExportPublicKey(destination);
-	}
-
-	readonly bool IDiffieHellmanKey<X25519Key>.TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> sharedSecret)
-	{
-		return TryDeriveSharedSecret(peerPublicKey, sharedSecret);
-	}
 
 	static void IDiffieHellmanKey<X25519Key>.DeriveSharedSecret(in X25519Key privateKey, in X25519Key publicKey, Span<byte> destination)
 	{
@@ -282,11 +332,6 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 		using CryptoBuffer<byte> ephemeral = new(stackalloc byte[PrivateKeyLength]);
 		SystemRandom.Fill(ephemeral.Span);
 		DerivePublicKeyAndSharedSecret(ephemeral.Span, publicKey._publicKey, ephemeralPublicKey.Slice(0, PublicKeyLength), sharedSecret.Slice(0, SharedSecretLength));
-	}
-
-	void IDiffieHellmanKey<X25519Key>.Clear()
-	{
-		Clear();
 	}
 
 	private void SetKey(ReadOnlySpan<byte> privateKey)

@@ -16,10 +16,13 @@ internal struct EcdhKey<TCurve, TField, TOrder> : IDiffieHellmanKey<EcdhKey<TCur
 
 	public static int SharedSecretLength => ECKey<TCurve, TField, TOrder>.SharedSecretLength;
 
+	internal static int SubjectPublicKeyInfoLength => ECKey<TCurve, TField, TOrder>.SubjectPublicKeyInfoLength;
+
+	internal readonly int Pkcs8PrivateKeyLength => _key.Pkcs8PrivateKeyLength;
+
 	public static bool ClampsPrivateKey => false;
 
-	// Clears the bits above the bit length of n, as GeneratePrivateScalar does.
-	public static byte PrivateKeyMask => (byte)(0xFF >> 8 * TOrder.ByteLength - TOrder.BitLength);
+	public static byte PrivateKeyMask => ECKey<TCurve, TField, TOrder>.PrivateKeyMask;
 
 	public readonly bool HasPrivateKey => _key.HasPrivateKey;
 
@@ -32,12 +35,22 @@ internal struct EcdhKey<TCurve, TField, TOrder> : IDiffieHellmanKey<EcdhKey<TCur
 
 	internal void ImportPrivateKey(ReadOnlySpan<byte> source)
 	{
-		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, PrivateKeyLength, nameof(source));
+		_key.ImportPrivateKey(source);
+	}
 
-		if (!_key.TryImportPrivateKey(source))
-		{
-			ThrowHelper.ThrowInvalidKey(nameof(source));
-		}
+	internal void ImportPublicKey(ReadOnlySpan<byte> source)
+	{
+		_key.ImportPublicKey(source);
+	}
+
+	internal void ImportSubjectPublicKeyInfo(ReadOnlySpan<byte> source)
+	{
+		_key.ImportSubjectPublicKeyInfo(source);
+	}
+
+	internal void ImportPkcs8PrivateKey(ReadOnlySpan<byte> source)
+	{
+		_key.ImportPkcs8PrivateKey(source);
 	}
 
 	public bool TryImportPrivateKey(ReadOnlySpan<byte> source)
@@ -61,10 +74,18 @@ internal struct EcdhKey<TCurve, TField, TOrder> : IDiffieHellmanKey<EcdhKey<TCur
 		return _key.ExportPublicKey(destination);
 	}
 
+	internal readonly int ExportSubjectPublicKeyInfo(Span<byte> destination)
+	{
+		return _key.ExportSubjectPublicKeyInfo(destination);
+	}
+
+	internal readonly int ExportPkcs8PrivateKey(Span<byte> destination)
+	{
+		return _key.ExportPkcs8PrivateKey(destination);
+	}
+
 	public readonly bool TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> sharedSecret)
 	{
-		// ECKey checks the length too, but under the name destination.
-		ArgumentOutOfRangeException.ThrowIfLessThan(sharedSecret.Length, SharedSecretLength, nameof(sharedSecret));
 		return _key.TryDeriveSharedSecret(peerPublicKey, sharedSecret);
 	}
 

@@ -1,19 +1,23 @@
 namespace CryptoBase.Abstractions.KeyAgreements;
 
 /// <summary>
-/// Defines a key-agreement key pair.
+/// Defines a key-agreement key pair, or the public key alone.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every instance holds a private key and its public key.
+/// Every instance holds a public key. One from <see cref="GenerateKey" />, <see cref="ImportPrivateKey" /> or <see cref="IDerKey{TSelf}.ImportPkcs8PrivateKey" /> also holds the private key;
+/// one from <see cref="ImportPublicKey" /> or <see cref="IDerKey{TSelf}.ImportSubjectPublicKeyInfo" /> does not, has <see cref="IDerKey.HasPrivateKey" /> <see langword="false" />, can only export the public key,
+/// and throws <see cref="InvalidOperationException" /> for an operation that needs the private key, whatever its arguments.
+/// </para>
+/// <para>
+/// <see cref="IDerKey{TSelf}.ImportSubjectPublicKeyInfo" /> checks the public key as <see cref="ImportPublicKey" /> checks it, and <see cref="IDerKey{TSelf}.ImportPkcs8PrivateKey" /> the private key as <see cref="ImportPrivateKey" /> checks it.
 /// </para>
 /// <para>
 /// Outputs have fixed lengths: a longer destination receives that many bytes at its start, and a shorter one throws before anything is written.
-/// Disposal erases the key material and is idempotent; subsequent instance operations other than disposal throw <see cref="ObjectDisposedException" />.
 /// </para>
 /// </remarks>
 /// <typeparam name="TSelf">The implementing type.</typeparam>
-public interface IKeyAgreement<out TSelf> : IDisposable where TSelf : class, IKeyAgreement<TSelf>
+public interface IKeyAgreement<out TSelf> : IDerKey<TSelf> where TSelf : class, IKeyAgreement<TSelf>
 {
 	/// <summary>
 	/// Gets the length of the private key, in bytes.
@@ -50,12 +54,26 @@ public interface IKeyAgreement<out TSelf> : IDisposable where TSelf : class, IKe
 	static abstract TSelf ImportPrivateKey(ReadOnlySpan<byte> source);
 
 	/// <summary>
+	/// Imports a public key.
+	/// </summary>
+	/// <remarks>
+	/// The key is checked as <see cref="TryDeriveSharedSecret" /> checks a peer public key, so the import throws for a key with which every derivation would return <see langword="false" />;
+	/// the implementing type documents its conditions.
+	/// <see cref="ExportPublicKey" /> writes the same bytes back.
+	/// </remarks>
+	/// <param name="source">The public key, exactly <see cref="PublicKeyLength" /> bytes long.</param>
+	/// <returns>An instance that holds only the public key.</returns>
+	/// <exception cref="ArgumentException"><paramref name="source" /> has the wrong length or is not a valid public key.</exception>
+	static abstract TSelf ImportPublicKey(ReadOnlySpan<byte> source);
+
+	/// <summary>
 	/// Writes the private key.
 	/// </summary>
 	/// <remarks>On failure, <paramref name="destination" /> remains unchanged.</remarks>
 	/// <param name="destination">The output buffer.</param>
 	/// <returns>The value of <see cref="PrivateKeyLength" />.</returns>
 	/// <exception cref="ArgumentException"><paramref name="destination" /> is too short.</exception>
+	/// <exception cref="InvalidOperationException">The instance does not hold the private key.</exception>
 	/// <exception cref="ObjectDisposedException">The instance has been disposed.</exception>
 	int ExportPrivateKey(Span<byte> destination);
 
@@ -92,6 +110,7 @@ public interface IKeyAgreement<out TSelf> : IDisposable where TSelf : class, IKe
 	/// <param name="sharedSecret">The buffer that receives the shared secret.</param>
 	/// <returns><see langword="false" /> if <paramref name="peerPublicKey" /> or the derived shared secret fails the algorithm's checks; otherwise, <see langword="true" />.</returns>
 	/// <exception cref="ArgumentException"><paramref name="sharedSecret" /> is too short.</exception>
+	/// <exception cref="InvalidOperationException">The instance does not hold the private key.</exception>
 	/// <exception cref="ObjectDisposedException">The instance has been disposed.</exception>
 	bool TryDeriveSharedSecret(ReadOnlySpan<byte> peerPublicKey, Span<byte> sharedSecret);
 }

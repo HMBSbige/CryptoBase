@@ -23,6 +23,16 @@ public class X25519Test
 		await Assert.That((X25519.PrivateKeyLength, X25519.PublicKeyLength, X25519.SharedSecretLength)).IsEqualTo((32, 32, 32));
 	}
 
+	// The subject public key of the certificate of RFC 8410, Sec. 10.2.
+	[Test]
+	public async Task Rfc8410ExampleRoundTrips()
+	{
+		byte[] subjectPublicKeyInfo = Convert.FromBase64String("MCowBQYDK2VuAyEAhSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=");
+		using X25519 key = X25519.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo);
+
+		await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
+	}
+
 	// Every 32 bytes are a private key, exported as they were imported.
 	// The bits that clamping overwrites do not change the public key.
 	[Test]

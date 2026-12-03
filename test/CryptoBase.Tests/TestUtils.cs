@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace CryptoBase.Tests;
 
@@ -36,6 +37,11 @@ public static class TestUtils
 		byte[] flipped = (byte[])source.Clone();
 		flipped[index] ^= (byte)(1 << index % 8);
 		return flipped;
+	}
+
+	public static bool IsZero<T>(in T value) where T : unmanaged
+	{
+		return MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)).IndexOfAnyExcept((byte)0) < 0;
 	}
 
 	public static void PrepareDestination(Span<byte> destination)

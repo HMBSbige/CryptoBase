@@ -6,6 +6,7 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.KeyAgreements;
 
+// Checks every IKeyAgreement against the behavior its documentation promises; DerKeyContractTest checks the DER encodings alone.
 [GenerateGenericTest(typeof(EcdhP256))]
 [GenerateGenericTest(typeof(EcdhP384))]
 [GenerateGenericTest(typeof(EcdhP521))]
@@ -22,11 +23,72 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 		byte[] publicKey = ExportPublicKey(generated);
 
 		using T imported = T.ImportPrivateKey(privateKey);
+		using T fromPkcs8 = T.ImportPkcs8PrivateKey(ExportPkcs8PrivateKey(generated));
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(ExportPrivateKey(imported)).IsEquivalentTo(privateKey, CollectionOrdering.Matching);
-			await Assert.That(ExportPublicKey(imported)).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
+			await Assert.That(imported.HasPrivateKey).IsTrue();
+
+			foreach (T key in (T[])[imported, fromPkcs8])
+			{
+				await Assert.That(ExportPrivateKey(key)).IsEquivalentTo(privateKey, CollectionOrdering.Matching);
+				await Assert.That(ExportPublicKey(key)).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
+			}
+		}
+	}
+
+	// An instance from the public key alone holds that key, which gives the same secrets.
+	[Test]
+	public async Task PublicKeysRoundTripWithoutThePrivateKey()
+	{
+		using T generated = T.GenerateKey();
+		using T fromPrivateKey = T.ImportPrivateKey(ExportPrivateKey(generated));
+		using T peer = T.GenerateKey();
+		byte[] publicKey = ExportPublicKey(generated);
+		byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(generated);
+
+		using T imported = T.ImportPublicKey(publicKey);
+		using T fromSubjectPublicKeyInfo = T.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(fromPrivateKey.HasPrivateKey).IsTrue();
+			await Assert.That(imported.HasPrivateKey).IsFalse();
+			await Assert.That(ExportSubjectPublicKeyInfo(fromPrivateKey)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
+			await Assert.That(ExportSubjectPublicKeyInfo(imported)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
+			await Assert.That(subjectPublicKeyInfo.AsSpan(subjectPublicKeyInfo.Length - publicKey.Length).ToArray()).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
+
+			foreach (T key in (T[])[imported, fromSubjectPublicKeyInfo])
+			{
+				await Assert.That(ExportPublicKey(key)).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
+				await Assert.That(DeriveSharedSecret(peer, ExportPublicKey(key))).IsEquivalentTo(DeriveSharedSecret(generated, ExportPublicKey(peer)), CollectionOrdering.Matching);
+			}
+		}
+	}
+
+	// The exception takes precedence over a false result and over a short destination, so every peer public key throws, the invalid ones included.
+	[Test]
+	public async Task InstancesWithoutThePrivateKeyCannotUseIt()
+	{
+		using T generated = T.GenerateKey();
+		using T peer = T.GenerateKey();
+		using T publicKeyOnly = T.ImportPublicKey(ExportPublicKey(generated));
+		byte[] privateKey = CreateGuardedBuffer(0, T.PrivateKeyLength);
+		byte[] sharedSecret = CreateGuardedBuffer(0, T.SharedSecretLength);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(() => publicKeyOnly.ExportPrivateKey(privateKey)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => publicKeyOnly.ExportPrivateKey([])).ThrowsExactly<InvalidOperationException>();
+
+			foreach (byte[] input in PeerPublicKeys(ExportPublicKey(peer)))
+			{
+				await Assert.That(() => publicKeyOnly.TryDeriveSharedSecret(input, sharedSecret)).ThrowsExactly<InvalidOperationException>();
+				await Assert.That(() => publicKeyOnly.TryDeriveSharedSecret(input, [])).ThrowsExactly<InvalidOperationException>();
+			}
+
+			await Assert.That(privateKey).All(static value => value is DestinationSentinel);
+			await Assert.That(sharedSecret).All(static value => value is DestinationSentinel);
 		}
 	}
 
@@ -126,6 +188,27 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 		await Assert.That(failures).IsEmpty();
 	}
 
+	// The public keys that every derivation rejects do not import, alone or in a SubjectPublicKeyInfo, which ends with the public key.
+	[Test]
+	public async Task InvalidPublicKeysThrowOnImport()
+	{
+		byte[][] invalidPublicKeys = KeyAgreementChecks.Of<T>().InvalidPublicKeys;
+		using T key = T.GenerateKey();
+		byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key);
+		byte[] prefix = subjectPublicKeyInfo.AsSpan(0, subjectPublicKeyInfo.Length - T.PublicKeyLength).ToArray();
+
+		using (Assert.Multiple())
+		{
+			for (int i = 0; i < invalidPublicKeys.Length; ++i)
+			{
+				byte[] invalid = invalidPublicKeys[i];
+				await Assert.That(invalid.Length).IsEqualTo(T.PublicKeyLength).Because($"invalid public key {i}");
+				await Assert.That(() => T.ImportPublicKey(invalid)).Throws<ArgumentException>().WithParameterName("source").Because($"invalid public key {i}");
+				await Assert.That(() => T.ImportSubjectPublicKeyInfo([.. prefix, .. invalid])).Throws<ArgumentException>().WithParameterName("source").Because($"invalid public key {i}");
+			}
+		}
+	}
+
 	[Test]
 	public async Task InvalidPrivateKeysThrow()
 	{
@@ -147,6 +230,7 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 	{
 		using T key = T.GenerateKey();
 		byte[] privateKey = ExportPrivateKey(key);
+		byte[] publicKey = ExportPublicKey(key);
 
 		using (Assert.Multiple())
 		{
@@ -154,6 +238,15 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 			{
 				await Assert.That(() => T.ImportPrivateKey(input)).Throws<ArgumentException>().WithParameterName("source").Because($"{input.Length} bytes");
 			}
+
+			foreach (byte[] input in (byte[][])[[], Resize(publicKey, -1), Resize(publicKey, 1)])
+			{
+				await Assert.That(() => T.ImportPublicKey(input)).Throws<ArgumentException>().WithParameterName("source").Because($"{input.Length} bytes");
+			}
+
+			// A raw key is not its DER encoding.
+			await Assert.That(() => T.ImportSubjectPublicKeyInfo(publicKey)).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(() => T.ImportPkcs8PrivateKey(privateKey)).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
 
@@ -251,6 +344,7 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 
 		using (Assert.Multiple())
 		{
+			await Assert.That(() => key.HasPrivateKey).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.ExportPrivateKey(new byte[T.PrivateKeyLength])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.ExportPublicKey(new byte[T.PublicKeyLength])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.TryDeriveSharedSecret(peerPublicKeys[0], [])).ThrowsExactly<ObjectDisposedException>();
@@ -281,8 +375,10 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 		peer.ExportPublicKey(peerPublicKeyBuffer.Span);
 
 		using T imported = T.ImportPrivateKey(privateKeyBuffer.Span);
+		using T importedPeer = T.ImportPublicKey(peerPublicKeyBuffer.Span);
 		imported.ExportPrivateKey(privateKeyBuffer.Span);
 		imported.ExportPublicKey(publicKeyBuffer.Span);
+		importedPeer.ExportPublicKey(peerPublicKeyBuffer.Span);
 		bool derivationResult = imported.TryDeriveSharedSecret(peerPublicKeyBuffer.Span, sharedSecretBuffer.Span);
 
 		using (Assert.Multiple())
