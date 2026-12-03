@@ -114,24 +114,31 @@ public class X448Test
 		await Assert.That(failures).IsEmpty();
 	}
 
-	// 4L survives clamping: its secret is 0 with every point of the curve but not of the twist.
+	// The private keys that clamp to 4L would have the public key 0, and the secret 0 with every point of the curve but not of the twist, so imports reject them.
 	[Test]
-	public async Task TheClampedMultipleOfTheOrderFollowsTheFunction()
+	public async Task ClampedMultiplesOfTheOrderAreRejected()
 	{
 		byte[] privateKey = EncodeInteger(4 * L);
-		using X448 key = X448.ImportPrivateKey(privateKey);
 		using X448 peer = X448.GenerateKey();
 		byte[] twistPoint = EncodeInteger(6);
-		(bool curveResult, byte[] curveOutput) = TryDeriveSharedSecret(key, ExportPublicKey(peer));
+		byte[] curveOutput = CreateGuardedBuffer(0, X448.SharedSecretLength, 0);
+		byte[] twistOutput = new byte[X448.SharedSecretLength];
+		bool curveResult = X448Key.TryDeriveSharedSecret(privateKey, ExportPublicKey(peer), curveOutput);
+		bool twistResult = X448Key.TryDeriveSharedSecret(privateKey, twistPoint, twistOutput);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(DecodeScalar(privateKey)).IsEqualTo(4 * L);
-			await Assert.That(ExportPublicKey(key)).IsEquivalentTo(new byte[56], CollectionOrdering.Matching);
+			foreach (byte[] clamped in ClampedMultiplesOfTheOrder())
+			{
+				await Assert.That(DecodeScalar(clamped)).IsEqualTo(4 * L);
+				await Assert.That(() => X448.ImportPrivateKey(clamped)).Throws<ArgumentException>().WithParameterName("source");
+			}
+
 			await Assert.That(curveResult).IsFalse();
 			await Assert.That(curveOutput).All(static value => value is DestinationSentinel);
 			await Assert.That(IsSquare(216 + 156326 * 36 + 6)).IsFalse();
-			await Assert.That(DeriveSharedSecret(key, twistPoint)).IsEquivalentTo(X448Function(privateKey, twistPoint), CollectionOrdering.Matching);
+			await Assert.That(twistResult).IsTrue();
+			await Assert.That(twistOutput).IsEquivalentTo(X448Function(privateKey, twistPoint), CollectionOrdering.Matching);
 		}
 	}
 

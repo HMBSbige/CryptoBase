@@ -6,7 +6,6 @@ using System.Security.Cryptography;
 using static CryptoBase.Tests.EllipticCurves.Curve448.Curve448Reference;
 using static CryptoBase.Tests.Hpke.HpkeTestUtils;
 using static CryptoBase.Tests.Kems.KemTestUtils;
-using static CryptoBase.Tests.KeyAgreements.KeyAgreementTestUtils;
 using static CryptoBase.Tests.KeyAgreements.Xdh.X448TestUtils;
 using static CryptoBase.Tests.TestUtils;
 
@@ -203,9 +202,9 @@ public class DhKemX448Test
 		}
 	}
 
-	// 4L survives clamping and gives an all-zero public key.
+	// The eight values that clamp to 4L would give an all-zero public key, so neither X448 nor DHKEM(X448) takes them.
 	[Test]
-	public async Task TheClampedMultipleOfTheOrderIsNoDecapsulationKey()
+	public async Task TheClampedMultiplesOfTheOrderAreNoKeys()
 	{
 		byte[] clamped = EncodeInteger(4 * L);
 		List<byte[]> forms = [];
@@ -228,10 +227,9 @@ public class DhKemX448Test
 			foreach (byte[] form in forms)
 			{
 				string because = Convert.ToHexString(form);
-				using X448 x448 = X448.ImportPrivateKey(form);
 
 				await Assert.That(DecodeScalar(form)).IsEqualTo(4 * L).Because(because);
-				await Assert.That(ExportPublicKey(x448)).IsEquivalentTo(new byte[56], CollectionOrdering.Matching).Because(because);
+				await Assert.That(() => X448.ImportPrivateKey(form)).Throws<ArgumentException>().WithParameterName("source").Because(because);
 				await Assert.That(() => DhKemX448.ImportDecapsulationKey(form)).Throws<ArgumentException>().WithParameterName("source").Because(because);
 			}
 		}

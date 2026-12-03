@@ -2,7 +2,7 @@ using CryptoBase.EllipticCurves.Curve448;
 
 namespace CryptoBase.KeyAgreements.Xdh;
 
-// The private key is any 56 bytes, kept as imported and clamped where it is used.
+// The private key is any 56 bytes except the eight that clamp to 4L, kept as imported and clamped where it is used.
 // The public key is a u-coordinate: canonical where the key derives it, the bytes as given where it was imported alone.
 // Keep a key in one writable location and do not copy it: a copy keeps the private key where Clear cannot reach it.
 internal struct X448Key : IDiffieHellmanKey<X448Key>
@@ -19,19 +19,27 @@ internal struct X448Key : IDiffieHellmanKey<X448Key>
 	// Set whenever HasPrivateKey is.
 	internal bool HasPublicKey { readonly get; private set; }
 
-	// If drawing the key throws, the key stays as it was.
+	// A key that clamps to 4L, drawn with probability 2^−445, is drawn again.
+	// If the first draw throws, the key stays as it was.
 	internal void GenerateKey()
 	{
 		using CryptoBuffer<byte> privateKey = new(stackalloc byte[PrivateKeyLength]);
-		SystemRandom.Fill(privateKey.Span);
-		SetKey(privateKey.Span);
+
+		do
+		{
+			SystemRandom.Fill(privateKey.Span);
+		}
+		while (!TrySetKey(privateKey.Span));
 	}
 
 	internal void ImportPrivateKey(ReadOnlySpan<byte> source)
 	{
 		ArgumentOutOfRangeException.ThrowIfNotEqual(source.Length, PrivateKeyLength, nameof(source));
 
-		SetKey(source);
+		if (!TrySetKey(source))
+		{
+			ThrowHelper.ThrowInvalidKey(nameof(source));
+		}
 	}
 
 	internal readonly int ExportPrivateKey(Span<byte> destination)
@@ -255,7 +263,6 @@ internal struct X448Key : IDiffieHellmanKey<X448Key>
 	}
 
 	// The DHKEM view of the key.
-	// Every 56-byte string is a private key, exported as imported, except those whose clamped value is 4L.
 	// A public key comes from TryImportPublicKey, which rejects the points of small order, or from a private key, so the shared secrets below are never all zeros.
 	static int IDiffieHellmanKey<X448Key>.PrivateKeyLength => PrivateKeyLength;
 
@@ -271,17 +278,12 @@ internal struct X448Key : IDiffieHellmanKey<X448Key>
 
 	readonly bool IDiffieHellmanKey<X448Key>.HasPublicKey => HasPublicKey;
 
-	// The clamped 4L is the one private key whose public key is 0.
+	// False, with the key cleared, for the wrong length or a key that clamps to 4L.
 	bool IDiffieHellmanKey<X448Key>.TryImportPrivateKey(ReadOnlySpan<byte> source)
 	{
-		if (source.Length is PrivateKeyLength)
+		if (source.Length is PrivateKeyLength && TrySetKey(source))
 		{
-			SetKey(source);
-
-			if (FixedTime.Accumulate(_publicKey) is not 0)
-			{
-				return true;
-			}
+			return true;
 		}
 
 		Clear();
@@ -379,6 +381,22 @@ internal struct X448Key : IDiffieHellmanKey<X448Key>
 		Field448.Subtract(in product, in Field448.One, out product);
 		Field448.Multiply(in u, in product, out product);
 		return Field448.IsZero(in product) is not 0;
+	}
+
+	// The eight values that clamp to 4L are the private keys whose public key is 0, which ImportPublicKey rejects as of small order,
+	// and whose shared secret is 0 with every point of the curve: false for them, with the key cleared.
+	// The branch reveals only that the key was one of them.
+	private bool TrySetKey(ReadOnlySpan<byte> privateKey)
+	{
+		SetKey(privateKey);
+
+		if (FixedTime.Accumulate(_publicKey) is 0)
+		{
+			Clear();
+			return false;
+		}
+
+		return true;
 	}
 
 	private void SetKey(ReadOnlySpan<byte> privateKey)

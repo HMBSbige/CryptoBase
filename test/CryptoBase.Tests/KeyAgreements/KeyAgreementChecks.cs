@@ -22,8 +22,8 @@ internal sealed record KeyAgreementChecks(byte[][] InvalidPrivateKeys, byte[][] 
 
 		if (typeof(T) == typeof(X448))
 		{
-			// Every private key is valid; only the points of small order fail.
-			return new KeyAgreementChecks([], X448TestUtils.SmallOrderPublicKeys());
+			// The private keys that clamp to 4L fail, with bit 447 set and clear; of the public keys, the points of small order.
+			return new KeyAgreementChecks(X448TestUtils.ClampedMultiplesOfTheOrder(), X448TestUtils.SmallOrderPublicKeys());
 		}
 
 		return Ecdh(CurveOf<T>());

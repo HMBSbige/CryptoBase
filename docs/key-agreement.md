@@ -122,11 +122,12 @@ bob.TryDeriveSharedSecret(alicePublicKey, bobSecret); // true; bobSecret equals 
 ### Keys
 
 ```csharp
-// Private key: any 56 bytes. It is clamped when used; ExportPrivateKey writes back the bytes that were imported.
+// Private key: any 56 bytes except the 8 that clamp to 4L, whose public key would be 0; GenerateKey never yields one.
+// It is clamped when used; ExportPrivateKey writes back the bytes that were imported.
 byte[] privateKey = new byte[X448.PrivateKeyLength];
 key.ExportPrivateKey(privateKey);
 
-// Only the wrong length throws ArgumentException.
+// The wrong length or one of those 8 keys throws ArgumentException.
 using X448 restored = X448.ImportPrivateKey(privateKey);
 ```
 
