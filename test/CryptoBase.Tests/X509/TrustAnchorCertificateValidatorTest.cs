@@ -606,6 +606,29 @@ public class TrustAnchorCertificateValidatorTest
 		}
 	}
 
+	// RFC 8550, Sec. 3: an rfc822Name, an SmtpUTF8Mailbox or an emailAddress attribute of the subject names the address.
+	[Test]
+	public async Task ChecksTheMailAddress()
+	{
+		using Authority root = Authority.CreateRoot();
+		Certificate leaf = root.IssueLeaf(extensions: [new CertificateExtension("2.5.29.17", false, GeneralNames(Rfc822Name("alice@example.com"), SmtpUtf8Mailbox("üser@xn--bcher-kva.example")))]);
+		Certificate subject = root.IssueLeaf("E=carol@example.com, CN=Carol", []);
+		Certificate malformed = root.IssueLeaf(extensions: [new CertificateExtension("2.5.29.17", false, [0x30, 0x03, 0x81, 0x01, 0xFF])]);
+
+		using (Assert.Multiple())
+		{
+			foreach (string address in (string[])["alice@EXAMPLE.com", "üser@bücher.example"])
+			{
+				await AssertValid(await Validate([root.Certificate], [leaf], CertificateUsage.EmailProtection, emailAddress: address), leaf, root.Certificate);
+			}
+
+			await AssertValid(await Validate([root.Certificate], [subject], CertificateUsage.EmailProtection, emailAddress: "carol@example.com"), subject, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [leaf], CertificateUsage.EmailProtection, emailAddress: "Alice@example.com"), [CertificateValidationError.NameMismatch], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [leaf], CertificateUsage.EmailProtection, emailAddress: "alice"), [CertificateValidationError.NameMismatch], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [malformed], CertificateUsage.EmailProtection, emailAddress: "alice@example.com"), [CertificateValidationError.Malformed], CertificatePathEnd.TrustAnchor, malformed, root.Certificate);
+		}
+	}
+
 	// Text that the peer controls reaches the message with its control characters, line and paragraph separators and unpaired surrogates written as \uXXXX, so that the message is one line that any encoding can write:
 	// the subject of a certificate, here with a common name of each string type that can hold such characters, a DNS name that name constraints cannot check, and a host name that is not one.
 	[Test]
@@ -1161,10 +1184,10 @@ public class TrustAnchorCertificateValidatorTest
 		await AssertValid(result, leaf, root.Certificate);
 	}
 
-	internal static async Task<CertificateValidationResult> Validate(IEnumerable<Certificate> anchors, Certificate[] presented, CertificateUsage usage = CertificateUsage.ServerAuthentication, string? hostName = null, int maxPathLength = 8, int minRsaKeySize = 2048, DateTimeOffset? time = null, KeyLog? log = null, Func<ReadOnlySpan<byte>, ISignatureKey>? importPublicKey = null)
+	internal static async Task<CertificateValidationResult> Validate(IEnumerable<Certificate> anchors, Certificate[] presented, CertificateUsage usage = CertificateUsage.ServerAuthentication, string? hostName = null, string? emailAddress = null, int maxPathLength = 8, int minRsaKeySize = 2048, DateTimeOffset? time = null, KeyLog? log = null, Func<ReadOnlySpan<byte>, ISignatureKey>? importPublicKey = null)
 	{
 		using TrustAnchorCertificateValidator validator = new(anchors, importPublicKey ?? (log is null ? SignatureKey.ImportSubjectPublicKeyInfo : log.Import)) { MaxPathLength = maxPathLength, MinRsaKeySize = minRsaKeySize };
-		return await validator.ValidateAsync(new CertificateValidationContext(presented, usage) { HostName = hostName, TimeProvider = time is { } at ? new FixedTimeProvider(at) : TimeProvider.System });
+		return await validator.ValidateAsync(new CertificateValidationContext(presented, usage) { HostName = hostName, EmailAddress = emailAddress, TimeProvider = time is { } at ? new FixedTimeProvider(at) : TimeProvider.System });
 	}
 
 	internal static async Task AssertValid(CertificateValidationResult result, params Certificate?[] path)

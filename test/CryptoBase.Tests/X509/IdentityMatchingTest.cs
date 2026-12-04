@@ -7,13 +7,14 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using static CryptoBase.Tests.TestUtils;
+using static CryptoBase.Tests.X509.TestPki;
 using static CryptoBase.Tests.X509.X509TestUtils;
 using SubjectAlternativeName = CryptoBase.X509.SubjectAlternativeName;
 
 namespace CryptoBase.Tests.X509;
 
-// Host name matching as RFC 9525 specifies it, and the syntax of the host names.
-public class HostNameMatchingTest
+// Host name matching as RFC 9525 specifies it, the syntax of the host names, and mail address matching as RFC 9598, Sec. 5, specifies it.
+public class IdentityMatchingTest
 {
 	private const string Label63 = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijk";
 
@@ -216,17 +217,17 @@ public class HostNameMatchingTest
 		{
 			foreach (string hostName in (string[])["example.com", "EXAMPLE.com.", "a.example.org", "192.0.2.1"])
 			{
-				await Assert.That(withAddress.MatchHostName(hostName)).IsEqualTo(HostNameMatch.Match).Because(hostName);
+				await Assert.That(withAddress.MatchHostName(hostName)).IsEqualTo(IdentityMatch.Match).Because(hostName);
 			}
 
-			await Assert.That(withIdn.MatchHostName("bücher.example")).IsEqualTo(HostNameMatch.Match);
+			await Assert.That(withIdn.MatchHostName("bücher.example")).IsEqualTo(IdentityMatch.Match);
 
 			foreach (string hostName in (string[])["other.com", "b.a.example.org", "example.org", "common.example"])
 			{
-				await Assert.That(withIdn.MatchHostName(hostName)).IsEqualTo(HostNameMatch.Mismatch).Because(hostName);
+				await Assert.That(withIdn.MatchHostName(hostName)).IsEqualTo(IdentityMatch.Mismatch).Because(hostName);
 			}
 
-			await Assert.That(Certificate.Decode(commonNameOnly.RawData).MatchHostName("common.example")).IsEqualTo(HostNameMatch.Mismatch);
+			await Assert.That(Certificate.Decode(commonNameOnly.RawData).MatchHostName("common.example")).IsEqualTo(IdentityMatch.Mismatch);
 			await Assert.That(() => withIdn.MatchHostName("not a host")).Throws<ArgumentException>().WithParameterName("hostName");
 		}
 	}
@@ -311,8 +312,8 @@ public class HostNameMatchingTest
 		{
 			await Assert.That(Outcome(() => certificate.MatchHostName(hostName) switch
 			{
-				HostNameMatch.Match => "Match",
-				HostNameMatch.Mismatch => "Mismatch",
+				IdentityMatch.Match => "Match",
+				IdentityMatch.Mismatch => "Mismatch",
 				_ => "Malformed"
 			})).IsEqualTo(expected).Because(@case);
 
@@ -356,6 +357,57 @@ public class HostNameMatchingTest
 
 				await Assert.That(alternativeName.MatchesHostName(text)).IsTrue().Because(text);
 				await Assert.That(other.MatchesHostName(text)).IsFalse().Because(text);
+			}
+		}
+	}
+
+	// The local part octet for octet (RFC 5321, Sec. 2.4; RFC 9598, Sec. 5), and the domain ignoring the case of ASCII letters, a U-label of the address matching its A-label.
+	// The emailAddress attributes of the subject count only without a subject alternative name extension, as for name constraints (RFC 5280, Sec. 4.2.1.10); Names is null for none.
+	public static IEnumerable<Func<(string Case, byte[] Subject, byte[][]? Names, string EmailAddress, bool Matches)>> MailAddressCases()
+	{
+		yield return () => ("an rfc822Name", Name("CN=Subject"), [Rfc822Name("alice@example.com")], "alice@example.com", true);
+		yield return () => ("the domain in another case", Name("CN=Subject"), [Rfc822Name("alice@EXAMPLE.com")], "alice@example.COM", true);
+		yield return () => ("the local part in another case", Name("CN=Subject"), [Rfc822Name("Alice@example.com")], "alice@example.com", false);
+		yield return () => ("a quoted local part, compared as written", Name("CN=Subject"), [Rfc822Name("\"alice\"@example.com")], "alice@example.com", false);
+		yield return () => ("a subdomain", Name("CN=Subject"), [Rfc822Name("alice@example.com")], "alice@mail.example.com", false);
+		yield return () => ("an rfc822Name of a host alone", Name("CN=Subject"), [Rfc822Name("example.com")], "alice@example.com", false);
+		yield return () => ("the second rfc822Name", Name("CN=Subject"), [Rfc822Name("bob@example.com"), Rfc822Name("alice@example.com")], "alice@example.com", true);
+		yield return () => ("an A-label against a U-label", Name("CN=Subject"), [Rfc822Name("alice@xn--bcher-kva.example")], "alice@bücher.example", true);
+		yield return () => ("an SmtpUTF8Mailbox", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@xn--bcher-kva.example")], "üser@bücher.example", true);
+		yield return () => ("an SmtpUTF8Mailbox with a U-label, which RFC 9598 forbids", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@bücher.example")], "üser@bücher.example", false);
+		yield return () => ("an SmtpUTF8Mailbox with an ASCII local part, which RFC 9598 forbids", Name("CN=Subject"), [SmtpUtf8Mailbox("alice@example.com")], "alice@example.com", false);
+		yield return () => ("an SmtpUTF8Mailbox with the local part in another case", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@example.com")], "üSER@example.com", false);
+		yield return () => ("an otherName of another type", Name("CN=Subject"), [OtherName()], "alice@example.com", false);
+		yield return () => ("a dNSName", Name("CN=Subject"), [DnsName("example.com")], "alice@example.com", false);
+		yield return () => ("an emailAddress attribute of the subject", Name("E=alice@example.com, CN=Subject"), null, "alice@example.com", true);
+		yield return () => ("another emailAddress attribute", Name("E=bob@example.com, CN=Subject"), null, "alice@example.com", false);
+		yield return () => ("an emailAddress attribute beside the extension", Name("E=alice@example.com, CN=Subject"), [DnsName("example.com")], "alice@example.com", false);
+	}
+
+	[Test]
+	[MethodDataSource(nameof(MailAddressCases))]
+	public async Task MatchesMailAddresses(string @case, byte[] subject, byte[][]? names, string emailAddress, bool matches)
+	{
+		byte[][] extensions = names is null ? [] : [Extensions(Extension("2.5.29.17", GeneralNames(names)))];
+		Certificate certificate = Certificate.Decode(new CertificateParts { Subject = subject, AfterSubjectPublicKeyInfo = extensions }.Encode());
+
+		await Assert.That(certificate.MatchEmailAddress(emailAddress)).IsEqualTo(matches ? IdentityMatch.Match : IdentityMatch.Mismatch).Because(@case);
+	}
+
+	[Test]
+	public async Task MatchingMailAddressesReportsTheExtensionAndInvalidAddresses()
+	{
+		Certificate certificate = WithExtensions(Extension("2.5.29.17", GeneralNames(Rfc822Name("alice@example.com"))));
+		Certificate malformed = WithExtensions(Extension("2.5.29.17", [0x30, 0x03, 0x81, 0x01]));
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(malformed.MatchEmailAddress("alice@example.com")).IsEqualTo(IdentityMatch.MalformedExtension);
+			await Assert.That(() => certificate.MatchEmailAddress(null!)).ThrowsExactly<ArgumentNullException>();
+
+			foreach (string address in (string[])["", "alice", "@example.com", "alice@", "alice@-bad.example", "alice@example..com", "alice@mail_box.example.com", "a..b@example.com", "a b@example.com", "\"a b\"@example.com", "a@b@example.com", "alice@ab--cd.example", "\uD800lice@example.com"])
+			{
+				await Assert.That(() => certificate.MatchEmailAddress(address)).ThrowsExactly<ArgumentException>().WithParameterName("emailAddress").Because(address);
 			}
 		}
 	}

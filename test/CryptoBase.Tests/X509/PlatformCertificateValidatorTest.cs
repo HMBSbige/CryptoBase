@@ -114,6 +114,25 @@ public class PlatformCertificateValidatorTest
 		}
 	}
 
+	// The validator matches the mail address itself, as it does a host name.
+	[Test]
+	public async Task ChecksTheMailAddress()
+	{
+		using EcdsaP384 key = EcdsaP384.GenerateKey();
+		Certificate certificate = SelfSigned(key, SignatureAlgorithm.EcdsaSha384, "CN=CryptoBase", new CertificateExtension("2.5.29.17", false, GeneralNames(X509.TestPki.Rfc822Name("alice@example.com"))));
+		using X509Certificate2 root = X509CertificateLoader.LoadCertificate(certificate.Encoded.Span);
+		PlatformCertificateValidator validator = new(TrustOnly(root));
+
+		using (Assert.Multiple())
+		{
+			foreach ((string address, CertificateValidationError[] errors) in ((string, CertificateValidationError[])[])[("alice@EXAMPLE.com", []), ("bob@example.com", [CertificateValidationError.NameMismatch]), ("alice", [CertificateValidationError.NameMismatch])])
+			{
+				CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { EmailAddress = address });
+				await Assert.That(result.Errors).IsEquivalentTo(errors, CollectionOrdering.Matching).Because($"{address}: {result.Message}");
+			}
+		}
+	}
+
 	[Test]
 	public async Task TrustsSelfSignedCryptoBaseCertificates()
 	{
@@ -258,6 +277,8 @@ public class PlatformCertificateValidatorTest
 			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { HostName = "example.com" }).ThrowsExactly<ArgumentException>().WithParameterName("value");
 			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { HostName = null }.HostName).IsNull();
 			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.ClientAuthentication) { HostName = "example.com" }.HostName).IsEqualTo("example.com");
+			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication) { EmailAddress = "alice@example.com" }).ThrowsExactly<ArgumentException>().WithParameterName("value");
+			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { EmailAddress = "alice@example.com" }.EmailAddress).IsEqualTo("alice@example.com");
 			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication) { TimeProvider = null! }).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication).TimeProvider).IsSameReferenceAs(TimeProvider.System);
 			await Assert.That(default(CertificateValidationResult).IsValid).IsFalse();

@@ -185,7 +185,7 @@ internal sealed class CertificatePathSearch : IDisposable
 	private PathProblem[] GetLeafProblems(out PathProblem? identity)
 	{
 		List<PathProblem> problems = GetProblems(_leaf);
-		identity = CheckHostName();
+		identity = CheckIdentity();
 		return identity is { } value ? [.. problems, value] : [.. problems];
 	}
 
@@ -895,25 +895,32 @@ internal sealed class CertificatePathSearch : IDisposable
 		}
 	}
 
-	private PathProblem? CheckHostName()
+	// The host name or the mail address of the context, of which at most one is set.
+	private PathProblem? CheckIdentity()
 	{
-		if (_context.HostName is not { } hostName)
+		string? hostName = _context.HostName;
+
+		if ((hostName ?? _context.EmailAddress) is not { } identity)
 		{
 			return null;
 		}
 
+		string kind = hostName is null ? "mail address" : "host";
+
 		try
 		{
-			return _leaf.Certificate.MatchHostName(hostName) switch
+			return (hostName is null ? _leaf.Certificate.MatchEmailAddress(identity) : _leaf.Certificate.MatchHostName(identity)) switch
 			{
-				HostNameMatch.Match => null,
-				HostNameMatch.MalformedExtension => new PathProblem(CertificateValidationError.Malformed, "The subject alternative name extension of {0} does not decode, so the certificate identifies no host.", _leaf),
-				_ => new PathProblem(CertificateValidationError.NameMismatch, $"{{0}} does not identify {PathProblem.Escape(hostName)}.", _leaf)
+				IdentityMatch.Match => null,
+				IdentityMatch.MalformedExtension => new PathProblem(CertificateValidationError.Malformed, $"The subject alternative name extension of {{0}} does not decode, so the certificate identifies no {kind}.", _leaf),
+				_ => new PathProblem(CertificateValidationError.NameMismatch, $"{{0}} does not identify {PathProblem.Escape(identity)}.", _leaf)
 			};
 		}
 		catch (ArgumentException)
 		{
-			return new PathProblem(CertificateValidationError.NameMismatch, $"The host name {PathProblem.Escape(hostName)} is neither a DNS name nor an IP address.", _leaf);
+			string escaped = PathProblem.Escape(identity);
+			string message = hostName is null ? $"The mail address {escaped} is not a Dot-string, \"@\" and a mail domain." : $"The host name {escaped} is neither a DNS name nor an IP address.";
+			return new PathProblem(CertificateValidationError.NameMismatch, message, _leaf);
 		}
 	}
 

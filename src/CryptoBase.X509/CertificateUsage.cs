@@ -18,7 +18,7 @@ public enum CertificateUsage
 	/// <summary>
 	/// The sender or a recipient of an S/MIME message, which signs it or to whom it is encrypted, the extended key usage id-kp-emailProtection.
 	/// </summary>
-	/// <remarks>The validators check no mail address, so the caller checks that the certificate names the address of the message, as RFC 8550, Sec. 3, requires; <see cref="CertificateValidationContext.HostName" /> is not allowed.</remarks>
+	/// <remarks>The validators check the address of the message, as RFC 8550, Sec. 3, requires, only if <see cref="CertificateValidationContext.EmailAddress" /> is set; <see cref="CertificateValidationContext.HostName" /> is not allowed.</remarks>
 	EmailProtection = 3
 }
 

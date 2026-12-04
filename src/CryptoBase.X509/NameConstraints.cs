@@ -629,7 +629,7 @@ internal sealed class ConstrainedNames
 	}
 
 	// The emailAddress attributes, EmailAddress ::= IA5String (RFC 5280, Appendix A.1), of a Name that decodes, as Certificate requires.
-	private static void AddEmailAddresses(ReadOnlyMemory<byte> name, List<Mailbox?> mailboxes)
+	public static void AddEmailAddresses(ReadOnlyMemory<byte> name, List<Mailbox?> mailboxes)
 	{
 		DerReader reader = new(name);
 		DerReader relativeNames = reader.ReadSequence();

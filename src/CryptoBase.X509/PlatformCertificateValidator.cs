@@ -10,7 +10,8 @@ namespace CryptoBase.X509;
 /// Whether anyExtendedKeyUsage in the peer's certificate stands for the usage is left to the platform; Windows accepts it for <see cref="CertificateUsage.EmailProtection" />.
 /// A host name must be one that the subject alternative name extension identifies, as <see cref="Certificate.MatchHostName" /> specifies, so that every platform matches names alike;
 /// as RFC 9525 requires, the common name of the subject is not used.
-/// The validator checks the host name itself, whether or not the chain is valid, so no flag skips that check.
+/// Likewise a mail address must be one that the certificate names, as <see cref="Certificate.MatchEmailAddress" /> specifies.
+/// The validator checks the host name or mail address itself, whether or not the chain is valid, so no flag skips that check.
 /// Otherwise the platform alone decides whether the chain is acceptable.
 /// </para>
 /// <para>
@@ -27,8 +28,8 @@ namespace CryptoBase.X509;
 /// The result accepts the certificates when the platform accepts the chain and nothing below rejects them, and otherwise holds every error that applies:
 /// <see cref="CertificateValidationError.UnsupportedAlgorithm" /> for a certificate that the platform does not load, which ends validation, or for a chain that the platform fails to build, such as one with a DSA signature on Windows;
 /// for each status that the platform reports for a chain that it does not accept, <see cref="CertificateValidationError.InvalidSignature" />, <see cref="CertificateValidationError.Expired" />, <see cref="CertificateValidationError.Revoked" />, <see cref="CertificateValidationError.UntrustedRoot" /> (including a partial chain), <see cref="CertificateValidationError.NotValidForUsage" /> (including an issuance policy that the chain does not meet), <see cref="CertificateValidationError.RevocationUnknown" /> (including offline revocation) or, for any other status or when the platform reports none, <see cref="CertificateValidationError.Unspecified" />;
-/// <see cref="CertificateValidationError.Malformed" /> for a subject alternative name extension that does not decode when a host name is given;
-/// and <see cref="CertificateValidationError.NameMismatch" /> for a host name that the certificate does not identify, or that is neither a DNS name nor an IP address.
+/// <see cref="CertificateValidationError.Malformed" /> for a subject alternative name extension that does not decode when a host name or mail address is given;
+/// and <see cref="CertificateValidationError.NameMismatch" /> for a host name or mail address that the certificate does not identify, or that is not one.
 /// </para>
 /// <para>
 /// The flags decide only whether the platform accepts the chain.
@@ -357,7 +358,7 @@ public sealed class PlatformCertificateValidator : ICertificateValidator
 				pathEnd = CertificatePathEnd.None;
 			}
 
-			CheckNames(context.PresentedCertificates[0], context.HostName, errors, messages);
+			CheckNames(context.PresentedCertificates[0], context, errors, messages);
 			string message = string.Join(" ", messages.Where(static information => information.Length > 0).Distinct());
 			return CertificateValidationResult.Create(errors, path, pathEnd, message.Length > 0 ? message : null);
 		}
@@ -414,35 +415,37 @@ public sealed class PlatformCertificateValidator : ICertificateValidator
 		return path;
 	}
 
-	// The host name of the context is matched by the package rather than the platform, so that every platform matches names alike.
+	// The host name or mail address of the context is matched by the package rather than the platform, so that every platform matches names alike.
 	// Without one, the names are not read, and the platform alone judges the extension.
-	private static void CheckNames(Certificate leaf, string? hostName, List<CertificateValidationError> errors, List<string> messages)
+	private static void CheckNames(Certificate leaf, CertificateValidationContext context, List<CertificateValidationError> errors, List<string> messages)
 	{
-		if (hostName is null)
+		string? hostName = context.HostName;
+
+		if ((hostName ?? context.EmailAddress) is not { } identity)
 		{
 			return;
 		}
 
-		HostNameMatch match;
+		IdentityMatch match;
 
 		try
 		{
-			match = leaf.MatchHostName(hostName);
+			match = hostName is null ? leaf.MatchEmailAddress(identity) : leaf.MatchHostName(identity);
 		}
 		catch (ArgumentException e)
 		{
-			// The host name is neither a DNS name nor an IP address.
+			// The host name is neither a DNS name nor an IP address, or the mail address is not one.
 			errors.Add(CertificateValidationError.NameMismatch);
 			messages.Add(e.Message);
 			return;
 		}
 
-		if (match is HostNameMatch.Mismatch)
+		if (match is IdentityMatch.Mismatch)
 		{
 			errors.Add(CertificateValidationError.NameMismatch);
-			messages.Add($"The certificate does not identify {hostName}.");
+			messages.Add($"The certificate does not identify {identity}.");
 		}
-		else if (match is HostNameMatch.MalformedExtension)
+		else if (match is IdentityMatch.MalformedExtension)
 		{
 			errors.Add(CertificateValidationError.Malformed);
 			messages.Add("The subject alternative name extension does not decode.");

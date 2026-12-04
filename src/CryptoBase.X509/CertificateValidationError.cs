@@ -46,7 +46,7 @@ public enum CertificateValidationError
 	NotValidForUsage = 7,
 
 	/// <summary>
-	/// The certificate does not identify the host name.
+	/// The certificate does not identify the host name or mail address.
 	/// </summary>
 	NameMismatch = 8,
 

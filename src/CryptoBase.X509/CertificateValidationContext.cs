@@ -69,6 +69,30 @@ public sealed class CertificateValidationContext
 	}
 
 	/// <summary>
+	/// Gets the mail address that the peer's certificate must name, or <see langword="null" /> for the validator to check none.
+	/// </summary>
+	/// <remarks>
+	/// The validator matches it as <see cref="Certificate.MatchEmailAddress" /> describes, as RFC 8550, Sec. 3, requires of the certificate that signs a message from the address and RFC 9787, Sec. 8.1.1, of one that a message to it is encrypted for.
+	/// <see langword="null" /> binds the certificate to no address, so the caller must bind it another way.
+	/// For a message to encrypt, RFC 9787, Sec. 8.1.1, also asks that the address be in the subject alternative name extension, which the caller checks with <see cref="Certificate.GetSubjectAlternativeName" />: with that extension, no emailAddress attribute of the subject matches.
+	/// Only <see cref="CertificateUsage.EmailProtection" /> takes one.
+	/// </remarks>
+	/// <exception cref="ArgumentException">The value set is not <see langword="null" />, and <see cref="Usage" /> is not <see cref="CertificateUsage.EmailProtection" />.</exception>
+	public string? EmailAddress
+	{
+		get;
+		init
+		{
+			if (value is not null && Usage is not CertificateUsage.EmailProtection)
+			{
+				throw new ArgumentException("Only S/MIME takes a mail address.", nameof(value));
+			}
+
+			field = value;
+		}
+	}
+
+	/// <summary>
 	/// Gets the DER-encoded OCSP response (RFC 6960, Sec. 4.2.1) that the peer presented with its certificates for its own certificate, the first of <see cref="PresentedCertificates" />, or empty, the default, for none.
 	/// </summary>
 	/// <remarks>

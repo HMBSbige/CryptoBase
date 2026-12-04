@@ -117,6 +117,20 @@ public class TrustAnchorNameConstraintsTest
 		}
 	}
 
+	// The mail addresses that MatchEmailAddress takes are those that the constraints check: an emailAddress attribute of the subject beside the extension, which they do not check, names no one.
+	[Test]
+	public async Task OnlyTheConstrainedMailAddressesIdentifyTheCertificate()
+	{
+		using Authority root = Authority.CreateRoot(more: [NameConstraints([Rfc822Name("example.com")])]);
+		Certificate leaf = root.IssueLeaf("E=ceo@example.net, CN=Leaf", [SubjectAlternativeNames(false, [Rfc822Name("alice@example.com")])]);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(await Validate([root.Certificate], [leaf], CertificateUsage.EmailProtection, emailAddress: "alice@example.com"), leaf, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [leaf], CertificateUsage.EmailProtection, emailAddress: "ceo@example.net"), [CertificateValidationError.NameMismatch], CertificatePathEnd.TrustAnchor, "the subject's address", [leaf, root.Certificate]);
+		}
+	}
+
 	// The extension must keep to its syntax: DNS subtrees without a wildcard, a leading period or a trailing dot, IP subtrees of an address and a contiguous mask, mailboxes that are valid, one list at least, no list empty and no minimum or maximum.
 	public static IEnumerable<Func<(string Case, byte[] Value)>> MalformedConstraints()
 	{

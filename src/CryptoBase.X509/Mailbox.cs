@@ -26,6 +26,17 @@ internal readonly record struct Mailbox(string LocalPart, string Content, string
 			: null;
 	}
 
+	// An address from outside a certificate, such as that of a message, with a Dot-string whose characters beyond ASCII RFC 6531, Sec. 3.3, allows, and a domain whose labels that are not ASCII HostName.ToAscii converts (RFC 9598, Sec. 5).
+	public static Mailbox? ParseAddress(string value)
+	{
+		if (value is ['"', ..] || !Split(value, out ReadOnlySpan<char> localPart, out ReadOnlySpan<char> domain) || ReadContent(localPart, utf8: true) is not { } content)
+		{
+			return null;
+		}
+
+		return HostName.ToAscii(domain.ToString()) is { } ascii && HostName.IsMailDomain(ascii) ? new Mailbox(content, content, ascii) : null;
+	}
+
 	// Whether the contents of an OtherName SEQUENCE, whose type-id GeneralName.Read has checked, are of type id-on-SmtpUTF8Mailbox;
 	// mailbox is then its value, SmtpUTF8Mailbox ::= UTF8String (SIZE (1..MAX)), or null if that is not a mailbox as RFC 9598, Sec. 3, allows in one:
 	// without a byte order mark, with a character beyond ASCII in the local part, as an address in ASCII must be an rfc822Name, and with a domain in lowercase of A-labels and NR-LDH labels, which is not converted.
@@ -55,6 +66,12 @@ internal readonly record struct Mailbox(string LocalPart, string Content, string
 		}
 
 		return true;
+	}
+
+	// Whether this address of a certificate is reference, comparing local parts as written, as RFC 5280, Sec. 7.5, and RFC 9598, Sec. 5, do: a quoted one matches none, as reference has a Dot-string.
+	public bool Matches(Mailbox reference)
+	{
+		return LocalPart == reference.LocalPart && Ascii.EqualsIgnoreCase(Domain, reference.Domain);
 	}
 
 	// Local-part "@" Domain, split at the last "@", as a domain holds none.

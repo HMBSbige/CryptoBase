@@ -87,6 +87,7 @@ namespace CryptoBase.X509;
 /// <para>
 /// A host name, if <see cref="CertificateValidationContext.HostName" /> is set, must be identified by the peer's certificate as <see cref="Certificate.MatchHostName" /> describes;
 /// the subject's common name is not used.
+/// Likewise a mail address, if <see cref="CertificateValidationContext.EmailAddress" /> is set, as <see cref="Certificate.MatchEmailAddress" /> describes.
 /// </para>
 /// <para>
 /// With a <see cref="Retriever" /> and unless <see cref="DisableCertificateDownloads" /> is set, a search that finds no path retrieves what the id-ad-caIssuers URIs, http and https only, of the certificates at which it found no issuer point to or, if those add no certificate, of all the certificates that it knows but the trust anchors: a single DER certificate or a BER or DER certs-only CMS message (RFC 5280, Sec. 4.2.2.1).
@@ -143,9 +144,9 @@ namespace CryptoBase.X509;
 /// <see cref="CertificateValidationError.UntrustedRoot" /> for a path that does not reach a trust anchor;
 /// <see cref="CertificateValidationError.NotValidForUsage" /> for an extended key usage, basic constraints, key usage, path length, name or certificate policy that the rules above refuse, or an extension that the validator does not process;
 /// <see cref="CertificateValidationError.Unspecified" /> for a search or a retrieval of issuers that a limit stopped;
-/// and <see cref="CertificateValidationError.NameMismatch" /> for a host name that the certificate does not identify or that is neither a DNS name nor an IP address.
+/// and <see cref="CertificateValidationError.NameMismatch" /> for a host name or mail address that the certificate does not identify, or that is not one.
 /// <see cref="CertificateValidationResult.Message" /> describes each problem;
-/// the text that it takes from the certificates, such as their subjects, and from the host name has each control character, line or paragraph separator and unpaired surrogate written as \uXXXX, so that the message is one line that any encoding can write.
+/// the text that it takes from the certificates, such as their subjects, and from the host name or mail address has each control character, line or paragraph separator and unpaired surrogate written as \uXXXX, so that the message is one line that any encoding can write.
 /// </para>
 /// <para>
 /// Each search considers at most 100 candidate issuers, makes at most 2^20 comparisons of a name with a subtree, and handles at most 2^16 entries of the policy graphs of the paths that reach a trust anchor, so a validation considers at most 200 candidates, makes at most 2^21 comparisons and handles at most 2^17 entries.

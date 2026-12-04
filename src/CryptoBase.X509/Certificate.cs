@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 
 namespace CryptoBase.X509;
 
@@ -300,13 +301,13 @@ public sealed class Certificate
 	/// </remarks>
 	/// <param name="hostName">The host name: a DNS name or an IP address.</param>
 	/// <returns>
-	/// <see cref="HostNameMatch.Match" /> if an entry identifies <paramref name="hostName" />;
-	/// <see cref="HostNameMatch.Mismatch" /> if none does or the certificate has no such extension;
-	/// <see cref="HostNameMatch.MalformedExtension" /> if the extension does not decode.
+	/// <see cref="IdentityMatch.Match" /> if an entry identifies <paramref name="hostName" />;
+	/// <see cref="IdentityMatch.Mismatch" /> if none does or the certificate has no such extension;
+	/// <see cref="IdentityMatch.MalformedExtension" /> if the extension does not decode.
 	/// </returns>
 	/// <exception cref="ArgumentNullException"><paramref name="hostName" /> is <see langword="null" />.</exception>
 	/// <exception cref="ArgumentException"><paramref name="hostName" /> is neither a DNS name nor an IP address.</exception>
-	public HostNameMatch MatchHostName(string hostName)
+	public IdentityMatch MatchHostName(string hostName)
 	{
 		ArgumentNullException.ThrowIfNull(hostName);
 
@@ -315,10 +316,86 @@ public sealed class Certificate
 
 		if (subjectAlternativeName.Error is not null)
 		{
-			return HostNameMatch.MalformedExtension;
+			return IdentityMatch.MalformedExtension;
 		}
 
-		return subjectAlternativeName.Value?.Matches(reference) is true ? HostNameMatch.Match : HostNameMatch.Mismatch;
+		return subjectAlternativeName.Value?.Matches(reference) is true ? IdentityMatch.Match : IdentityMatch.Mismatch;
+	}
+
+	/// <summary>
+	/// Determines whether the certificate names a mail address, as RFC 8550, Sec. 3, requires of the certificate that signs a message from it and RFC 9787, Sec. 8.1.1, of one that a message to it is encrypted for.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The address matches an rfc822Name or SmtpUTF8Mailbox (RFC 9598) entry of the subject alternative name extension or, for a certificate without that extension, an emailAddress attribute of the subject (RFC 8550, Sec. 3):
+	/// the addresses that name constraints check (RFC 5280, Sec. 4.2.1.10), so that a certificate that a CA was constrained not to issue for the address does not match it.
+	/// The local part must be the same octet for octet, as RFC 5321, Sec. 2.4, has it case-sensitive and RFC 9787, Sec. 8.1.1, and RFC 9598, Sec. 5, compare it, and the domain the same, ignoring the case of ASCII letters.
+	/// <paramref name="emailAddress" /> is a Dot-string, "@" and a mail domain: a DNS name of letters, digits and hyphens (RFC 5321, Sec. 4.1.2), in which a label with "--" in its third and fourth positions must be an A-label (RFC 9598, Sec. 4).
+	/// Its local part may also hold characters beyond ASCII (RFC 6531, Sec. 3.3), and the labels of its domain that are not ASCII are converted to A-labels as for <see cref="SubjectAlternativeName.MatchesHostName" />, so that a U-label matches its A-label.
+	/// An entry with a quoted local part matches no address, as RFC 5280, Sec. 7.5, compares local parts as written; an excluded subtree of one mailbox also checks it by its content, which RFC 5322, Sec. 3.2.4, makes the same mailbox.
+	/// Entries that are not mail addresses match nothing, nor does an SmtpUTF8Mailbox that RFC 9598, Sec. 3, does not allow, such as one with an ASCII local part, a byte order mark, or an uppercase letter in its domain.
+	/// An A-label is known by its prefix "xn--" and not decoded, so an entry with one that is not valid matches an address with the same label.
+	/// </para>
+	/// <para>
+	/// Unlike <see cref="GetSubjectAlternativeName" />, the method does not throw for an extension that does not decode.
+	/// It checks <paramref name="emailAddress" /> first, so an invalid address throws whatever the extension holds.
+	/// Calls may be concurrent.
+	/// </para>
+	/// </remarks>
+	/// <param name="emailAddress">The mail address: a Dot-string, "@" and a mail domain.</param>
+	/// <returns>
+	/// <see cref="IdentityMatch.Match" /> if an entry or attribute names <paramref name="emailAddress" />;
+	/// <see cref="IdentityMatch.Mismatch" /> if none does;
+	/// <see cref="IdentityMatch.MalformedExtension" /> if the subject alternative name extension does not decode.
+	/// </returns>
+	/// <exception cref="ArgumentNullException"><paramref name="emailAddress" /> is <see langword="null" />.</exception>
+	/// <exception cref="ArgumentException"><paramref name="emailAddress" /> is not a Dot-string, "@" and a mail domain, such as an address with a quoted local part.</exception>
+	public IdentityMatch MatchEmailAddress(string emailAddress)
+	{
+		ArgumentNullException.ThrowIfNull(emailAddress);
+
+		Mailbox reference = Mailbox.ParseAddress(emailAddress) ?? throw new ArgumentException("The mail address is not a Dot-string, \"@\" and a mail domain.", nameof(emailAddress));
+		DecodedExtension<SubjectAlternativeName> subjectAlternativeName = DecodedExtensions.SubjectAlternativeName;
+
+		if (subjectAlternativeName.Error is not null)
+		{
+			return IdentityMatch.MalformedExtension;
+		}
+
+		// The addresses that name constraints check (RFC 5280, Sec. 4.2.1.10; RFC 9598, Sec. 6), parsed as they parse them, so that none escapes them:
+		// those of the extension, or without it the emailAddress attributes of the subject.
+		if (subjectAlternativeName.Value is { } alternativeName)
+		{
+			foreach (GeneralName name in alternativeName.Names)
+			{
+				Mailbox? address = name.Type switch
+				{
+					GeneralNameType.Rfc822Name => Mailbox.Parse(Encoding.ASCII.GetString(name.Value.Span)),
+					GeneralNameType.OtherName when Mailbox.TryReadSmtpUtf8Mailbox(name.Value, out Mailbox? smtpUtf8Mailbox) => smtpUtf8Mailbox,
+					_ => null
+				};
+
+				if (address?.Matches(reference) is true)
+				{
+					return IdentityMatch.Match;
+				}
+			}
+
+			return IdentityMatch.Mismatch;
+		}
+
+		List<Mailbox?> attributes = [];
+		ConstrainedNames.AddEmailAddresses(Subject, attributes);
+
+		foreach (Mailbox? attribute in attributes)
+		{
+			if (attribute?.Matches(reference) is true)
+			{
+				return IdentityMatch.Match;
+			}
+		}
+
+		return IdentityMatch.Mismatch;
 	}
 
 	/// <summary>

@@ -11,7 +11,7 @@ namespace CryptoBase.X509;
 /// if none is left, validation gives <see cref="CertificateValidationError.UnsupportedAlgorithm" />.
 /// </para>
 /// <para>
-/// Only the digest is compared: the validity period, the extensions and the signature of the certificate, the other certificates that the peer presented, <see cref="CertificateValidationContext.Usage" /> and <see cref="CertificateValidationContext.HostName" /> are not checked, as the fingerprint, from a signaling channel that the caller trusts, binds the certificate to the peer.
+/// Only the digest is compared: the validity period, the extensions and the signature of the certificate, the other certificates that the peer presented, <see cref="CertificateValidationContext.Usage" />, <see cref="CertificateValidationContext.HostName" /> and <see cref="CertificateValidationContext.EmailAddress" /> are not checked, as the fingerprint, from a signaling channel that the caller trusts, binds the certificate to the peer.
 /// A certificate that matches no fingerprint gives <see cref="CertificateValidationError.UntrustedRoot" />, with no path;
 /// one that matches gives a path of the certificate alone, which ends at a trust anchor, as the fingerprint vouches for its public key and not its signature.
 /// </para>

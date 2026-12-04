@@ -351,8 +351,8 @@ public class CertificateTest
 			await Assert.That(certificate.GetSubjectKeyIdentifier()?.ToArray()).IsEquivalentTo((byte[])[0x01, 0x02, 0x03], CollectionOrdering.Matching);
 			await Assert.That(certificate.GetAuthorityKeyIdentifier()?.KeyIdentifier?.ToArray()).IsEquivalentTo((byte[])[0x01, 0x02, 0x03], CollectionOrdering.Matching);
 			await Assert.That(certificate.GetSubjectAlternativeName()?.DnsNames).IsEquivalentTo(["example.com"], CollectionOrdering.Matching);
-			await Assert.That(certificate.MatchHostName("192.0.2.1")).IsEqualTo(HostNameMatch.Match);
-			await Assert.That(certificate.MatchHostName("example.org")).IsEqualTo(HostNameMatch.Mismatch);
+			await Assert.That(certificate.MatchHostName("192.0.2.1")).IsEqualTo(IdentityMatch.Match);
+			await Assert.That(certificate.MatchHostName("example.org")).IsEqualTo(IdentityMatch.Mismatch);
 			await Assert.That(certificate.GetBasicConstraints() is { CertificateAuthority: true, PathLengthConstraint: 2 }).IsTrue();
 			await Assert.That(certificate.GetExtendedKeyUsage()?.Purposes).IsEquivalentTo([ServerAuthenticationOid], CollectionOrdering.Matching);
 			await Assert.That(KeepsItsStore(certificate.Extensions)).IsTrue();
@@ -374,7 +374,7 @@ public class CertificateTest
 				await Assert.That(certificate.GetAuthorityKeyIdentifier()).IsNull();
 				await Assert.That(certificate.GetSubjectKeyIdentifier()).IsNull();
 				await Assert.That(certificate.GetSubjectAlternativeName()).IsNull();
-				await Assert.That(certificate.MatchHostName("example.com")).IsEqualTo(HostNameMatch.Mismatch);
+				await Assert.That(certificate.MatchHostName("example.com")).IsEqualTo(IdentityMatch.Mismatch);
 				await Assert.That(certificate.GetBasicConstraints()).IsNull();
 				await Assert.That(certificate.GetExtendedKeyUsage()).IsNull();
 			}
@@ -422,7 +422,7 @@ public class CertificateTest
 				}
 			}
 
-			await Assert.That(certificate.MatchHostName("example.com")).IsEqualTo(oid == "2.5.29.17" ? HostNameMatch.MalformedExtension : HostNameMatch.Match);
+			await Assert.That(certificate.MatchHostName("example.com")).IsEqualTo(oid == "2.5.29.17" ? IdentityMatch.MalformedExtension : IdentityMatch.Match);
 		}
 	}
 
@@ -434,7 +434,7 @@ public class CertificateTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(certificate.MatchHostName("example.com")).IsEqualTo(HostNameMatch.MalformedExtension);
+			await Assert.That(certificate.MatchHostName("example.com")).IsEqualTo(IdentityMatch.MalformedExtension);
 			await Assert.That(() => certificate.MatchHostName("not a host")).Throws<ArgumentException>().WithParameterName("hostName");
 		}
 	}
