@@ -610,10 +610,10 @@ internal sealed class CertificatePathSearch : IDisposable
 		{
 			case PathRole.Leaf:
 			{
-				// RFC 5280, Sec. 4.2.1.12: the peer's certificate needs the usage itself if it has the extension; anyExtendedKeyUsage does not stand for it.
-				if (decoded.ExtendedKeyUsage.Value is { } usage && !usage.Contains(_context.Usage.KeyPurposeId))
+				// RFC 5280, Sec. 4.2.1.12: the peer's certificate needs the usage itself if it has the extension; anyExtendedKeyUsage stands for it only in S/MIME (RFC 8550, Sec. 4.4.4).
+				if (decoded.ExtendedKeyUsage.Value is { } usage && !usage.Contains(_context.Usage.KeyPurpose.Id) && !(_context.Usage.AcceptsAnyExtendedKeyUsage && usage.Contains(ExtendedKeyUsage.AnyExtendedKeyUsage)))
 				{
-					problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an extended key usage extension without {_context.Usage.KeyPurposeName}.", node));
+					problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an extended key usage extension without {_context.Usage.KeyPurpose.Name}{(_context.Usage.AcceptsAnyExtendedKeyUsage ? " or anyExtendedKeyUsage" : "")}.", node));
 				}
 
 				// RFC 5280, Sec. 4.2.1.10: only CAs constrain names, for the certificates that they issue.
@@ -783,9 +783,9 @@ internal sealed class CertificatePathSearch : IDisposable
 		}
 
 		// A CA's extended key usage extension, if any, restricts the certificates below it: it must have the usage or anyExtendedKeyUsage.
-		if (decoded.ExtendedKeyUsage.Value is { } usage && !usage.Contains(_context.Usage.KeyPurposeId) && !usage.Contains(ExtendedKeyUsage.AnyExtendedKeyUsage))
+		if (decoded.ExtendedKeyUsage.Value is { } usage && !usage.Contains(_context.Usage.KeyPurpose.Id) && !usage.Contains(ExtendedKeyUsage.AnyExtendedKeyUsage))
 		{
-			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an extended key usage extension with neither {_context.Usage.KeyPurposeName} nor anyExtendedKeyUsage.", node));
+			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an extended key usage extension with neither {_context.Usage.KeyPurpose.Name} nor anyExtendedKeyUsage.", node));
 		}
 	}
 
@@ -810,6 +810,12 @@ internal sealed class CertificatePathSearch : IDisposable
 		if (CertificateAlgorithmPolicy.CheckPublicKey(info, _validator.MinRsaKeySize, out string? reason) is { } policyError)
 		{
 			problems.Add(new PathProblem(policyError, "{0} " + reason + ".", node));
+			return;
+		}
+
+		if (info.KeyAlgorithm.EstablishmentKey is { } establishment)
+		{
+			CheckEstablishmentKey(node, establishment, problems);
 			return;
 		}
 
@@ -841,6 +847,51 @@ internal sealed class CertificatePathSearch : IDisposable
 		if (node.Role is not PathRole.Leaf || node.Anchor is null && node.SelfIssued)
 		{
 			node.Key = key;
+		}
+	}
+
+	// A key that cannot sign, which the importer is not asked for; the caller's own import checks the key itself, such as the modulus check of FIPS 203, Sec. 7.2.
+	private void CheckEstablishmentKey(PathNode node, (string Name, int Length, X509KeyUsageFlags KeyUsage) establishment, List<PathProblem> problems)
+	{
+		Certificate certificate = node.Certificate;
+		string name = establishment.Name;
+
+		// Whatever the role and usage, so that a malformed key is reported as such.
+		int length = certificate.PublicKeyInfo.PublicKey.Length;
+
+		if (length != establishment.Length)
+		{
+			problems.Add(new PathProblem(CertificateValidationError.Malformed, string.Create(CultureInfo.InvariantCulture, $"{{0}} has an {name} key of {length} bytes rather than {establishment.Length}."), node));
+		}
+
+		if (node.Role is not PathRole.Leaf)
+		{
+			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} issues another certificate of the path, but has an {name} key, which cannot sign.", node));
+			return;
+		}
+
+		if (!_context.Usage.AllowsKeysThatCannotSign)
+		{
+			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an {name} key, which cannot sign, but {_context.Usage.KeyPurpose.Name} needs a key that signs.", node));
+			return;
+		}
+
+		if (certificate.KeyUsage is not { } keyUsage)
+		{
+			return;
+		}
+
+		// RFC 9935, Sec. 5: keyEncipherment alone for ML-KEM; RFC 8410, Sec. 5: keyAgreement for X25519 and X448, with encipherOnly or decipherOnly at most.
+		if (establishment.KeyUsage is X509KeyUsageFlags.KeyAgreement)
+		{
+			if (keyUsage is not (X509KeyUsageFlags.KeyAgreement or X509KeyUsageFlags.KeyAgreement | X509KeyUsageFlags.EncipherOnly or X509KeyUsageFlags.KeyAgreement | X509KeyUsageFlags.DecipherOnly))
+			{
+				problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an {name} key, but its key usage extension asserts other than keyAgreement, with encipherOnly or decipherOnly at most.", node));
+			}
+		}
+		else if (keyUsage is not X509KeyUsageFlags.KeyEncipherment)
+		{
+			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an {name} key, but its key usage extension asserts other than keyEncipherment alone.", node));
 		}
 	}
 

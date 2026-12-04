@@ -1,4 +1,6 @@
 using CryptoBase.Abstractions.Signatures;
+using CryptoBase.Kems.MLKem;
+using CryptoBase.KeyAgreements.Xdh;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
@@ -28,7 +30,7 @@ public class CertificateAlgorithmPolicyTest
 	private static readonly byte[] RsassaPss = Sequence(Oid(RsassaPssOid));
 	private static readonly BigInteger F4 = 65537;
 
-	// Each type, from the importers' own encodings and the example certificates of SM2 and RFC 9881, each of which SignatureKey imports.
+	// Each type, from the importers' own encodings and the example certificates of SM2, RFC 9881 and RFC 9935, each of which the importer of its type imports: SignatureKey where none is given.
 	[Test]
 	public async Task KeyAlgorithmNamesEachType()
 	{
@@ -40,31 +42,38 @@ public class CertificateAlgorithmPolicyTest
 		using EcdsaP521 p521 = EcdsaP521.GenerateKey();
 		using Ed25519 ed25519 = Ed25519.GenerateKey();
 		using Ed448 ed448 = Ed448.GenerateKey();
+		using X25519 x25519 = X25519.GenerateKey();
+		using X448 x448 = X448.GenerateKey();
 
-		(string Name, byte[] SubjectPublicKeyInfo, PublicKeyAlgorithm Expected)[] cases =
+		(string Name, byte[] SubjectPublicKeyInfo, PublicKeyAlgorithm Expected, Func<byte[], IDisposable>? Import)[] cases =
 		[
-			("rsaEncryption", RsaSubjectPublicKeyInfo(modulus, exponent), PublicKeyAlgorithm.Rsa),
-			("id-RSASSA-PSS without parameters", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPss), PublicKeyAlgorithm.RsaPss),
-			("id-RSASSA-PSS with SHA-256", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier()), PublicKeyAlgorithm.RsaPss),
-			("id-RSASSA-PSS with SHA-512 and a shorter salt", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(hash: Sha512Oid, maskHash: Sha512Oid, saltLength: 0)), PublicKeyAlgorithm.RsaPss),
-			("P-256", ExportSubjectPublicKeyInfo(p256), PublicKeyAlgorithm.EcP256),
-			("P-384", ExportSubjectPublicKeyInfo(p384), PublicKeyAlgorithm.EcP384),
-			("P-521", ExportSubjectPublicKeyInfo(p521), PublicKeyAlgorithm.EcP521),
-			("SM2", ReadCertificate("sm2-leaf.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.SM2),
-			("Ed25519", ExportSubjectPublicKeyInfo(ed25519), PublicKeyAlgorithm.Ed25519),
-			("Ed448", ExportSubjectPublicKeyInfo(ed448), PublicKeyAlgorithm.Ed448),
-			("ML-DSA-44", ReadCertificate("rfc9881-mldsa44.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLDsa44),
-			("ML-DSA-65", ReadCertificate("rfc9881-mldsa65.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLDsa65),
-			("ML-DSA-87", ReadCertificate("rfc9881-mldsa87.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLDsa87)
+			("rsaEncryption", RsaSubjectPublicKeyInfo(modulus, exponent), PublicKeyAlgorithm.Rsa, null),
+			("id-RSASSA-PSS without parameters", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPss), PublicKeyAlgorithm.RsaPss, null),
+			("id-RSASSA-PSS with SHA-256", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier()), PublicKeyAlgorithm.RsaPss, null),
+			("id-RSASSA-PSS with SHA-512 and a shorter salt", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(hash: Sha512Oid, maskHash: Sha512Oid, saltLength: 0)), PublicKeyAlgorithm.RsaPss, null),
+			("P-256", ExportSubjectPublicKeyInfo(p256), PublicKeyAlgorithm.EcP256, null),
+			("P-384", ExportSubjectPublicKeyInfo(p384), PublicKeyAlgorithm.EcP384, null),
+			("P-521", ExportSubjectPublicKeyInfo(p521), PublicKeyAlgorithm.EcP521, null),
+			("SM2", ReadCertificate("sm2-leaf.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.SM2, null),
+			("Ed25519", ExportSubjectPublicKeyInfo(ed25519), PublicKeyAlgorithm.Ed25519, null),
+			("Ed448", ExportSubjectPublicKeyInfo(ed448), PublicKeyAlgorithm.Ed448, null),
+			("ML-DSA-44", ReadCertificate("rfc9881-mldsa44.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLDsa44, null),
+			("ML-DSA-65", ReadCertificate("rfc9881-mldsa65.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLDsa65, null),
+			("ML-DSA-87", ReadCertificate("rfc9881-mldsa87.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLDsa87, null),
+			("ML-KEM-512", ReadCertificate("rfc9935-mlkem512-certificate.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLKem512, static source => MLKem512.ImportSubjectPublicKeyInfo(source)),
+			("ML-KEM-768", ReadCertificate("rfc9935-mlkem768-certificate.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLKem768, static source => MLKem768.ImportSubjectPublicKeyInfo(source)),
+			("ML-KEM-1024", ReadCertificate("rfc9935-mlkem1024-certificate.pem").PublicKeyInfo.Encoded.ToArray(), PublicKeyAlgorithm.MLKem1024, static source => MLKem1024.ImportSubjectPublicKeyInfo(source)),
+			("X25519", ExportSubjectPublicKeyInfo(x25519), PublicKeyAlgorithm.X25519, static source => X25519.ImportSubjectPublicKeyInfo(source)),
+			("X448", ExportSubjectPublicKeyInfo(x448), PublicKeyAlgorithm.X448, static source => X448.ImportSubjectPublicKeyInfo(source))
 		];
 
 		using (Assert.Multiple())
 		{
-			foreach ((string name, byte[] subjectPublicKeyInfo, PublicKeyAlgorithm expected) in cases)
+			foreach ((string name, byte[] subjectPublicKeyInfo, PublicKeyAlgorithm expected, Func<byte[], IDisposable>? import) in cases)
 			{
 				await Assert.That(SubjectPublicKeyInfo.Decode(subjectPublicKeyInfo).KeyAlgorithm).IsEqualTo(expected).Because(name);
 
-				using ISignatureKey key = SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo);
+				using IDisposable key = import is null ? SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo) : import(subjectPublicKeyInfo);
 			}
 
 			using PlatformRsaKey platformRsa = PlatformRsaKey.ImportSubjectPublicKeyInfo(cases[2].SubjectPublicKeyInfo);
@@ -83,37 +92,49 @@ public class CertificateAlgorithmPolicyTest
 		using Ed25519 ed25519 = Ed25519.GenerateKey();
 		byte[] edPoint = SubjectPublicKeyInfo.Decode(ExportSubjectPublicKeyInfo(ed25519)).PublicKey.ToArray();
 
-		(string Name, byte[] SubjectPublicKeyInfo, bool Rsa)[] cases =
+		// Import is the importer of the type whose OID the AlgorithmIdentifier has, if it is not a type of SignatureKey.
+		(string Name, byte[] SubjectPublicKeyInfo, bool Rsa, Func<byte[], IDisposable>? Import)[] cases =
 		[
-			("rsaEncryption without parameters", RsaSubjectPublicKeyInfo(modulus, exponent, Sequence(Oid("1.2.840.113549.1.1.1"))), true),
-			("rsaEncryption with other parameters", RsaSubjectPublicKeyInfo(modulus, exponent, Sequence(Oid("1.2.840.113549.1.1.1"), [0x04, 0x00])), true),
-			("id-RSASSA-PSS with NULL parameters", RsaSubjectPublicKeyInfo(modulus, exponent, Sequence(Oid(RsassaPssOid), [0x05, 0x00])), true),
-			("id-RSASSA-PSS with SHA-1", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(hash: Sha1Oid, maskHash: Sha1Oid, saltLength: 20)), true),
-			("id-RSASSA-PSS with the default SHA-1", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(hash: null, maskHash: null, saltLength: null)), true),
-			("id-RSASSA-PSS with MGF1 of another hash", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(maskHash: Sha384Oid)), true),
-			("id-RSASSA-PSS with a salt longer than the hash", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(saltLength: 33)), true),
-			("id-RSASSA-PSS with trailer field 2", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(trailerField: 2)), true),
-			("secp256k1", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Oid("1.3.132.0.10")), Tlv(0x03, [0x00], point)), false),
-			("explicit curve", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00], point)), false),
-			("id-ecPublicKey without parameters", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid)), Tlv(0x03, [0x00], point)), false),
-			("id-ecPublicKey with NULL parameters", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), [0x05, 0x00]), Tlv(0x03, [0x00], point)), false),
-			("P-256 as the algorithm", Sequence(Sequence(Oid("1.2.840.10045.3.1.7")), Tlv(0x03, [0x00], point)), false),
-			("DSA", Sequence(Sequence(Oid("1.2.840.10040.4.1"), Sequence([0x02, 0x01, 0x03], [0x02, 0x01, 0x05], [0x02, 0x01, 0x07])), Tlv(0x03, [0x00, 0x02, 0x01, 0x09])), false),
-			("X25519", Sequence(Sequence(Oid("1.3.101.110")), Tlv(0x03, [0x00], edPoint)), false),
-			("X448", Sequence(Sequence(Oid("1.3.101.111")), Tlv(0x03, [0x00, .. new byte[56]])), false),
-			("Ed25519 with NULL parameters", Sequence(Sequence(Oid("1.3.101.112"), [0x05, 0x00]), Tlv(0x03, [0x00], edPoint)), false),
-			("ML-DSA-44 with NULL parameters", Sequence(Sequence(Oid("2.16.840.1.101.3.4.3.17"), [0x05, 0x00]), Tlv(0x03, [0x00, .. new byte[1312]])), false),
-			("an unknown algorithm", Sequence(Sequence(Oid("1.2.3.4")), Tlv(0x03, [0x00])), false)
+			("rsaEncryption without parameters", RsaSubjectPublicKeyInfo(modulus, exponent, Sequence(Oid("1.2.840.113549.1.1.1"))), true, null),
+			("rsaEncryption with other parameters", RsaSubjectPublicKeyInfo(modulus, exponent, Sequence(Oid("1.2.840.113549.1.1.1"), [0x04, 0x00])), true, null),
+			("id-RSASSA-PSS with NULL parameters", RsaSubjectPublicKeyInfo(modulus, exponent, Sequence(Oid(RsassaPssOid), [0x05, 0x00])), true, null),
+			("id-RSASSA-PSS with SHA-1", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(hash: Sha1Oid, maskHash: Sha1Oid, saltLength: 20)), true, null),
+			("id-RSASSA-PSS with the default SHA-1", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(hash: null, maskHash: null, saltLength: null)), true, null),
+			("id-RSASSA-PSS with MGF1 of another hash", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(maskHash: Sha384Oid)), true, null),
+			("id-RSASSA-PSS with a salt longer than the hash", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(saltLength: 33)), true, null),
+			("id-RSASSA-PSS with trailer field 2", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(trailerField: 2)), true, null),
+			("secp256k1", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Oid("1.3.132.0.10")), Tlv(0x03, [0x00], point)), false, null),
+			("explicit curve", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00], point)), false, null),
+			("id-ecPublicKey without parameters", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid)), Tlv(0x03, [0x00], point)), false, null),
+			("id-ecPublicKey with NULL parameters", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), [0x05, 0x00]), Tlv(0x03, [0x00], point)), false, null),
+			("P-256 as the algorithm", Sequence(Sequence(Oid("1.2.840.10045.3.1.7")), Tlv(0x03, [0x00], point)), false, null),
+			("DSA", Sequence(Sequence(Oid("1.2.840.10040.4.1"), Sequence([0x02, 0x01, 0x03], [0x02, 0x01, 0x05], [0x02, 0x01, 0x07])), Tlv(0x03, [0x00, 0x02, 0x01, 0x09])), false, null),
+			("X25519 with NULL parameters", Sequence(Sequence(Oid("1.3.101.110"), [0x05, 0x00]), Tlv(0x03, [0x00], edPoint)), false, static source => X25519.ImportSubjectPublicKeyInfo(source)),
+			("X448 with NULL parameters", Sequence(Sequence(Oid("1.3.101.111"), [0x05, 0x00]), Tlv(0x03, [0x00, .. new byte[56]])), false, static source => X448.ImportSubjectPublicKeyInfo(source)),
+			("ML-KEM-768 with NULL parameters", Sequence(Sequence(Oid("2.16.840.1.101.3.4.4.2"), [0x05, 0x00]), Tlv(0x03, [0x00, .. new byte[1184]])), false, static source => MLKem768.ImportSubjectPublicKeyInfo(source)),
+			("Ed25519 with NULL parameters", Sequence(Sequence(Oid("1.3.101.112"), [0x05, 0x00]), Tlv(0x03, [0x00], edPoint)), false, null),
+			("ML-DSA-44 with NULL parameters", Sequence(Sequence(Oid("2.16.840.1.101.3.4.3.17"), [0x05, 0x00]), Tlv(0x03, [0x00, .. new byte[1312]])), false, null),
+			("an unknown algorithm", Sequence(Sequence(Oid("1.2.3.4")), Tlv(0x03, [0x00])), false, null)
 		];
 
 		using (Assert.Multiple())
 		{
-			foreach ((string name, byte[] subjectPublicKeyInfo, bool isRsa) in cases)
+			foreach ((string name, byte[] subjectPublicKeyInfo, bool isRsa, Func<byte[], IDisposable>? import) in cases)
 			{
 				SubjectPublicKeyInfo info = SubjectPublicKeyInfo.Decode(subjectPublicKeyInfo);
 				await Assert.That(info.KeyAlgorithm).IsEqualTo(PublicKeyAlgorithm.Unknown).Because(name);
 				await Assert.That(info.GetRsaKeySize()).IsNull().Because(name);
-				await Assert.That(() => SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo)).Throws<Exception>().Because(name);
+
+				if (import is null)
+				{
+					await Assert.That(() => SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo)).Throws<Exception>().Because(name);
+				}
+				else
+				{
+					// SignatureKey supports no key that cannot sign, whatever its parameters.
+					await Assert.That(() => SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo)).Throws<NotSupportedException>().Because(name);
+					await Assert.That(() => import(subjectPublicKeyInfo)).Throws<ArgumentException>().Because(name);
+				}
 
 				if (isRsa)
 				{

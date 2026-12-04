@@ -38,15 +38,16 @@ public sealed class SubjectPublicKeyInfo
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// A type is given only with the parameters that the importers of the package accept, <c>SignatureKey.ImportSubjectPublicKeyInfo</c> of CryptoBase and, for RSA, <see cref="PlatformRsaKey.ImportSubjectPublicKeyInfo" />.
+	/// A type is given only with the parameters that the importers accept: <c>SignatureKey.ImportSubjectPublicKeyInfo</c> of CryptoBase and, for RSA, <see cref="PlatformRsaKey.ImportSubjectPublicKeyInfo" />, for the keys that sign,
+	/// and <see cref="IDerKey{TSelf}.ImportSubjectPublicKeyInfo" /> of the X25519, X448 and ML-KEM types of CryptoBase for the keys that establish keys.
 	/// rsaEncryption gives <see cref="PublicKeyAlgorithm.Rsa" /> with NULL parameters (RFC 4055, Sec. 1.2).
 	/// id-RSASSA-PSS gives <see cref="PublicKeyAlgorithm.RsaPss" /> without parameters, which allow RSASSA-PSS with each hash, or with DER-encoded RSASSA-PSS-params (RFC 4055, Sec. 3.1) that allow <see cref="SignatureAlgorithm.RsaPssSha256" />, <see cref="SignatureAlgorithm.RsaPssSha384" /> or <see cref="SignatureAlgorithm.RsaPssSha512" />:
 	/// SHA-256, SHA-384 or SHA-512 as the hash and the MGF1 hash alike, each hash AlgorithmIdentifier with NULL or absent parameters (Sec. 2.1), a saltLength from 0 to the length of the hash (Sec. 3.3), and the trailer field 1.
 	/// id-ecPublicKey gives <see cref="PublicKeyAlgorithm.EcP256" />, <see cref="PublicKeyAlgorithm.EcP384" /> or <see cref="PublicKeyAlgorithm.EcP521" /> with the namedCurve of P-256, P-384 or P-521 as its parameters (RFC 5480, Sec. 2.1.1.1), and <see cref="PublicKeyAlgorithm.SM2" /> with that of SM2, 1.2.156.10197.1.301.
-	/// id-Ed25519 and id-Ed448 (RFC 8410, Sec. 3), and id-ml-dsa-44, id-ml-dsa-65 and id-ml-dsa-87 (RFC 9881), give their types without parameters.
+	/// id-Ed25519 and id-Ed448 (RFC 8410, Sec. 3), id-ml-dsa-44, id-ml-dsa-65 and id-ml-dsa-87 (RFC 9881), id-alg-ml-kem-512, id-alg-ml-kem-768 and id-alg-ml-kem-1024 (RFC 9935), and id-X25519 and id-X448 (RFC 8410), give their types without parameters.
 	/// </para>
 	/// <para>
-	/// Any other AlgorithmIdentifier gives <see cref="PublicKeyAlgorithm.Unknown" />: another algorithm, such as DSA or X25519, another curve, explicit curve parameters, or one of these algorithms with other parameters.
+	/// Any other AlgorithmIdentifier gives <see cref="PublicKeyAlgorithm.Unknown" />: another algorithm, such as DSA, another curve, explicit curve parameters, or one of these algorithms with other parameters.
 	/// The property reads the AlgorithmIdentifier alone, not <see cref="PublicKey" />, so an importer may still refuse a key of a known type for the key itself, such as an RSA modulus that it does not support or a point that is not on the curve.
 	/// It never throws.
 	/// </para>
@@ -160,6 +161,11 @@ public sealed class SubjectPublicKeyInfo
 			"2.16.840.1.101.3.4.3.17" when parameters.IsEmpty => PublicKeyAlgorithm.MLDsa44,
 			"2.16.840.1.101.3.4.3.18" when parameters.IsEmpty => PublicKeyAlgorithm.MLDsa65,
 			"2.16.840.1.101.3.4.3.19" when parameters.IsEmpty => PublicKeyAlgorithm.MLDsa87,
+			"2.16.840.1.101.3.4.4.1" when parameters.IsEmpty => PublicKeyAlgorithm.MLKem512,
+			"2.16.840.1.101.3.4.4.2" when parameters.IsEmpty => PublicKeyAlgorithm.MLKem768,
+			"2.16.840.1.101.3.4.4.3" when parameters.IsEmpty => PublicKeyAlgorithm.MLKem1024,
+			"1.3.101.110" when parameters.IsEmpty => PublicKeyAlgorithm.X25519,
+			"1.3.101.111" when parameters.IsEmpty => PublicKeyAlgorithm.X448,
 			_ => PublicKeyAlgorithm.Unknown
 		};
 	}

@@ -466,7 +466,7 @@ public class TrustAnchorCertificateValidatorTest
 		}
 	}
 
-	// RFC 5280, Sec. 4.2.1.12: the peer's certificate needs the usage itself, anyExtendedKeyUsage not standing for it; a CA may have either; an empty extension is malformed.
+	// RFC 5280, Sec. 4.2.1.12: the peer's certificate needs the usage itself, anyExtendedKeyUsage standing for it only in S/MIME (RFC 8550, Sec. 4.4.4); a CA may have either; an empty extension is malformed.
 	[Test]
 	[Arguments(new[] { ServerAuthenticationOid }, CertificateUsage.ServerAuthentication, null, null)]
 	[Arguments(new string[0], CertificateUsage.ServerAuthentication, null, null)]
@@ -477,6 +477,10 @@ public class TrustAnchorCertificateValidatorTest
 	[Arguments(new[] { ServerAuthenticationOid }, CertificateUsage.ServerAuthentication, new[] { ServerAuthenticationOid, CodeSigningOid }, null)]
 	[Arguments(new[] { ServerAuthenticationOid }, CertificateUsage.ServerAuthentication, new[] { ClientAuthenticationOid }, CertificateValidationError.NotValidForUsage)]
 	[Arguments(new[] { ClientAuthenticationOid }, CertificateUsage.ClientAuthentication, new[] { ServerAuthenticationOid }, CertificateValidationError.NotValidForUsage)]
+	[Arguments(new[] { EmailProtectionOid }, CertificateUsage.EmailProtection, null, null)]
+	[Arguments(new[] { AnyExtendedKeyUsageOid }, CertificateUsage.EmailProtection, null, null)]
+	[Arguments(new[] { ServerAuthenticationOid }, CertificateUsage.EmailProtection, null, CertificateValidationError.NotValidForUsage)]
+	[Arguments(new[] { EmailProtectionOid }, CertificateUsage.EmailProtection, new[] { ServerAuthenticationOid }, CertificateValidationError.NotValidForUsage)]
 	public async Task ChecksTheExtendedKeyUsage(string[] leafPurposes, CertificateUsage usage, string[]? caPurposes, CertificateValidationError? error)
 	{
 		using Authority root = Authority.CreateRoot();
@@ -934,7 +938,8 @@ public class TrustAnchorCertificateValidatorTest
 		byte[] secp256k1 = Sequence(Sequence(Oid("1.2.840.10045.2.1"), Oid("1.3.132.0.10")), Tlv(0x03, [0x00, 0x04, .. new byte[64]]));
 		byte[] explicitCurve = Sequence(Sequence(Oid("1.2.840.10045.2.1"), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00, 0x04, .. new byte[64]]));
 		byte[] dsa = Sequence(Sequence(Oid("1.2.840.10040.4.1"), Sequence([0x02, 0x01, 0x03], [0x02, 0x01, 0x05], [0x02, 0x01, 0x07])), Tlv(0x03, [0x00, 0x02, 0x01, 0x09]));
-		byte[] x448 = Sequence(Sequence(Oid("1.3.101.111")), Tlv(0x03, [0x00, .. new byte[56]]));
+		// X448 with parameters, which RFC 8410 requires to be absent, so that the key is unsupported rather than one that establishes keys.
+		byte[] x448 = Sequence(Sequence(Oid("1.3.101.111"), [0x05, 0x00]), Tlv(0x03, [0x00, .. new byte[56]]));
 		using EcdsaP384 p384 = EcdsaP384.GenerateKey();
 		using SM2Key sm2 = SM2Key.GenerateKey();
 

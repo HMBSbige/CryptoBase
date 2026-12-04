@@ -64,5 +64,47 @@ public enum PublicKeyAlgorithm
 	/// <summary>
 	/// An ML-DSA-87 key (RFC 9881).
 	/// </summary>
-	MLDsa87 = 11
+	MLDsa87 = 11,
+
+	/// <summary>
+	/// An ML-KEM-512 key (RFC 9935), which encapsulates keys and cannot sign.
+	/// </summary>
+	MLKem512 = 12,
+
+	/// <summary>
+	/// An ML-KEM-768 key (RFC 9935), which encapsulates keys and cannot sign.
+	/// </summary>
+	MLKem768 = 13,
+
+	/// <summary>
+	/// An ML-KEM-1024 key (RFC 9935), which encapsulates keys and cannot sign.
+	/// </summary>
+	MLKem1024 = 14,
+
+	/// <summary>
+	/// An X25519 key (RFC 8410), which agrees on keys and cannot sign.
+	/// </summary>
+	X25519 = 15,
+
+	/// <summary>
+	/// An X448 key (RFC 8410), which agrees on keys and cannot sign.
+	/// </summary>
+	X448 = 16
+}
+
+internal static class PublicKeyAlgorithmExtensions
+{
+	extension(PublicKeyAlgorithm algorithm)
+	{
+		// A key that encapsulates or agrees on keys, so that it cannot sign: its name, the length of its subjectPublicKey (FIPS 203, Sec. 8; RFC 7748, Sec. 5) and the key usage that it needs (RFC 9935, Sec. 5; RFC 8410, Sec. 5); null for any other key.
+		public (string Name, int Length, X509KeyUsageFlags KeyUsage)? EstablishmentKey => algorithm switch
+		{
+			PublicKeyAlgorithm.MLKem512 => ("ML-KEM-512", 800, X509KeyUsageFlags.KeyEncipherment),
+			PublicKeyAlgorithm.MLKem768 => ("ML-KEM-768", 1184, X509KeyUsageFlags.KeyEncipherment),
+			PublicKeyAlgorithm.MLKem1024 => ("ML-KEM-1024", 1568, X509KeyUsageFlags.KeyEncipherment),
+			PublicKeyAlgorithm.X25519 => ("X25519", 32, X509KeyUsageFlags.KeyAgreement),
+			PublicKeyAlgorithm.X448 => ("X448", 56, X509KeyUsageFlags.KeyAgreement),
+			_ => null
+		};
+	}
 }

@@ -39,6 +39,7 @@
     <EmbeddedResource Include="Kems/MLKem/Rfc9935/*.pem" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Rsa/Vectors/*.txt" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="X509/Rfc9881/*.pem" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="X509/Rfc9935/*.pem" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="X509/SM2/*.pem" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 

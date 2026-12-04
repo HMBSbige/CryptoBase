@@ -26,7 +26,7 @@ public sealed class CertificateValidationContext
 			throw new ArgumentException("The presented certificates must include at least one certificate and no null.", nameof(presentedCertificates));
 		}
 
-		if (usage is not (CertificateUsage.ServerAuthentication or CertificateUsage.ClientAuthentication))
+		if (!Enum.IsDefined(usage))
 		{
 			throw new ArgumentOutOfRangeException(nameof(usage), usage, "The usage is not defined.");
 		}
@@ -49,8 +49,24 @@ public sealed class CertificateValidationContext
 	/// <summary>
 	/// Gets the DNS name or IP address that the certificate must identify, or <see langword="null" /> for the validator to check no identity.
 	/// </summary>
-	/// <remarks><see langword="null" /> does not authenticate the peer: a result that accepts the certificates then says nothing about whom the peer's certificate identifies, so the caller must bind the identity another way, such as a server that authorizes the client's certificate itself or an expected digest from a trusted source.</remarks>
-	public string? HostName { get; init; }
+	/// <remarks>
+	/// <see langword="null" /> does not authenticate the peer: a result that accepts the certificates then says nothing about whom the peer's certificate identifies, so the caller must bind the identity another way, such as a server that authorizes the client's certificate itself or an expected digest from a trusted source.
+	/// S/MIME takes no host name, so <see cref="CertificateUsage.EmailProtection" /> requires <see langword="null" />.
+	/// </remarks>
+	/// <exception cref="ArgumentException">The value set is not <see langword="null" />, and <see cref="Usage" /> is <see cref="CertificateUsage.EmailProtection" />.</exception>
+	public string? HostName
+	{
+		get;
+		init
+		{
+			if (value is not null && Usage is CertificateUsage.EmailProtection)
+			{
+				throw new ArgumentException("S/MIME takes no host name.", nameof(value));
+			}
+
+			field = value;
+		}
+	}
 
 	/// <summary>
 	/// Gets the DER-encoded OCSP response (RFC 6960, Sec. 4.2.1) that the peer presented with its certificates for its own certificate, the first of <see cref="PresentedCertificates" />, or empty, the default, for none.

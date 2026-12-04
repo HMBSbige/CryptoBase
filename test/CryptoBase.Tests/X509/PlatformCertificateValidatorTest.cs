@@ -69,6 +69,7 @@ public class PlatformCertificateValidatorTest
 		{
 			await AssertError(await validator.ValidateAsync(pki.Context(expired, CertificateUsage.ServerAuthentication)), CertificateValidationError.Expired);
 			await AssertError(await validator.ValidateAsync(pki.Context(clientOnly, CertificateUsage.ServerAuthentication)), CertificateValidationError.NotValidForUsage);
+			await AssertError(await validator.ValidateAsync(pki.Context(clientOnly, CertificateUsage.EmailProtection)), CertificateValidationError.NotValidForUsage);
 			await AssertError(await validator.ValidateAsync(new CertificateValidationContext(withoutIntermediate, CertificateUsage.ServerAuthentication)), CertificateValidationError.UntrustedRoot);
 			await AssertError(await new PlatformCertificateValidator().ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication)), CertificateValidationError.UntrustedRoot);
 			await Assert.That((await validator.ValidateAsync(pki.Context(clientOnly, CertificateUsage.ClientAuthentication))).IsValid).IsTrue();
@@ -164,6 +165,7 @@ public class PlatformCertificateValidatorTest
 	[Test]
 	[Arguments(CertificateUsage.ServerAuthentication, ServerAuthenticationOid)]
 	[Arguments(CertificateUsage.ClientAuthentication, ClientAuthenticationOid)]
+	[Arguments(CertificateUsage.EmailProtection, EmailProtectionOid)]
 	public async Task AcceptsAPolicyThatAlreadyAsksForTheUsage(CertificateUsage usage, string eku)
 	{
 		using TestPki pki = new();
@@ -252,6 +254,10 @@ public class PlatformCertificateValidatorTest
 			await Assert.That(() => new CertificateValidationContext([], CertificateUsage.ServerAuthentication)).Throws<ArgumentException>().WithParameterName("presentedCertificates");
 			await Assert.That(() => new CertificateValidationContext([certificate, null!], CertificateUsage.ServerAuthentication)).Throws<ArgumentException>().WithParameterName("presentedCertificates");
 			await Assert.That(() => new CertificateValidationContext([certificate], 0)).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.EmailProtection + 1)).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { HostName = "example.com" }).ThrowsExactly<ArgumentException>().WithParameterName("value");
+			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { HostName = null }.HostName).IsNull();
+			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.ClientAuthentication) { HostName = "example.com" }.HostName).IsEqualTo("example.com");
 			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication) { TimeProvider = null! }).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication).TimeProvider).IsSameReferenceAs(TimeProvider.System);
 			await Assert.That(default(CertificateValidationResult).IsValid).IsFalse();

@@ -31,6 +31,11 @@ public sealed class ExtendedKeyUsage
 	public const string ClientAuthentication = "1.3.6.1.5.5.7.3.2";
 
 	/// <summary>
+	/// The KeyPurposeId id-kp-emailProtection, the purpose of <see cref="CertificateUsage.EmailProtection" />.
+	/// </summary>
+	public const string EmailProtection = "1.3.6.1.5.5.7.3.4";
+
+	/// <summary>
 	/// The KeyPurposeId id-kp-OCSPSigning, with which a certification authority designates a delegated OCSP responder (RFC 6960, Sec. 4.2.2.2).
 	/// </summary>
 	public const string OcspSigning = "1.3.6.1.5.5.7.3.9";

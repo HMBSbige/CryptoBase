@@ -7,6 +7,7 @@ namespace CryptoBase.X509;
 /// <para>
 /// The platform builds the chain from the peer's first certificate, with the others as extra certificates, under a copy of the policy to whose <see cref="X509ChainPolicy.ApplicationPolicy" /> the extended key usage of <see cref="CertificateValidationContext.Usage" /> is added unless it is there already.
 /// The <see cref="X509ChainPolicy.VerificationFlags" /> of the policy apply to every check of the platform, that extended key usage included: <see cref="X509VerificationFlags.IgnoreWrongUsage" />, for example, accepts a certificate without it.
+/// Whether anyExtendedKeyUsage in the peer's certificate stands for the usage is left to the platform; Windows accepts it for <see cref="CertificateUsage.EmailProtection" />.
 /// A host name must be one that the subject alternative name extension identifies, as <see cref="Certificate.MatchHostName" /> specifies, so that every platform matches names alike;
 /// as RFC 9525 requires, the common name of the subject is not used.
 /// The validator checks the host name itself, whether or not the chain is valid, so no flag skips that check.
@@ -67,10 +68,6 @@ public sealed class PlatformCertificateValidator : ICertificateValidator
 	private static readonly TimeSpan PlatformMaxUrlRetrievalTimeout = TimeSpan.FromMinutes(1);
 
 	private static readonly TimeSpan OneMillisecond = TimeSpan.FromMilliseconds(1);
-
-	// id-kp-serverAuth and id-kp-clientAuth, made once with the constructor that skips the friendly-name lookup of Oid(string).
-	private static readonly Oid ServerAuthenticationUsage = new(CertificateUsage.ServerAuthentication.KeyPurposeId, null);
-	private static readonly Oid ClientAuthenticationUsage = new(CertificateUsage.ClientAuthentication.KeyPurposeId, null);
 
 	// Any other status is Unspecified.
 	// Windows alone reports NoIssuanceChainPolicy.
@@ -265,7 +262,7 @@ public sealed class PlatformCertificateValidator : ICertificateValidator
 				policy.ExtraStore.Add(certificates[i]);
 			}
 
-			Oid usage = context.Usage is CertificateUsage.ServerAuthentication ? ServerAuthenticationUsage : ClientAuthenticationUsage;
+			Oid usage = context.Usage.KeyPurpose.Oid;
 
 			if (!Contains(policy.ApplicationPolicy, usage))
 			{

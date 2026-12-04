@@ -16,6 +16,7 @@ internal static class X509TestUtils
 {
 	public const string ServerAuthenticationOid = "1.3.6.1.5.5.7.3.1";
 	public const string ClientAuthenticationOid = "1.3.6.1.5.5.7.3.2";
+	public const string EmailProtectionOid = "1.3.6.1.5.5.7.3.4";
 	public const string Sha256Oid = "2.16.840.1.101.3.4.2.1";
 	public const string Sha384Oid = "2.16.840.1.101.3.4.2.2";
 	public const string Sha512Oid = "2.16.840.1.101.3.4.2.3";

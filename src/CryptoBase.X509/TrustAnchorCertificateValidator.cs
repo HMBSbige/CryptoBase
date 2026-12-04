@@ -26,12 +26,12 @@ namespace CryptoBase.X509;
 /// Every certificate but the trust anchor must have a nonempty issuer name (RFC 5280, Sec. 4.1.2.4), and must mark a policy constraints or inhibit anyPolicy extension critical (RFC 5280, Secs. 4.2.1.11 and 4.2.1.14).
 /// </para>
 /// <para>
-/// Each certificate that issues another in the path must assert keyCertSign if it has a key usage extension (RFC 5280, Sec. 6.1.4 (n)), and must have id-kp-serverAuth or id-kp-clientAuth, as <see cref="CertificateValidationContext.Usage" /> requires, or anyExtendedKeyUsage, if it has an extended key usage extension.
+/// Each certificate that issues another in the path must assert keyCertSign if it has a key usage extension (RFC 5280, Sec. 6.1.4 (n)), and must have id-kp-serverAuth, id-kp-clientAuth or id-kp-emailProtection, as <see cref="CertificateValidationContext.Usage" /> requires, or anyExtendedKeyUsage, if it has an extended key usage extension.
 /// An intermediate certificate must have a basic constraints extension that asserts cA (RFC 5280, Sec. 6.1.4 (k)), and a trust anchor that has one must assert it, critical or not.
 /// The pathLenConstraint of each, the trust anchor's included, and <see cref="MaxPathLength" /> bound the intermediate certificates that are not self-issued (RFC 5280, Sec. 6.1.4 (l) and (m)).
-/// The peer's certificate needs the usage itself if it has an extended key usage extension, which must not be empty; anyExtendedKeyUsage does not stand for it.
+/// The peer's certificate needs the usage itself if it has an extended key usage extension, which must not be empty; anyExtendedKeyUsage stands for it only for <see cref="CertificateUsage.EmailProtection" />, as RFC 8550, Sec. 4.4.4, allows.
 /// It may assert cA, as RFC 5280 allows, so that a certificate that the caller pins may be a CA.
-/// The validator does not check <see cref="Certificate.KeyUsage" /> of the peer's certificate; the caller checks it.
+/// The validator does not check <see cref="Certificate.KeyUsage" /> of the peer's certificate, except for a key that establishes keys, as described below; the caller checks it.
 /// </para>
 /// <para>
 /// Name constraints (RFC 5280, Sec. 4.2.1.10) of every CA of the path, the trust anchor's included, apply to the subject alternative names and the subject of every certificate below it but the self-issued intermediate ones, and, for a certificate without that extension, to the emailAddress attributes of its subject.
@@ -76,6 +76,13 @@ namespace CryptoBase.X509;
 /// and an EC key on the named curve P-256, P-384, P-521 or that of SM2, 1.2.156.10197.1.301.
 /// A key that fails gives <see cref="CertificateValidationError.WeakAlgorithm" />, as does a DSA key;
 /// an EC key with explicit parameters, or a key that the importer does not support, gives <see cref="CertificateValidationError.UnsupportedAlgorithm" />.
+/// </para>
+/// <para>
+/// For <see cref="CertificateUsage.EmailProtection" />, the peer's certificate may instead hold a key that establishes keys, as for S/MIME with CMS (RFC 9629, RFC 9936 and RFC 8418): an ML-KEM key (RFC 9935) or an X25519 or X448 key (RFC 8410), without parameters, as <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> gives them.
+/// The importer is not asked for such a key, which cannot verify; the validator checks the length of the key, or the result is <see cref="CertificateValidationError.Malformed" />,
+/// and, if the certificate has a key usage extension, that it asserts keyEncipherment alone for ML-KEM (RFC 9935, Sec. 5), or keyAgreement with encipherOnly or decipherOnly at most for X25519 and X448 (RFC 8410, Sec. 5), or the result is <see cref="CertificateValidationError.NotValidForUsage" />.
+/// The caller imports the key to use it, with <see cref="IDerKey{TSelf}.ImportSubjectPublicKeyInfo" /> of the key type of CryptoBase, which checks the key itself.
+/// Such a key fails with <see cref="CertificateValidationError.NotValidForUsage" /> in the peer's certificate for another usage, as TLS authenticates a peer by its signature, and in a CA certificate, the trust anchor's included, for every path through it.
 /// </para>
 /// <para>
 /// A host name, if <see cref="CertificateValidationContext.HostName" /> is set, must be identified by the peer's certificate as <see cref="Certificate.MatchHostName" /> describes;
@@ -576,9 +583,15 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	}
 
 	// The key of a SubjectPublicKeyInfo, with PlatformRsaKey for an RSA key that the importer does not support.
-	// Null, with the reason, if neither imports it.
+	// Null, with the reason, if neither imports it, or for a key that establishes keys, which cannot verify, so that the importer is not asked.
 	internal static ISignatureKey? ImportKey(Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, SubjectPublicKeyInfo info, out CertificateValidationError error, out string? message)
 	{
+		if (info.KeyAlgorithm.EstablishmentKey is { Name: var name })
+		{
+			(error, message) = (CertificateValidationError.NotValidForUsage, $"An {name} key cannot sign.");
+			return null;
+		}
+
 		ReadOnlySpan<byte> encoded = info.Encoded.Span;
 
 		try
