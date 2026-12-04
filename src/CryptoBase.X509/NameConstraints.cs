@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text;
 
 namespace CryptoBase.X509;
@@ -27,7 +26,7 @@ internal sealed class NameConstraints
 	{
 		long subtrees = (long)names.DnsNames.Length * (Permitted.DnsNames.Length + Excluded.DnsNames.Length);
 		subtrees += (long)names.IPAddresses.Length * (Permitted.IPAddresses.Length + Excluded.IPAddresses.Length);
-		subtrees += (long)names.Mailboxes.Length * (Permitted.Mailboxes.Length + Excluded.Mailboxes.Length);
+		subtrees += (long)(names.Mailboxes.Length + names.SmtpUtf8Mailboxes.Length) * (Permitted.Mailboxes.Length + Excluded.Mailboxes.Length);
 
 		if (Permitted.DirectoryNames.Length + Excluded.DirectoryNames.Length is 0)
 		{
@@ -93,11 +92,29 @@ internal sealed class NameConstraints
 				return CertificateValidationError.Malformed;
 			}
 
-			bool permitted = Permitted.Mailboxes.Length is 0 || NameSubtrees.ContainsMailbox(Permitted.Mailboxes, valid);
+			bool permitted = Permitted.Mailboxes.Length is 0 || NameSubtrees.ContainsMailbox(Permitted.Mailboxes, valid, excluded: false);
 
-			if (!permitted || NameSubtrees.ContainsMailbox(Excluded.Mailboxes, valid))
+			if (!permitted || NameSubtrees.ContainsMailbox(Excluded.Mailboxes, valid, excluded: true))
 			{
-				text = $"has the email address \"{PathProblem.Escape(valid.LocalPart)}@{valid.Domain}\", which the name constraints of {{1}} {(permitted ? "exclude" : "do not permit")}";
+				text = $"has the email address {PathProblem.Escape(valid.LocalPart)}@{valid.Domain}, which the name constraints of {{1}} {(permitted ? "exclude" : "do not permit")}";
+				return CertificateValidationError.NotValidForUsage;
+			}
+		}
+
+		// RFC 9598, Sec. 6, with RFC 9549, applies rfc822Name subtrees to an SmtpUTF8Mailbox by domain alone, without the local part of either.
+		foreach (Mailbox? mailbox in mailboxes ? names.SmtpUtf8Mailboxes : [])
+		{
+			if (mailbox is not { } valid)
+			{
+				text = "has an SmtpUTF8Mailbox that RFC 9598, Sec. 3, does not allow, which cannot be checked against the name constraints of {1}";
+				return CertificateValidationError.Malformed;
+			}
+
+			bool permitted = Permitted.Mailboxes.Length is 0 || NameSubtrees.ContainsDomain(Permitted.Mailboxes, valid.Domain);
+
+			if (!permitted || NameSubtrees.ContainsDomain(Excluded.Mailboxes, valid.Domain))
+			{
+				text = $"has an SmtpUTF8Mailbox at the domain {valid.Domain}, which the name constraints of {{1}} {(permitted ? "exclude" : "do not permit")}";
 				return CertificateValidationError.NotValidForUsage;
 			}
 		}
@@ -254,11 +271,24 @@ internal sealed class NameSubtrees
 		return false;
 	}
 
-	public static bool ContainsMailbox(MailboxConstraint[] subtrees, Mailbox mailbox)
+	public static bool ContainsMailbox(MailboxConstraint[] subtrees, Mailbox mailbox, bool excluded)
 	{
 		foreach (MailboxConstraint subtree in subtrees)
 		{
-			if (subtree.Permits(mailbox))
+			if (subtree.Contains(mailbox, excluded))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	public static bool ContainsDomain(MailboxConstraint[] subtrees, string domain)
+	{
+		foreach (MailboxConstraint subtree in subtrees)
+		{
+			if (subtree.PermitsDomain(domain))
 			{
 				return true;
 			}
@@ -430,57 +460,21 @@ internal readonly struct DnsNamePattern
 	public bool IsValid { get; }
 }
 
-// An Internet mail address of a certificate: Mailbox = Local-part "@" Domain (RFC 5321, Sec. 4.1.2), whose local part is a Dot-string and whose domain is a DNS name.
-// A quoted local part or an address literal is not supported, and cannot be checked.
-internal readonly record struct Mailbox(string LocalPart, string Domain)
-{
-	// atext (RFC 5322, Sec. 3.2.3).
-	private static readonly SearchValues<char> AtomCharacters = SearchValues.Create("!#$%&'*+-/0123456789=?ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz{|}~");
-
-	public static Mailbox? Parse(string value)
-	{
-		int at = value.IndexOf('@');
-
-		if (at <= 0 || value.IndexOf('@', at + 1) >= 0)
-		{
-			return null;
-		}
-
-		string localPart = value.Substring(0, at);
-		string domain = value.Substring(at + 1);
-		return IsDotString(localPart) && HostName.IsDnsName(domain) ? new Mailbox(localPart, domain) : null;
-	}
-
-	// Dot-string = Atom *("." Atom), Atom = 1*atext.
-	private static bool IsDotString(ReadOnlySpan<char> value)
-	{
-		foreach (Range atom in value.Split('.'))
-		{
-			ReadOnlySpan<char> characters = value[atom];
-
-			if (characters.IsEmpty || characters.ContainsAnyExcept(AtomCharacters))
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-}
-
 // An rfc822Name subtree (RFC 5280, Sec. 4.2.1.10): a mailbox, every mailbox at a host, or with a leading period every mailbox in the domain below it.
 // It is empty for every mailbox.
 internal readonly struct MailboxConstraint
 {
 	private readonly Kind _kind;
-	private readonly string _localPart;
 	private readonly string _domain;
 
-	private MailboxConstraint(Kind kind, string localPart, string domain)
+	// The mailbox of a subtree of one mailbox.
+	private readonly Mailbox _mailbox;
+
+	private MailboxConstraint(Kind kind, string domain, Mailbox mailbox = default)
 	{
 		_kind = kind;
-		_localPart = localPart;
 		_domain = domain;
+		_mailbox = mailbox;
 	}
 
 	private enum Kind
@@ -495,32 +489,38 @@ internal readonly struct MailboxConstraint
 	{
 		if (value.Length is 0)
 		{
-			return new MailboxConstraint(Kind.All, "", "");
+			return new MailboxConstraint(Kind.All, "");
 		}
 
 		if (value.Contains('@'))
 		{
-			return Mailbox.Parse(value) is { } mailbox ? new MailboxConstraint(Kind.Mailbox, mailbox.LocalPart, mailbox.Domain) : null;
+			return Mailbox.Parse(value) is { } mailbox ? new MailboxConstraint(Kind.Mailbox, mailbox.Domain, mailbox) : null;
 		}
 
 		if (value[0] is '.')
 		{
 			string domain = value.Substring(1);
-			return HostName.IsDnsName(domain) ? new MailboxConstraint(Kind.Domain, "", domain) : null;
+			return HostName.IsMailDomain(domain) ? new MailboxConstraint(Kind.Domain, domain) : null;
 		}
 
-		return HostName.IsDnsName(value) ? new MailboxConstraint(Kind.Host, "", value) : null;
+		return HostName.IsMailDomain(value) ? new MailboxConstraint(Kind.Host, value) : null;
 	}
 
-	// The local part matches exactly and the host ignoring the case of ASCII letters, as RFC 5280, Sec. 7.5, compares mail addresses.
-	public bool Permits(Mailbox mailbox)
+	// The host ignoring the case of ASCII letters (RFC 5280, Sec. 7.5) and, in a subtree of one mailbox, the local part:
+	// as written in a permitted subtree, as RFC 5280, Sec. 7.5, and OpenSSL compare it, and in an excluded one by its content, so that quoting does not take a mailbox out of it (RFC 5322, Sec. 3.2.4).
+	public bool Contains(Mailbox mailbox, bool excluded)
+	{
+		return PermitsDomain(mailbox.Domain) && (_kind is not Kind.Mailbox || (excluded ? mailbox.Content == _mailbox.Content : mailbox.LocalPart == _mailbox.LocalPart));
+	}
+
+	// The domain alone, in A-labels, as RFC 9598, Sec. 6, compares an SmtpUTF8Mailbox, without the local part of a subtree that is a mailbox.
+	public bool PermitsDomain(string domain)
 	{
 		return _kind switch
 		{
 			Kind.All => true,
-			Kind.Mailbox => mailbox.LocalPart == _localPart && Ascii.EqualsIgnoreCase(mailbox.Domain, _domain),
-			Kind.Host => Ascii.EqualsIgnoreCase(mailbox.Domain, _domain),
-			_ => mailbox.Domain.Length > _domain.Length && NameSubtrees.IsWithin(mailbox.Domain, _domain)
+			Kind.Mailbox or Kind.Host => Ascii.EqualsIgnoreCase(domain, _domain),
+			_ => domain.Length > _domain.Length && NameSubtrees.IsWithin(domain, _domain)
 		};
 	}
 }
@@ -533,11 +533,12 @@ internal sealed class ConstrainedNames
 	private readonly ReadOnlyMemory<byte> _subject;
 	private readonly ReadOnlyMemory<byte>[] _alternativeDirectoryNames;
 
-	private ConstrainedNames(DnsNamePattern[] dnsNames, ReadOnlyMemory<byte>[] addresses, Mailbox?[] mailboxes, ReadOnlyMemory<byte> subject, ReadOnlyMemory<byte>[] alternativeDirectoryNames, int forms)
+	private ConstrainedNames(DnsNamePattern[] dnsNames, ReadOnlyMemory<byte>[] addresses, Mailbox?[] mailboxes, Mailbox?[] smtpUtf8Mailboxes, ReadOnlyMemory<byte> subject, ReadOnlyMemory<byte>[] alternativeDirectoryNames, int forms)
 	{
 		DnsNames = dnsNames;
 		IPAddresses = addresses;
 		Mailboxes = mailboxes;
+		SmtpUtf8Mailboxes = smtpUtf8Mailboxes;
 		_subject = subject;
 		_alternativeDirectoryNames = alternativeDirectoryNames;
 		_forms = forms;
@@ -550,6 +551,9 @@ internal sealed class ConstrainedNames
 
 	// The mail addresses, or null for one that is not a valid mailbox.
 	public Mailbox?[] Mailboxes { get; }
+
+	// The otherNames of type id-on-SmtpUTF8Mailbox, or null for one that is not a mail address.
+	public Mailbox?[] SmtpUtf8Mailboxes { get; }
 
 	// The directory names: a nonempty subject, then those of the subject alternative name extension.
 	// They are read the first time that directoryName subtrees apply, which few paths have.
@@ -570,28 +574,39 @@ internal sealed class ConstrainedNames
 		if (alternativeName is null)
 		{
 			AddEmailAddresses(certificate.Subject, mailboxes);
-			return new ConstrainedNames([], [], [.. mailboxes], certificate.Subject, [], forms);
+			return new ConstrainedNames([], [], [.. mailboxes], [], certificate.Subject, [], forms);
 		}
 
 		IReadOnlyList<GeneralName> names = alternativeName.Names;
 		List<ReadOnlyMemory<byte>> directoryNames = [];
+		List<Mailbox?> smtpUtf8Mailboxes = [];
 
 		for (int i = 0; i < names.Count; ++i)
 		{
 			GeneralName name = names[i];
 			forms |= 1 << (int)name.Type;
 
-			if (name.Type is GeneralNameType.Rfc822Name)
+			switch (name.Type)
 			{
-				mailboxes.Add(Mailbox.Parse(Encoding.ASCII.GetString(name.Value.Span)));
-			}
-			else if (name.Type is GeneralNameType.DirectoryName)
-			{
-				directoryNames.Add(name.Value);
+				case GeneralNameType.Rfc822Name:
+				{
+					mailboxes.Add(Mailbox.Parse(Encoding.ASCII.GetString(name.Value.Span)));
+					break;
+				}
+				case GeneralNameType.DirectoryName:
+				{
+					directoryNames.Add(name.Value);
+					break;
+				}
+				case GeneralNameType.OtherName when Mailbox.TryReadSmtpUtf8Mailbox(name.Value, out Mailbox? smtpUtf8Mailbox):
+				{
+					smtpUtf8Mailboxes.Add(smtpUtf8Mailbox);
+					break;
+				}
 			}
 		}
 
-		return new ConstrainedNames(alternativeName.DnsNamePatterns, [.. alternativeName.IPAddresses], [.. mailboxes], certificate.Subject, [.. directoryNames], forms);
+		return new ConstrainedNames(alternativeName.DnsNamePatterns, [.. alternativeName.IPAddresses], [.. mailboxes], [.. smtpUtf8Mailboxes], certificate.Subject, [.. directoryNames], forms);
 	}
 
 	private DistinguishedName[] ReadDirectoryNames()

@@ -48,6 +48,9 @@ namespace CryptoBase.X509;
 /// A value that holds a character other than those of ASCII, the CJK Unified Ideographs and Extension A, the Hangul Syllables, Hiragana and Katakana cannot be compared exactly: such a character could become any text, so a name that such a value could put within an excluded subtree fails the path with <see cref="CertificateValidationError.NotValidForUsage" />, unless, in a relative name of one attribute, the characters at the ends of the value that no such character could change differ;
 /// a permitted subtree is matched exactly.
 /// Subtrees of the other forms that are not matched, uniformResourceIdentifier among them, fail a path whose certificates below have a name of that form.
+/// rfc822Name subtrees also apply to an otherName of type id-on-SmtpUTF8Mailbox, by its domain in A-labels alone, without the local part of either (RFC 9598, Sec. 6); one that RFC 9598, Sec. 3, does not allow, such as one with an ASCII local part, a byte order mark or an uppercase letter in its domain, fails the path with <see cref="CertificateValidationError.Malformed" />.
+/// The domain of a mail address or an rfc822Name subtree holds letters, digits and hyphens alone (RFC 5321, Sec. 4.1.2), and no label with "--" in its third and fourth positions but an A-label (RFC 9598, Sec. 4; RFC 5890, Sec. 2.3.1), which is known by its prefix "xn--" and not decoded: one with an underscore, which a dNSName may have, or another such label is not valid.
+/// A subtree of one mailbox compares the local part as written if it is permitted, as RFC 5280, Sec. 7.5, and OpenSSL do, and if it is excluded also by its content, without the quotes and the backslashes of quoted pairs, the same mailbox (RFC 5322, Sec. 3.2.4), so that quoting does not take a mailbox out of it.
 /// The peer's certificate must not have the extension.
 /// </para>
 /// <para>

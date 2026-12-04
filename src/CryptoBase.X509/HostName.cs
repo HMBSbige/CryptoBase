@@ -76,6 +76,27 @@ internal union HostName(string, byte[])
 		}
 	}
 
+	// A domain of a mail address (RFC 5321, Sec. 4.1.2): a DNS name of letters, digits and hyphens, without the underscores that IsDnsName allows in host names; address literals are not supported.
+	// RFC 9598, Sec. 4, also holds the domains of mail addresses in certificates to IDNA2008, so each label is an A-label or an NR-LDH label, which has no "--" in its third and fourth positions (RFC 5890, Sec. 2.3.1).
+	// An A-label is known by its prefix "xn--" alone, as it is compared as written and not decoded.
+	public static bool IsMailDomain(ReadOnlySpan<char> name)
+	{
+		if (!IsDnsName(name) || name.Contains('_'))
+		{
+			return false;
+		}
+
+		foreach (Range label in name.Split('.'))
+		{
+			if (name[label] is [_, _, '-', '-', ..] and not ['x' or 'X', 'n' or 'N', ..])
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	// Labels that are not ASCII to A-labels, with the platform's IDNA conversion, or null if one is not a label that the conversion accepts and leaves as it is.
 	// The other rules of IDNA2008 for U-labels (RFC 5890, Sec. 2.3.2.1), such as its Bidi rule, its contextual rules and the code points that it disallows, are not checked.
 	// The conversion maps characters, such as upper-case letters, before it encodes them, and the mapping depends on the platform's Unicode version and its globalization mode.

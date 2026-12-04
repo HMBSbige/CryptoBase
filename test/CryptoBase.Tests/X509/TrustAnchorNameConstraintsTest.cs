@@ -55,6 +55,36 @@ public class TrustAnchorNameConstraintsTest
 		yield return () => ("an asterisk is literal", [Rfc822Name("*@example.com")], null, [Rfc822Name("user@example.com")], CertificateValidationError.NotValidForUsage);
 		yield return () => ("an excluded mailbox", null, [Rfc822Name("bad@example.com")], [Rfc822Name("bad@example.com")], CertificateValidationError.NotValidForUsage);
 		yield return () => ("an address that is not a mailbox", [Rfc822Name("example.com")], null, [Rfc822Name("bad@address@example.com")], CertificateValidationError.Malformed);
+		yield return () => ("a mailbox at a domain with an underscore", [Rfc822Name(".example.com")], null, [Rfc822Name("user@mail_box.example.com")], CertificateValidationError.Malformed);
+		yield return () => ("a mailbox at a reserved LDH label, which RFC 9598 forbids", [Rfc822Name(".example.com")], null, [Rfc822Name("user@ab--cd.example.com")], CertificateValidationError.Malformed);
+		yield return () => ("a mailbox at an A-label in uppercase", [Rfc822Name("xn--bcher-kva.example")], null, [Rfc822Name("user@XN--bcher-kva.example")], null);
+		yield return () => ("a quoted local part with \"@\" at the permitted host", [Rfc822Name("example.com")], null, [Rfc822Name("\"a@b\"@example.com")], null);
+		yield return () => ("the quoted form of an excluded mailbox", null, [Rfc822Name("bad@example.com")], [Rfc822Name("\"b\\ad\"@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return () => ("the quoted form of a permitted mailbox", [Rfc822Name("root@example.com")], null, [Rfc822Name("\"root\"@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return () => ("a quoted local part with a DQUOTE that is not quoted", [Rfc822Name("example.com")], null, [Rfc822Name("\"a\"b\"@example.com")], CertificateValidationError.Malformed);
+
+		// rfc822Name subtrees also constrain an SmtpUTF8Mailbox, by its domain in A-labels alone, without the local part of either (RFC 9598, Sec. 6).
+		yield return () => ("SmtpUTF8Mailbox at the permitted host", [Rfc822Name("EXAMPLE.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
+		yield return () => ("SmtpUTF8Mailbox with a quoted local part", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"\u674E \u660E\"@example.com")], null);
+		yield return () => ("SmtpUTF8Mailbox with an uppercase letter in its domain, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser@Example.com")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox with a byte order mark, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\uFEFFuser@example.com")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox with a quoted ASCII local part, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"a b\"@example.com")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox with a quoted pair of a character beyond ASCII, which RFC 6531 does not allow", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"\\\u00FC\"@example.com")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox at another host", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.net")], CertificateValidationError.NotValidForUsage);
+		yield return () => ("SmtpUTF8Mailbox in the permitted domain", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@mail.example.com")], null);
+		yield return () => ("SmtpUTF8Mailbox at the host of the permitted domain", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return () => ("SmtpUTF8Mailbox at the host of a permitted mailbox", [Rfc822Name("root@example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
+		yield return () => ("SmtpUTF8Mailbox at a permitted A-label host", [Rfc822Name("xn--bcher-kva.example")], null, [SmtpUtf8Mailbox("\u00FCser@xn--bcher-kva.example")], null);
+		yield return () => ("SmtpUTF8Mailbox at a U-label host, which RFC 9598 forbids", [Rfc822Name("xn--bcher-kva.example")], null, [SmtpUtf8Mailbox("\u00FCser@b\u00FCcher.example")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox with an ASCII local part, which RFC 9598 forbids, at the host of a permitted mailbox", [Rfc822Name("root@example.com")], null, [SmtpUtf8Mailbox("anyone@example.com")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox outside an excluded rfc822Name subtree", null, [Rfc822Name("example.net")], [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
+		yield return () => ("SmtpUTF8Mailbox at the host of an excluded mailbox", null, [Rfc822Name("root@example.com")], [SmtpUtf8Mailbox("\u00FCser@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return () => ("SmtpUTF8Mailbox that is not a mail address", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox whose local part is not a Dot-string", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FC ser@example.com")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox at a domain with an underscore", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@mail_box.example.com")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox at a reserved LDH label, which RFC 9598 forbids", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@ab--cd.example.com")], CertificateValidationError.Malformed);
+		yield return () => ("SmtpUTF8Mailbox without an rfc822Name subtree", [DnsName("example.com")], null, [DnsName("example.com"), SmtpUtf8Mailbox("\u00FCser@example.com")], null);
+		yield return () => ("otherName of another type under an rfc822Name subtree", [Rfc822Name("example.com")], null, [OtherName()], null);
 
 		// The forms that the validator does not match fail a name of that form, and only a name of that form.
 		yield return () => ("excluded otherName and an otherName", [DnsName("example.com")], [OtherName()], [DnsName("example.com"), OtherName()], CertificateValidationError.NotValidForUsage);
@@ -97,6 +127,7 @@ public class TrustAnchorNameConstraintsTest
 		yield return () => ("IP subtree with a mask that is not contiguous", Sequence(Tlv(0xA0, Sequence(Tlv(0x87, [192, 0, 2, 0, 255, 0, 255, 0])))));
 		yield return () => ("IP subtree with a mask of a gap", Sequence(Tlv(0xA0, Sequence(Tlv(0x87, [192, 0, 2, 0, 255, 255, 0xF4, 0])))));
 		yield return () => ("rfc822 subtree of two at signs", Sequence(Tlv(0xA0, Sequence(Rfc822Name("invalid@invalid@example.com")))));
+		yield return () => ("rfc822 subtree with an underscore", Sequence(Tlv(0xA0, Sequence(Rfc822Name(".mail_box.example.com")))));
 		yield return () => ("no lists", Sequence());
 		yield return () => ("an empty list", Sequence(Tlv(0xA0)));
 		yield return () => ("both lists empty", Sequence(Tlv(0xA0), Tlv(0xA1)));

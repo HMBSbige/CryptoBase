@@ -326,6 +326,12 @@ internal static class TestPki
 		return Tlv(0xA0, Oid("1.3.6.1.4.1.55738.666.3"), Tlv(0xA0, [0x05, 0x00]));
 	}
 
+	// An otherName of type id-on-SmtpUTF8Mailbox, whose value is a UTF8String (RFC 9598, Sec. 3).
+	public static byte[] SmtpUtf8Mailbox(string mailbox)
+	{
+		return Tlv(0xA0, Oid("1.3.6.1.5.5.7.8.9"), Tlv(0xA0, Tlv(0x0C, System.Text.Encoding.UTF8.GetBytes(mailbox))));
+	}
+
 	// An iPAddress subtree in CIDR notation, such as 192.0.2.0/24: the address and the mask.
 	public static byte[] IPAddressRange(string range)
 	{
