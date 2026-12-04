@@ -42,7 +42,7 @@ public sealed class SubjectPublicKeyInfo
 	/// rsaEncryption gives <see cref="PublicKeyAlgorithm.Rsa" /> with NULL parameters (RFC 4055, Sec. 1.2).
 	/// id-RSASSA-PSS gives <see cref="PublicKeyAlgorithm.RsaPss" /> without parameters, which allow RSASSA-PSS with each hash, or with DER-encoded RSASSA-PSS-params (RFC 4055, Sec. 3.1) that allow <see cref="SignatureAlgorithm.RsaPssSha256" />, <see cref="SignatureAlgorithm.RsaPssSha384" /> or <see cref="SignatureAlgorithm.RsaPssSha512" />:
 	/// SHA-256, SHA-384 or SHA-512 as the hash and the MGF1 hash alike, each hash AlgorithmIdentifier with NULL or absent parameters (Sec. 2.1), a saltLength from 0 to the length of the hash (Sec. 3.3), and the trailer field 1.
-	/// id-ecPublicKey gives <see cref="PublicKeyAlgorithm.EcdsaP256" />, <see cref="PublicKeyAlgorithm.EcdsaP384" /> or <see cref="PublicKeyAlgorithm.EcdsaP521" /> with the namedCurve of P-256, P-384 or P-521 as its parameters (RFC 5480, Sec. 2.1.1.1), and <see cref="PublicKeyAlgorithm.SM2" /> with that of SM2, 1.2.156.10197.1.301.
+	/// id-ecPublicKey gives <see cref="PublicKeyAlgorithm.EcP256" />, <see cref="PublicKeyAlgorithm.EcP384" /> or <see cref="PublicKeyAlgorithm.EcP521" /> with the namedCurve of P-256, P-384 or P-521 as its parameters (RFC 5480, Sec. 2.1.1.1), and <see cref="PublicKeyAlgorithm.SM2" /> with that of SM2, 1.2.156.10197.1.301.
 	/// id-Ed25519 and id-Ed448 (RFC 8410, Sec. 3), and id-ml-dsa-44, id-ml-dsa-65 and id-ml-dsa-87 (RFC 9881), give their types without parameters.
 	/// </para>
 	/// <para>
@@ -151,9 +151,9 @@ public sealed class SubjectPublicKeyInfo
 		{
 			AlgorithmIdentifier.RsaEncryptionOid when parameters is [0x05, 0x00] => PublicKeyAlgorithm.Rsa,
 			AlgorithmIdentifier.RsassaPssOid when AllowsRsassaPss(parameters) => PublicKeyAlgorithm.RsaPss,
-			ECPublicKeyOid when parameters.SequenceEqual(P256) => PublicKeyAlgorithm.EcdsaP256,
-			ECPublicKeyOid when parameters.SequenceEqual(P384) => PublicKeyAlgorithm.EcdsaP384,
-			ECPublicKeyOid when parameters.SequenceEqual(P521) => PublicKeyAlgorithm.EcdsaP521,
+			ECPublicKeyOid when parameters.SequenceEqual(P256) => PublicKeyAlgorithm.EcP256,
+			ECPublicKeyOid when parameters.SequenceEqual(P384) => PublicKeyAlgorithm.EcP384,
+			ECPublicKeyOid when parameters.SequenceEqual(P521) => PublicKeyAlgorithm.EcP521,
 			ECPublicKeyOid when parameters.SequenceEqual(SM2) => PublicKeyAlgorithm.SM2,
 			"1.3.101.112" when parameters.IsEmpty => PublicKeyAlgorithm.Ed25519,
 			"1.3.101.113" when parameters.IsEmpty => PublicKeyAlgorithm.Ed448,

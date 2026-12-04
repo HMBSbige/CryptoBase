@@ -168,7 +168,7 @@ public static class CertificateAlgorithmPolicy
 			}
 			case SubjectPublicKeyInfo.ECPublicKeyOid:
 			{
-				if (info.KeyAlgorithm is PublicKeyAlgorithm.EcdsaP256 or PublicKeyAlgorithm.EcdsaP384 or PublicKeyAlgorithm.EcdsaP521 or PublicKeyAlgorithm.SM2)
+				if (info.KeyAlgorithm is PublicKeyAlgorithm.EcP256 or PublicKeyAlgorithm.EcP384 or PublicKeyAlgorithm.EcP521 or PublicKeyAlgorithm.SM2)
 				{
 					break;
 				}

@@ -3,6 +3,7 @@ namespace CryptoBase.X509;
 /// <summary>
 /// Identifies the type of a public key, as <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> gives it: the algorithm and, for an EC key, the curve.
 /// </summary>
+/// <remarks>id-ecPublicKey serves ECDSA and ECDH alike (RFC 5480, Sec. 2.1.1), so the member names the curve.</remarks>
 public enum PublicKeyAlgorithm
 {
 	/// <summary>
@@ -21,19 +22,19 @@ public enum PublicKeyAlgorithm
 	RsaPss = 2,
 
 	/// <summary>
-	/// An EC key on the curve P-256, secp256r1 (RFC 5480, Sec. 2.1.1.1).
+	/// An EC key on the curve P-256, secp256r1 (RFC 5480, Sec. 2.1.1.1), for ECDSA or ECDH.
 	/// </summary>
-	EcdsaP256 = 3,
+	EcP256 = 3,
 
 	/// <summary>
-	/// An EC key on the curve P-384, secp384r1 (RFC 5480, Sec. 2.1.1.1).
+	/// An EC key on the curve P-384, secp384r1 (RFC 5480, Sec. 2.1.1.1), for ECDSA or ECDH.
 	/// </summary>
-	EcdsaP384 = 4,
+	EcP384 = 4,
 
 	/// <summary>
-	/// An EC key on the curve P-521, secp521r1 (RFC 5480, Sec. 2.1.1.1).
+	/// An EC key on the curve P-521, secp521r1 (RFC 5480, Sec. 2.1.1.1), for ECDSA or ECDH.
 	/// </summary>
-	EcdsaP521 = 5,
+	EcP521 = 5,
 
 	/// <summary>
 	/// An EC key on the curve of SM2, 1.2.156.10197.1.301 (GB/T 35275-2017).
