@@ -2,6 +2,7 @@ using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
+using CryptoBase.Tests.Signatures.Ecdsa;
 using CryptoBase.X509;
 using System.Formats.Asn1;
 using System.Numerics;
@@ -14,7 +15,6 @@ namespace CryptoBase.Tests.X509;
 public class CertificateAlgorithmPolicyTest
 {
 	private const string RsassaPssOid = "1.2.840.113549.1.1.10";
-	private const string ECPublicKeyOid = "1.2.840.10045.2.1";
 	private const string Md2Oid = "1.2.840.113549.2.2";
 	private const string Md4Oid = "1.2.840.113549.2.4";
 	private const string Md5Oid = "1.2.840.113549.2.5";
@@ -93,10 +93,10 @@ public class CertificateAlgorithmPolicyTest
 			("id-RSASSA-PSS with MGF1 of another hash", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(maskHash: Sha384Oid)), true),
 			("id-RSASSA-PSS with a salt longer than the hash", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(saltLength: 33)), true),
 			("id-RSASSA-PSS with trailer field 2", RsaSubjectPublicKeyInfo(modulus, exponent, RsassaPssIdentifier(trailerField: 2)), true),
-			("secp256k1", Sequence(Sequence(Oid(ECPublicKeyOid), Oid("1.3.132.0.10")), Tlv(0x03, [0x00], point)), false),
-			("explicit curve", Sequence(Sequence(Oid(ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00], point)), false),
-			("id-ecPublicKey without parameters", Sequence(Sequence(Oid(ECPublicKeyOid)), Tlv(0x03, [0x00], point)), false),
-			("id-ecPublicKey with NULL parameters", Sequence(Sequence(Oid(ECPublicKeyOid), [0x05, 0x00]), Tlv(0x03, [0x00], point)), false),
+			("secp256k1", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Oid("1.3.132.0.10")), Tlv(0x03, [0x00], point)), false),
+			("explicit curve", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00], point)), false),
+			("id-ecPublicKey without parameters", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid)), Tlv(0x03, [0x00], point)), false),
+			("id-ecPublicKey with NULL parameters", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), [0x05, 0x00]), Tlv(0x03, [0x00], point)), false),
 			("P-256 as the algorithm", Sequence(Sequence(Oid("1.2.840.10045.3.1.7")), Tlv(0x03, [0x00], point)), false),
 			("DSA", Sequence(Sequence(Oid("1.2.840.10040.4.1"), Sequence([0x02, 0x01, 0x03], [0x02, 0x01, 0x05], [0x02, 0x01, 0x07])), Tlv(0x03, [0x00, 0x02, 0x01, 0x09])), false),
 			("X25519", Sequence(Sequence(Oid("1.3.101.110")), Tlv(0x03, [0x00], edPoint)), false),
@@ -533,9 +533,9 @@ public class CertificateAlgorithmPolicyTest
 			("P-384", ExportSubjectPublicKeyInfo(p384), true),
 			("P-521", ExportSubjectPublicKeyInfo(p521), true),
 			("SM2", ReadCertificate("sm2-leaf.pem").PublicKeyInfo.Encoded.ToArray(), true),
-			("secp256k1", Sequence(Sequence(Oid(ECPublicKeyOid), Oid("1.3.132.0.10")), Tlv(0x03, [0x00], point)), false),
-			("explicit curve", Sequence(Sequence(Oid(ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00], point)), false),
-			("id-ecPublicKey without parameters", Sequence(Sequence(Oid(ECPublicKeyOid)), Tlv(0x03, [0x00], point)), false),
+			("secp256k1", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Oid("1.3.132.0.10")), Tlv(0x03, [0x00], point)), false),
+			("explicit curve", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00], point)), false),
+			("id-ecPublicKey without parameters", Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid)), Tlv(0x03, [0x00], point)), false),
 			("DSA", Dsa(), false),
 			("Ed25519", ExportSubjectPublicKeyInfo(ed25519), true),
 			("ML-DSA-44", ReadCertificate("rfc9881-mldsa44.pem").PublicKeyInfo.Encoded.ToArray(), true),
@@ -599,8 +599,6 @@ public class CertificateAlgorithmPolicyTest
 
 	private static Certificate ReadCertificate(string file)
 	{
-		using Stream stream = typeof(CertificateAlgorithmPolicyTest).Assembly.GetManifestResourceStream(file) ?? throw new FileNotFoundException($"The certificate '{file}' is not embedded.", file);
-		using StreamReader reader = new(stream);
-		return Certificate.DecodePem(reader.ReadToEnd());
+		return Certificate.DecodePem(ReadResource(file));
 	}
 }

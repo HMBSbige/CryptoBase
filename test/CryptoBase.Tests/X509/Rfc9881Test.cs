@@ -2,9 +2,9 @@ using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.MLDsa;
 using CryptoBase.X509;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using static CryptoBase.Tests.TestUtils;
+using static CryptoBase.Tests.X509.X509TestUtils;
 
 namespace CryptoBase.Tests.X509;
 
@@ -23,11 +23,11 @@ public class Rfc9881Test
 	[MethodDataSource(nameof(Examples))]
 	public async Task CertificatesDecodeAndVerify(string file, Type type, SignatureAlgorithm algorithm)
 	{
-		string text = ReadExample(file);
+		string text = ReadResource(file);
 		Certificate certificate = Certificate.DecodePem(text);
-		byte[] subjectPublicKeyInfo = Block(text, "PUBLIC KEY");
+		byte[] subjectPublicKeyInfo = PemBlock(text, "PUBLIC KEY");
 		using ISignatureKey publicKey = SignatureKey.ImportSubjectPublicKeyInfo(certificate.PublicKeyInfo.Encoded.Span);
-		using ISignatureKey privateKey = SignatureKey.ImportPkcs8PrivateKey(Block(text, "PRIVATE KEY"));
+		using ISignatureKey privateKey = SignatureKey.ImportPkcs8PrivateKey(PemBlock(text, "PRIVATE KEY"));
 		CertificateExtension keyUsage = certificate.Extensions.Single(static extension => extension.Oid == "2.5.29.15");
 
 		using (Assert.Multiple())
@@ -58,7 +58,7 @@ public class Rfc9881Test
 	[MethodDataSource(nameof(Examples))]
 	public async Task TamperedCertificatesFailVerification(string file, Type type, SignatureAlgorithm algorithm)
 	{
-		Certificate certificate = Certificate.DecodePem(ReadExample(file));
+		Certificate certificate = Certificate.DecodePem(ReadResource(file));
 		using ISignatureKey publicKey = SignatureKey.ImportSubjectPublicKeyInfo(certificate.PublicKeyInfo.Encoded.Span);
 		byte[] tamperedSubject = FlipLastSubjectByte(certificate);
 		byte[] tamperedSignature = certificate.Encoded.ToArray();
@@ -78,10 +78,10 @@ public class Rfc9881Test
 	[MethodDataSource(nameof(Examples))]
 	public async Task ExampleKeysSignCertificates(string file, Type type, SignatureAlgorithm algorithm)
 	{
-		string text = ReadExample(file);
+		string text = ReadResource(file);
 		Certificate example = Certificate.DecodePem(text);
-		using ISignatureKey privateKey = SignatureKey.ImportPkcs8PrivateKey(Block(text, "PRIVATE KEY"));
-		using ISignatureKey publicKey = SignatureKey.ImportSubjectPublicKeyInfo(Block(text, "PUBLIC KEY"));
+		using ISignatureKey privateKey = SignatureKey.ImportPkcs8PrivateKey(PemBlock(text, "PRIVATE KEY"));
+		using ISignatureKey publicKey = SignatureKey.ImportSubjectPublicKeyInfo(PemBlock(text, "PUBLIC KEY"));
 
 		Certificate certificate = new CertificateBuilder(example.Subject.Span).CreateSelfSigned(privateKey, algorithm, example.NotBefore, example.NotAfter);
 
@@ -102,20 +102,5 @@ public class Rfc9881Test
 		byte[] tampered = certificate.Encoded.ToArray();
 		tampered[subject + certificate.Subject.Length - 1] ^= 1;
 		return tampered;
-	}
-
-	private static string ReadExample(string file)
-	{
-		using Stream stream = typeof(Rfc9881Test).Assembly.GetManifestResourceStream(file) ?? throw new FileNotFoundException($"The RFC 9881 example '{file}' is not embedded.", file);
-		using StreamReader reader = new(stream);
-		return reader.ReadToEnd();
-	}
-
-	// The DER of the one PEM block with the label.
-	private static byte[] Block(string text, string label)
-	{
-		string block = text.Substring(text.IndexOf($"-----BEGIN {label}-----", StringComparison.Ordinal));
-		PemFields fields = PemEncoding.Find(block);
-		return Convert.FromBase64String(block[fields.Base64Data]);
 	}
 }

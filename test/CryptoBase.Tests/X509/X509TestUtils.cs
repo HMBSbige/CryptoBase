@@ -56,6 +56,14 @@ internal static class X509TestUtils
 		return new X500DistinguishedName(distinguishedName).RawData;
 	}
 
+	// The DER of the first PEM block with the label.
+	public static byte[] PemBlock(string text, string label)
+	{
+		string block = text.Substring(text.IndexOf($"-----BEGIN {label}-----", StringComparison.Ordinal));
+		PemFields fields = PemEncoding.Find(block);
+		return Convert.FromBase64String(block[fields.Base64Data]);
+	}
+
 	// A Name of one common name whose value has the string type of tag, which X500DistinguishedName chooses by itself.
 	public static byte[] CommonName(byte tag, string value)
 	{

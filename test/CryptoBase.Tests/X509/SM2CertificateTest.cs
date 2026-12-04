@@ -2,6 +2,7 @@ using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.SM2;
+using CryptoBase.Tests.Signatures.Ecdsa;
 using CryptoBase.X509;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -21,7 +22,6 @@ namespace CryptoBase.Tests.X509;
 public class SM2CertificateTest
 {
 	private const string SM2SM3Oid = "1.2.156.10197.1.501";
-	private const string ECPublicKeyOid = "1.2.840.10045.2.1";
 	private const string SM2CurveOid = "1.2.156.10197.1.301";
 
 	private static readonly DateTimeOffset ValidTime = new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -50,7 +50,7 @@ public class SM2CertificateTest
 			foreach (Certificate certificate in (Certificate[])[root, intermediate, leaf, EmptyIdLeaf])
 			{
 				await Assert.That(certificate.SignatureAlgorithm.Encoded).IsEquivalentTo(identifier, CollectionOrdering.Matching);
-				await Assert.That(certificate.PublicKeyInfo.Algorithm.Oid).IsEqualTo(ECPublicKeyOid);
+				await Assert.That(certificate.PublicKeyInfo.Algorithm.Oid).IsEqualTo(EcdsaTestUtils.ECPublicKeyOid);
 				await Assert.That(certificate.PublicKeyInfo.Algorithm.Parameters).IsEquivalentTo(Oid(SM2CurveOid), CollectionOrdering.Matching);
 			}
 
@@ -145,9 +145,9 @@ public class SM2CertificateTest
 		using SM2Key intermediateKey = SM2Key.GenerateKey();
 		byte[] point = new byte[SM2Key.PublicKeyLength];
 		intermediateKey.ExportPublicKey(point);
-		byte[] onP256 = Sequence(Sequence(Oid(ECPublicKeyOid), Oid("1.2.840.10045.3.1.7")), Tlv(0x03, [0x00, .. point]));
+		byte[] onP256 = Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Oid("1.2.840.10045.3.1.7")), Tlv(0x03, [0x00, .. point]));
 		byte[] curveAsAlgorithm = Sequence(Sequence(Oid(SM2CurveOid)), Tlv(0x03, [0x00, .. point]));
-		byte[] explicitCurve = Sequence(Sequence(Oid(ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00, .. point]));
+		byte[] explicitCurve = Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00, .. point]));
 		Certificate signedBySM2 = root.IssueLeaf();
 		Certificate signedByEcdsa = ecdsaRoot.IssueLeaf();
 		using ISignatureKey ecdsaKey = SignatureKey.ImportSubjectPublicKeyInfo(ecdsaRoot.Certificate.PublicKeyInfo.Encoded.Span);
@@ -214,8 +214,6 @@ public class SM2CertificateTest
 
 	private static Certificate Read(string file)
 	{
-		using Stream stream = typeof(SM2CertificateTest).Assembly.GetManifestResourceStream(file) ?? throw new FileNotFoundException($"The certificate '{file}' is not embedded.", file);
-		using StreamReader reader = new(stream);
-		return Certificate.DecodePem(reader.ReadToEnd());
+		return Certificate.DecodePem(ReadResource(file));
 	}
 }
