@@ -6,7 +6,7 @@ namespace CryptoBase.KeyAgreements.Xdh;
 /// <remarks>
 /// <para>
 /// Every 32-byte value is a valid private key.
-/// It is clamped when used, and <see cref="ExportPrivateKey" /> writes back the bytes that were imported.
+/// It is clamped when used, and <see cref="ExportPrivateKey" /> writes back the bytes that were imported; <see cref="GenerateKey" /> gives a clamped one, as RFC 8410, Appendix A, expects of a PKCS #8 encoding.
 /// The public key and the shared secret are 32-byte little-endian u-coordinates.
 /// </para>
 /// <para>

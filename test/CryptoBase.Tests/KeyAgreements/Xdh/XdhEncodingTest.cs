@@ -35,6 +35,24 @@ internal sealed class XdhEncodingTest<T> where T : class, IKeyAgreement<T>
 		}
 	}
 
+	// RFC 8410, Appendix A, counts an unclamped private key among incorrect keys; RFC 7748, Sec. 5, gives the bits.
+	// A fixed bit of a key drawn at random is wrong with probability 1/2, so 16 keys miss a check that GenerateKey lacks with probability 2^−16.
+	[Test]
+	public async Task GeneratedPrivateKeysAreClamped()
+	{
+		using (Assert.Multiple())
+		{
+			for (int i = 0; i < 16; ++i)
+			{
+				using T key = T.GenerateKey();
+				byte[] privateKey = ExportPrivateKey(key);
+				bool clamped = typeof(T) == typeof(X25519) ? (privateKey[0] & 7) is 0 && (privateKey[^1] & 0xC0) is 0x40 : (privateKey[0] & 3) is 0 && (privateKey[^1] & 0x80) is 0x80;
+
+				await Assert.That(clamped).IsTrue().Because(Convert.ToHexString(privateKey));
+			}
+		}
+	}
+
 	// A public key in another encoding of its u-coordinate keeps that encoding and gives the shared secrets of the canonical one.
 	[Test]
 	public async Task PublicKeysKeepTheirEncoding()

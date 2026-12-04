@@ -49,7 +49,7 @@ internal struct X448Key : IDiffieHellmanKey<X448Key>
 		}
 	}
 
-	// A key that clamps to 4L, drawn with probability 2^−445, is drawn again.
+	// Clamped, as X25519Key.GenerateKey is; a key that clamps to 4L, drawn with probability 2^−445, is drawn again.
 	// If the first draw throws, the key stays as it was.
 	internal void GenerateKey()
 	{
@@ -58,6 +58,7 @@ internal struct X448Key : IDiffieHellmanKey<X448Key>
 		do
 		{
 			SystemRandom.Fill(privateKey.Span);
+			Clamp(privateKey.Span, privateKey.Span);
 		}
 		while (!TrySetKey(privateKey.Span));
 	}

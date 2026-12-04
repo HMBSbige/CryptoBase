@@ -50,10 +50,12 @@ internal struct X25519Key : IDiffieHellmanKey<X25519Key>
 	}
 
 	// If drawing the key throws, the key stays as it was.
+	// Clamped, as RFC 8410, Appendix A, counts an unclamped private key among incorrect keys; imported keys are kept as they are.
 	internal void GenerateKey()
 	{
 		using CryptoBuffer<byte> privateKey = new(stackalloc byte[PrivateKeyLength]);
 		SystemRandom.Fill(privateKey.Span);
+		Clamp(privateKey.Span, privateKey.Span);
 		SetKey(privateKey.Span);
 	}
 

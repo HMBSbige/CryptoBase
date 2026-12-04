@@ -6,7 +6,7 @@ namespace CryptoBase.KeyAgreements.Xdh;
 /// <remarks>
 /// <para>
 /// Every 56-byte value except the eight that clamp to 4L is a valid private key; <see cref="ImportPrivateKey" /> and <see cref="ImportPkcs8PrivateKey" /> throw for those, whose public key would be 0.
-/// A private key is clamped when used, and <see cref="ExportPrivateKey" /> writes back the bytes that were imported.
+/// A private key is clamped when used, and <see cref="ExportPrivateKey" /> writes back the bytes that were imported; <see cref="GenerateKey" /> gives a clamped one, as RFC 8410, Appendix A, expects of a PKCS #8 encoding.
 /// The public key and the shared secret are 56-byte little-endian u-coordinates.
 /// </para>
 /// <para>
