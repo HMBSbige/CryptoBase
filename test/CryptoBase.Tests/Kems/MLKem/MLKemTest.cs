@@ -59,8 +59,8 @@ internal sealed class MLKemTest<T> where T : class, IKem<T>, IDerKey<T>
 			byte[] decapsulationKey = ExportDecapsulationKey(generated);
 			using T fromEncapsulationKey = T.ImportEncapsulationKey(encapsulationKey);
 			using T fromDecapsulationKey = T.ImportDecapsulationKey(decapsulationKey);
-			(byte[] ciphertext, byte[] sharedSecret) = MLKemTestUtils.Encapsulate(generated, message);
-			byte[] importedCiphertext = MLKemTestUtils.Encapsulate(fromEncapsulationKey, message).Ciphertext;
+			(byte[] ciphertext, byte[] sharedSecret) = Encapsulate(generated, message);
+			byte[] importedCiphertext = Encapsulate(fromEncapsulationKey, message).Ciphertext;
 
 			using (Assert.Multiple())
 			{
@@ -146,7 +146,7 @@ internal sealed class MLKemTest<T> where T : class, IKem<T>, IDerKey<T>
 		byte[] encapsulationKey = MLKemReference.EncapsulationKey(seed.AsSpan(0, 32), k, Eta1(k));
 		byte[] encapsulationKeyHash = KeccakReference.Sha3(encapsulationKey, 32);
 		using T peer = T.ImportEncapsulationKey(encapsulationKey);
-		(byte[] ciphertext, byte[] sharedSecret) = MLKemTestUtils.Encapsulate(peer, message);
+		(byte[] ciphertext, byte[] sharedSecret) = Encapsulate(peer, message);
 		byte[] tampered = Flip(ciphertext, 0);
 		byte[] rejected = new byte[T.SharedSecretLength];
 		Xof<Shake256Core>.HashData(Concat(seed.AsSpan(32), tampered), rejected);
@@ -165,7 +165,7 @@ internal sealed class MLKemTest<T> where T : class, IKem<T>, IDerKey<T>
 		byte[] sharedSecretAfterExport = Decapsulate(exportedFirst, ciphertext);
 
 		using T encapsulatedFirst = T.ImportPrivateSeed(seed);
-		(byte[] firstCiphertext, byte[] firstEncapsulatedSecret) = MLKemTestUtils.Encapsulate(encapsulatedFirst, message);
+		(byte[] firstCiphertext, byte[] firstEncapsulatedSecret) = Encapsulate(encapsulatedFirst, message);
 		byte[] decapsulationKeyAfterEncapsulation = ExportDecapsulationKey(encapsulatedFirst);
 
 		using T imported = T.ImportDecapsulationKey(firstDecapsulationKey);

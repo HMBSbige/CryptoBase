@@ -687,7 +687,7 @@ public class MLDsaKernelTest
 		{
 			foreach (int capacity in (int[])[N, N - 1, 100, 7, 1, 0])
 			{
-				List<int> expected = MLDsaReference.RejectSample(source, capacity);
+				List<int> expected = RejectSample(source, capacity);
 				int[] destination = new int[capacity + 16];
 				destination.AsSpan().Fill(Sentinel);
 				int count = kernel.RejectSample(source, destination.AsSpan(0, capacity));
@@ -723,7 +723,7 @@ public class MLDsaKernelTest
 			{
 				foreach (int capacity in (int[])[N, N - 1, 100, 17, 16, 9, 8, 7, 5, 4, 3, 2, 1, 0])
 				{
-					List<int> expected = MLDsaReference.RejectEta(source, capacity, eta);
+					List<int> expected = RejectEta(source, capacity, eta);
 					int[] destination = new int[capacity + 16];
 					destination.AsSpan().Fill(Sentinel);
 					int count = kernel.RejectEta(source, destination.AsSpan(0, capacity), eta);
@@ -965,7 +965,7 @@ public class MLDsaKernelTest
 			random.NextBytes(source.Span);
 			int[] destination = new int[N];
 			int count = kernel.RejectSample(source.Span, destination);
-			await Assert.That(count).IsEqualTo(MLDsaReference.RejectSample(source.Span, N).Count);
+			await Assert.That(count).IsEqualTo(RejectSample(source.Span, N).Count);
 		}
 
 		foreach (int eta in Etas)
@@ -976,7 +976,7 @@ public class MLDsaKernelTest
 				random.NextBytes(source.Span);
 				int[] destination = new int[N];
 				int count = kernel.RejectEta(source.Span, destination, eta);
-				await Assert.That(count).IsEqualTo(MLDsaReference.RejectEta(source.Span, N, eta).Count);
+				await Assert.That(count).IsEqualTo(RejectEta(source.Span, N, eta).Count);
 			}
 		}
 	}

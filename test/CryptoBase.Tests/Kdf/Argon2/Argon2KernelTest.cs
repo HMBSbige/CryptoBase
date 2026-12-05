@@ -9,7 +9,7 @@ public class Argon2KernelTest
 	[Test]
 	public async Task EveryKernelIsListed()
 	{
-		await Assert.That(Argon2KernelCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(TestUtils.ImplementationsOf(typeof(IArgon2Kernel)));
+		await Assert.That(Argon2KernelCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(ImplementationsOf(typeof(IArgon2Kernel)));
 	}
 
 	[Test]

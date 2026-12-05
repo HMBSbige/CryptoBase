@@ -205,7 +205,7 @@ public class MLKemKernelTest
 			foreach (int[] values in Chunks(inputs))
 			{
 				short[] f = values.Select(static x => (short)x).ToArray();
-				int[] expected = values.Select(x => MLKemReference.Compress(x, bits)).ToArray();
+				int[] expected = values.Select(x => Compress(x, bits)).ToArray();
 
 				byte[] destination = new byte[32 * bits + 5];
 				PrepareDestination(destination);
@@ -227,7 +227,7 @@ public class MLKemKernelTest
 			{
 				short[] actual = new short[N];
 				kernel.Decompress(ByteEncode(values, bits), actual, bits);
-				await AssertCongruent(actual, values.Select(y => MLKemReference.Decompress(y, bits)).ToArray());
+				await AssertCongruent(actual, values.Select(y => Decompress(y, bits)).ToArray());
 			}
 		}
 	}
@@ -249,7 +249,7 @@ public class MLKemKernelTest
 		{
 			foreach (int capacity in (int[])[N, N - 1, 1, 7, 0])
 			{
-				List<int> expected = MLKemReference.RejectSample(source, capacity);
+				List<int> expected = RejectSample(source, capacity);
 				short[] destination = new short[capacity + 3];
 				destination.AsSpan().Fill(-1);
 				int count = kernel.RejectSample(source, destination.AsSpan(0, capacity));
@@ -310,7 +310,7 @@ public class MLKemKernelTest
 		{
 			using GuardPageBuffer compressed = new(32 * bits);
 			kernel.Compress(f, compressed.Span, bits);
-			await Assert.That(compressed.Span.ToArray()).IsEquivalentTo(ByteEncode(canonical.Select(x => MLKemReference.Compress(x, bits)).ToArray(), bits), CollectionOrdering.Matching);
+			await Assert.That(compressed.Span.ToArray()).IsEquivalentTo(ByteEncode(canonical.Select(x => Compress(x, bits)).ToArray(), bits), CollectionOrdering.Matching);
 			kernel.Decompress(compressed.Span, new short[N], bits);
 		}
 
@@ -319,7 +319,7 @@ public class MLKemKernelTest
 			using GuardPageBuffer source = new(length);
 			random.NextBytes(source.Span);
 			short[] destination = new short[N];
-			await Assert.That(kernel.RejectSample(source.Span, destination)).IsEqualTo(MLKemReference.RejectSample(source.Span, N).Count);
+			await Assert.That(kernel.RejectSample(source.Span, destination)).IsEqualTo(RejectSample(source.Span, N).Count);
 		}
 
 		foreach (int eta in (int[])[2, 3])
