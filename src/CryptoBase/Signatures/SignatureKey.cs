@@ -124,7 +124,7 @@ public static class SignatureKey
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// The certificate's key must be an EC key on P-256, P-384, P-521 or the curve of SM2, or RSA.
+	/// The certificate's key must be an EC key on P-256, P-384, P-521 or the curve of SM2, or RSA, or on .NET 11 ML-DSA.
 	/// The platform exports it as a PKCS #8 PrivateKeyInfo, which <see cref="ImportPkcs8PrivateKey" /> imports, and the exported encoding is erased after the import.
 	/// The result holds a copy of the private key, so it does not depend on <paramref name="certificate" />.
 	/// </para>
@@ -138,7 +138,7 @@ public static class SignatureKey
 	/// <returns><see langword="true" /> if the platform exports the private key; otherwise, <see langword="false" />.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="certificate" /> is <see langword="null" />.</exception>
 	/// <exception cref="ArgumentException"><paramref name="certificate" /> has no private key.</exception>
-	/// <exception cref="NotSupportedException">The key is neither ECDSA nor RSA, or the platform exports a key that <see cref="ImportPkcs8PrivateKey" /> does not support, such as an EC key that is not on P-256, P-384, P-521 or the curve of SM2.</exception>
+	/// <exception cref="NotSupportedException">The key is not ECDSA or RSA, or on .NET 11 ML-DSA, or the platform exports a key that <see cref="ImportPkcs8PrivateKey" /> does not support, such as an EC key that is not on P-256, P-384, P-521 or the curve of SM2.</exception>
 	/// <exception cref="CryptographicException">The platform cannot open the private key.</exception>
 	public static bool TryImportPrivateKey(X509Certificate2 certificate, [NotNullWhen(true)] out ISignatureKey? key)
 	{
@@ -149,12 +149,19 @@ public static class SignatureKey
 			throw new ArgumentException("The certificate has no private key.", nameof(certificate));
 		}
 
-		using AsymmetricAlgorithm platform = (AsymmetricAlgorithm?)certificate.GetECDsaPrivateKey() ?? certificate.GetRSAPrivateKey() ?? throw new NotSupportedException("Only ECDSA and RSA private keys are supported.");
+		using IDisposable platform = OpenPrivateKey(certificate);
 		byte[] pkcs8;
 
 		try
 		{
-			pkcs8 = platform.ExportPkcs8PrivateKey();
+			pkcs8 = platform switch
+			{
+				AsymmetricAlgorithm algorithm => algorithm.ExportPkcs8PrivateKey(),
+#if NET11_0_OR_GREATER
+				System.Security.Cryptography.MLDsa mlDsa => mlDsa.ExportPkcs8PrivateKey(),
+#endif
+				_ => throw new UnreachableException()
+			};
 		}
 		catch (CryptographicException)
 		{
@@ -172,6 +179,17 @@ public static class SignatureKey
 		{
 			CryptographicOperations.ZeroMemory(pkcs8);
 		}
+	}
+
+	// The platform key of the certificate, which the caller disposes; the platform throws CryptographicException if it cannot open the key.
+	private static IDisposable OpenPrivateKey(X509Certificate2 certificate)
+	{
+		IDisposable? key = certificate.GetECDsaPrivateKey();
+		key ??= certificate.GetRSAPrivateKey();
+#if NET11_0_OR_GREATER
+		key ??= certificate.GetMLDsaPrivateKey();
+#endif
+		return key ?? throw new NotSupportedException("Only ECDSA and RSA private keys, and on .NET 11 ML-DSA ones, are supported.");
 	}
 
 	// source is a SubjectPublicKeyInfo, or a PrivateKeyInfo if privateKey is true.

@@ -4,6 +4,9 @@ using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Rsa;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
+#if NET11_0_OR_GREATER
+using CryptoBase.Signatures.MLDsa;
+#endif
 using CryptoBase.SM2;
 using CryptoBase.Tests.Rsa;
 using CryptoBase.Tests.Signatures.Ecdsa;
@@ -445,21 +448,49 @@ internal sealed class SignatureKeyTest
 		}
 	}
 
+#if NET11_0_OR_GREATER
+	public static IEnumerable<Func<(MLDsaAlgorithm PlatformAlgorithm, Type Type, SignatureAlgorithm Algorithm)>> MLDsaCases()
+	{
+		yield return static () => (MLDsaAlgorithm.MLDsa44, typeof(MLDsa44), SignatureAlgorithm.MLDsa44);
+		yield return static () => (MLDsaAlgorithm.MLDsa65, typeof(MLDsa65), SignatureAlgorithm.MLDsa65);
+		yield return static () => (MLDsaAlgorithm.MLDsa87, typeof(MLDsa87), SignatureAlgorithm.MLDsa87);
+	}
+
+	[Test]
+	[MethodDataSource(nameof(MLDsaCases))]
+	public async Task ImportsExportableMLDsaPrivateKeysOfCertificates(MLDsaAlgorithm platformAlgorithm, Type type, SignatureAlgorithm algorithm)
+	{
+		MLDsa.MLDsaTestUtils.SkipUnlessSupported();
+
+		using BclMLDsa platform = BclMLDsa.GenerateKey(platformAlgorithm);
+		using X509Certificate2 created = new CertificateRequest("CN=Test", platform).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+		using X509Certificate2 certificate = LoadPkcs12(created, exportable: true);
+
+		await Assert.That(SignatureKey.TryImportPrivateKey(certificate, out ISignatureKey? imported)).IsTrue();
+		using ISignatureKey key = await Assert.That(imported).IsNotNull();
+		byte[] message = "message"u8.ToArray();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(key.GetType()).IsEqualTo(type);
+			await Assert.That(key.HasPrivateKey).IsTrue();
+			await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(certificate.PublicKey.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
+			await Assert.That(platform.VerifyData(message, Sign(key, algorithm, message))).IsTrue();
+		}
+	}
+#else
 	// ML-DSA stands for the keys that are neither ECDSA nor RSA.
 	[Test]
 	public async Task OnlyEcdsaAndRsaPrivateKeysOfCertificatesAreSupported()
 	{
-		if (!BclMLDsa.IsSupported)
-		{
-			Skip.Test("The platform has no ML-DSA.");
-			return;
-		}
+		MLDsa.MLDsaTestUtils.SkipUnlessSupported();
 
 		using BclMLDsa key = BclMLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
 		using X509Certificate2 certificate = new CertificateRequest("CN=ML-DSA", key).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
 
 		await Assert.That(() => SignatureKey.TryImportPrivateKey(certificate, out _)).ThrowsExactly<NotSupportedException>();
 	}
+#endif
 
 	private static X509Certificate2 SelfSigned(ECDsa key)
 	{

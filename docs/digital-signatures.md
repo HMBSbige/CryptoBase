@@ -258,7 +258,7 @@ if (key.HasPrivateKey && key.Supports(algorithm))
     bool valid = key.Verify(algorithm, "content"u8, buffer.AsSpan(0, written)); // true
 }
 
-// The ECDSA or RSA private key of an X509Certificate2, or false if the platform does not export it.
+// The ECDSA or RSA private key of an X509Certificate2, or on .NET 11 its ML-DSA one, or false if the platform does not export it.
 // On Windows and macOS, load a PKCS #12 file with X509KeyStorageFlags.Exportable.
 using X509Certificate2 certificate = X509CertificateLoader.LoadPkcs12FromFile("server.pfx", password, X509KeyStorageFlags.Exportable);
 

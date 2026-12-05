@@ -111,6 +111,30 @@ public class X509Certificate2ExtensionsTest
 		}
 	}
 
+#if NET11_0_OR_GREATER
+	[Test]
+	[MethodDataSource(typeof(PlatformMLDsaKeyTest), nameof(PlatformMLDsaKeyTest.Cases))]
+	public async Task MLDsaPrivateKeysSignThroughThePlatform(MLDsaAlgorithm platformAlgorithm, SignatureAlgorithm algorithm)
+	{
+		Signatures.MLDsa.MLDsaTestUtils.SkipUnlessSupported();
+
+		using BclMLDsa platform = BclMLDsa.GenerateKey(platformAlgorithm);
+		using X509Certificate2 certificate = new CertificateRequest("CN=Test", platform).CreateSelfSigned(Now.AddDays(-1), Now.AddDays(1));
+		using ISignatureKey key = certificate.GetSignaturePrivateKey();
+		byte[] message = "message"u8.ToArray();
+		byte[] signature = Sign(key, algorithm, message);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(key).IsTypeOf<PlatformMLDsaKey>();
+			await Assert.That(key.HasPrivateKey).IsTrue();
+			await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(certificate.PublicKey.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
+			await Assert.That(platform.VerifyData(message, signature)).IsTrue();
+			await Assert.That(key.Verify(algorithm, message, signature)).IsTrue();
+		}
+	}
+#endif
+
 	[Test]
 	public async Task OtherPrivateKeysAreNotSupported()
 	{
@@ -128,12 +152,14 @@ public class X509Certificate2ExtensionsTest
 			// RSA whose public exponent has more than 33 bits.
 			await Assert.That(() => largeExponentCertificate.GetSignaturePrivateKey()).ThrowsExactly<NotSupportedException>();
 
+#if !NET11_0_OR_GREATER
 			if (BclMLDsa.IsSupported)
 			{
 				using BclMLDsa mlDsa = BclMLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
 				using X509Certificate2 mlDsaCertificate = new CertificateRequest("CN=ML-DSA", mlDsa).CreateSelfSigned(Now.AddDays(-1), Now.AddDays(1));
 				await Assert.That(() => mlDsaCertificate.GetSignaturePrivateKey()).ThrowsExactly<NotSupportedException>();
 			}
+#endif
 		}
 	}
 

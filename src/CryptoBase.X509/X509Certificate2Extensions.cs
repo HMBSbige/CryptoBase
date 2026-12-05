@@ -10,8 +10,8 @@ public static class X509Certificate2Extensions
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// The certificate's key must be ECDSA on P-256, P-384 or P-521, or RSA whose algorithm is rsaEncryption.
-	/// The result is a <see cref="PlatformEcdsaKey" /> or a <see cref="PlatformRsaKey" /> whether or not the platform exports the private key, so the private key stays with the platform.
+	/// The certificate's key must be ECDSA on P-256, P-384 or P-521, RSA whose algorithm is rsaEncryption, or on .NET 11 ML-DSA.
+	/// The result is a <see cref="PlatformEcdsaKey" />, a <see cref="PlatformRsaKey" /> or on .NET 11 a PlatformMLDsaKey whether or not the platform exports the private key, so the private key stays with the platform.
 	/// To sign with another implementation, the caller exports the private key, where the platform allows it, and imports it as that implementation, as SignatureKey.TryImportPrivateKey of CryptoBase does for its types.
 	/// </para>
 	/// <para>
@@ -27,7 +27,7 @@ public static class X509Certificate2Extensions
 	/// <returns>A key that holds the private key and the public key.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="certificate" /> is <see langword="null" />.</exception>
 	/// <exception cref="ArgumentException"><paramref name="certificate" /> has no private key.</exception>
-	/// <exception cref="NotSupportedException">The key is neither ECDSA on P-256, P-384 or P-521 nor RSA with a modulus of 512 to 16384 bits and a public exponent of at most 33 bits.</exception>
+	/// <exception cref="NotSupportedException">The key is not ECDSA on P-256, P-384 or P-521, RSA with a modulus of 512 to 16384 bits and a public exponent of at most 33 bits, or on .NET 11 ML-DSA.</exception>
 	/// <exception cref="CryptographicException">The platform cannot open the private key, or an RSA private key fails to sign.</exception>
 	public static ISignatureKey GetSignaturePrivateKey(this X509Certificate2 certificate)
 	{
@@ -48,11 +48,18 @@ public static class X509Certificate2Extensions
 			return Adopt(rsa, static key => new PlatformRsaKey(key));
 		}
 
-		throw new NotSupportedException("Only ECDSA and RSA private keys are supported.");
+#if NET11_0_OR_GREATER
+		if (certificate.GetMLDsaPrivateKey() is { } mlDsa)
+		{
+			return Adopt(mlDsa, static key => new PlatformMLDsaKey(key));
+		}
+#endif
+
+		throw new NotSupportedException("Only ECDSA and RSA private keys, and on .NET 11 ML-DSA ones, are supported.");
 	}
 
 	// The new instance owns key, which is disposed if create throws.
-	private static ISignatureKey Adopt<T>(T key, Func<T, ISignatureKey> create) where T : AsymmetricAlgorithm
+	private static ISignatureKey Adopt<T>(T key, Func<T, ISignatureKey> create) where T : IDisposable
 	{
 		try
 		{
