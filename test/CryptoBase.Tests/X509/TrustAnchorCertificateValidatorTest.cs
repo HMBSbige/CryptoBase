@@ -19,8 +19,6 @@ namespace CryptoBase.Tests.X509;
 
 public class TrustAnchorCertificateValidatorTest
 {
-	private const string CodeSigningOid = "1.3.6.1.5.5.7.3.3";
-
 	[Test]
 	public async Task ValidatesAPathToATrustAnchor()
 	{
@@ -44,7 +42,7 @@ public class TrustAnchorCertificateValidatorTest
 	public async Task TrustsTheKeysOfTheTrustAnchorsWithoutTheirSignatures()
 	{
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		Certificate pinned = SelfSigned(key, SignatureAlgorithm.EcdsaSha256, "CN=Pinned", new CertificateExtension("2.5.29.17", false, X509TestUtils.SubjectAlternativeName("example.com").RawData), BasicConstraints(true), KeyUsage(X509KeyUsageFlags.DigitalSignature));
+		Certificate pinned = SelfSigned(key, SignatureAlgorithm.EcdsaSha256, "CN=Pinned", new CertificateExtension("2.5.29.17", false, SubjectAlternativeName("example.com").RawData), BasicConstraints(true), KeyUsage(X509KeyUsageFlags.DigitalSignature));
 		Certificate broken = WithBrokenSignature(pinned);
 		using Authority root = Authority.CreateRoot();
 		Certificate brokenRoot = WithBrokenSignature(root.Certificate);
@@ -76,7 +74,7 @@ public class TrustAnchorCertificateValidatorTest
 		using Authority intermediate = other.CreateIntermediate();
 		Certificate leaf = intermediate.IssueLeaf();
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		Certificate selfSigned = SelfSigned(key, SignatureAlgorithm.EcdsaSha256, "CN=Self", new CertificateExtension("2.5.29.17", false, X509TestUtils.SubjectAlternativeName("example.com").RawData));
+		Certificate selfSigned = SelfSigned(key, SignatureAlgorithm.EcdsaSha256, "CN=Self", new CertificateExtension("2.5.29.17", false, SubjectAlternativeName("example.com").RawData));
 
 		using (Assert.Multiple())
 		{
@@ -115,11 +113,9 @@ public class TrustAnchorCertificateValidatorTest
 		}
 	}
 
-	// The check of whether the certificate that ends a path is self-signed counts as a candidate: after the failing candidates and the two of the path, 97 leave one for it, and 98 none, which stops the search.
+	// The check of whether the certificate that ends a path is self-signed counts as no candidate, as it verifies each certificate at most once: the failing candidates and the two of the path take every candidate, and the path still ends at the self-signed certificate.
 	[Test]
-	[Arguments(97, CertificatePathEnd.UntrustedRoot)]
-	[Arguments(98, CertificatePathEnd.MissingIssuer)]
-	public async Task CountsTheCheckOfASelfSignatureAsACandidate(int count, CertificatePathEnd end)
+	public async Task DoesNotCountTheCheckOfASelfSignatureAsACandidate()
 	{
 		using Authority trusted = Authority.CreateRoot("CN=Trusted");
 		using Authority untrusted = Authority.CreateRoot("CN=Untrusted");
@@ -129,12 +125,11 @@ public class TrustAnchorCertificateValidatorTest
 		// Without an authority key identifier, the peer's certificate takes its candidates in the order given: expired certificates for the intermediate CA's key, whose issuer is missing, before the intermediate CA.
 		Certificate leaf = intermediate.IssueLeaf(extensions: [SubjectAlternativeNames("example.com")]);
 		byte[] keyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate[] failing = [.. Enumerable.Range(0, count).Select(i => nowhere.Issue(new Template { SerialNumber = [(byte)(i + 2)], Subject = intermediate.Name, SubjectPublicKeyInfo = keyInfo, NotBefore = Now.AddDays(-2), NotAfter = Now.AddDays(-1), Extensions = CaExtensions(keyInfo) }))];
+		Certificate[] failing = [.. Enumerable.Range(0, CertificatePathSearch.MaxCandidates - 2).Select(i => nowhere.Issue(new Template { SerialNumber = [(byte)(i + 2)], Subject = intermediate.Name, SubjectPublicKeyInfo = keyInfo, NotBefore = Now.AddDays(-2), NotAfter = Now.AddDays(-1), Extensions = CaExtensions(keyInfo) }))];
 
 		CertificateValidationResult result = await Validate([trusted.Certificate], [leaf, .. failing, intermediate.Certificate, untrusted.Certificate]);
 
-		CertificateValidationError[] errors = end is CertificatePathEnd.UntrustedRoot ? [CertificateValidationError.UntrustedRoot] : [CertificateValidationError.UntrustedRoot, CertificateValidationError.Unspecified];
-		await AssertInvalid(result, errors, end, leaf, intermediate.Certificate, untrusted.Certificate);
+		await AssertInvalid(result, [CertificateValidationError.UntrustedRoot], CertificatePathEnd.UntrustedRoot, leaf, intermediate.Certificate, untrusted.Certificate);
 	}
 
 	// The search ends paths at each problem it meets, and reports the one that reaches a trust anchor, here through an expired intermediate certificate, rather than one that ends earlier.
@@ -496,6 +491,59 @@ public class TrustAnchorCertificateValidatorTest
 		else
 		{
 			await AssertValid(result, leaf, intermediate.Certificate, root.Certificate);
+		}
+	}
+
+	// A key purpose that CertificateUsage does not name, here code signing, is held to RFC 5280, Sec. 4.2.1.12, alone: the purpose or anyExtendedKeyUsage, in the peer's certificate as in a CA's, or no extension.
+	[Test]
+	[Arguments(new[] { CodeSigningOid }, null, null)]
+	[Arguments(new string[0], null, null)]
+	[Arguments(new[] { ServerAuthenticationOid, CodeSigningOid }, null, null)]
+	[Arguments(new[] { AnyExtendedKeyUsageOid }, null, null)]
+	[Arguments(new[] { ServerAuthenticationOid }, null, CertificateValidationError.NotValidForUsage)]
+	[Arguments(new[] { CodeSigningOid }, new[] { AnyExtendedKeyUsageOid }, null)]
+	[Arguments(new[] { CodeSigningOid }, new[] { ServerAuthenticationOid, CodeSigningOid }, null)]
+	[Arguments(new[] { CodeSigningOid }, new[] { ServerAuthenticationOid }, CertificateValidationError.NotValidForUsage)]
+	public async Task ChecksTheExtendedKeyUsageOfAnotherKeyPurpose(string[] leafPurposes, string[]? caPurposes, CertificateValidationError? error)
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority intermediate = root.CreateIntermediate(more: caPurposes is null ? [] : [ExtendedKeyUsage(caPurposes)]);
+		Certificate leaf = intermediate.IssueLeaf(more: leafPurposes.Length is 0 ? [] : [ExtendedKeyUsage(leafPurposes)]);
+		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
+
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([leaf, intermediate.Certificate], CodeSigningOid));
+
+		if (error is { } expected)
+		{
+			await AssertInvalid(result, [expected], CertificatePathEnd.TrustAnchor, leaf, intermediate.Certificate, root.Certificate);
+		}
+		else
+		{
+			await AssertValid(result, leaf, intermediate.Certificate, root.Certificate);
+		}
+	}
+
+	// Such a context takes a host name or a mail address, which the validator checks as for the usages that have them.
+	[Test]
+	[Arguments("example.com", null, true)]
+	[Arguments(null, "alice@example.com", true)]
+	[Arguments("example.org", null, false)]
+	[Arguments(null, "bob@example.com", false)]
+	public async Task ChecksTheIdentityOfAnotherKeyPurpose(string? hostName, string? emailAddress, bool matches)
+	{
+		using Authority root = Authority.CreateRoot();
+		Certificate leaf = root.IssueLeaf(extensions: [SubjectAlternativeNames(false, Tlv(0x82, "example.com"u8.ToArray()), Rfc822Name("alice@example.com"))]);
+		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
+
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([leaf], CodeSigningOid) { HostName = hostName, EmailAddress = emailAddress });
+
+		if (matches)
+		{
+			await AssertValid(result, leaf, root.Certificate);
+		}
+		else
+		{
+			await AssertInvalid(result, [CertificateValidationError.NameMismatch], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
 		}
 	}
 
@@ -983,8 +1031,6 @@ public class TrustAnchorCertificateValidatorTest
 			await AssertKey(root, x448, CertificateValidationError.UnsupportedAlgorithm);
 			await AssertKey(root, ExportSubjectPublicKeyInfo(p384), null);
 			await AssertKey(root, ExportSubjectPublicKeyInfo(sm2), null);
-			await Assert.That(() => new TrustAnchorCertificateValidator([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { MinRsaKeySize = 1023 }).ThrowsExactly<ArgumentOutOfRangeException>();
-			await Assert.That(() => new TrustAnchorCertificateValidator([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { MinRsaKeySize = 16385 }).ThrowsExactly<ArgumentOutOfRangeException>();
 		}
 
 		// A trust anchor's key counts as well, as it verifies the next certificate.
@@ -992,6 +1038,398 @@ public class TrustAnchorCertificateValidatorTest
 		using Authority weak = new(Name("CN=Weak"), new PlatformRsaKey(weakRoot), RsaSelfSigned(weakRoot), SignatureAlgorithm.RsaPkcs1Sha256);
 		Certificate leafOfWeak = weak.IssueLeaf();
 		await AssertInvalid(await Validate([weak.Certificate], [leafOfWeak]), [CertificateValidationError.WeakAlgorithm], CertificatePathEnd.TrustAnchor, leafOfWeak, weak.Certificate);
+	}
+
+	// IssuerKeyAlgorithms holds the keys that sign the certificates of a path, an intermediate certificate's and the trust anchor's, to its types, and not the peer's, even if the peer's certificate is a trust anchor.
+	[Test]
+	public async Task HoldsTheKeysOfIssuersToTheirAlgorithms()
+	{
+		using Authority p384 = Authority.CreateP384Root();
+		using Authority p256 = Authority.CreateRoot();
+		using Authority intermediate = p384.CreateIntermediate();
+		Certificate leaf = p384.IssueLeaf();
+		Certificate leafOfIntermediate = intermediate.IssueLeaf();
+		Certificate leafOfP256 = p256.IssueLeaf();
+		CertificateAlgorithmPolicy onlyP384 = new() { IssuerKeyAlgorithms = [PublicKeyAlgorithm.EcP384] };
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(await Validate([p384.Certificate], [leaf], algorithmPolicy: onlyP384), leaf, p384.Certificate);
+			await AssertInvalid(await Validate([p384.Certificate], [leafOfIntermediate, intermediate.Certificate], algorithmPolicy: onlyP384), [CertificateValidationError.WeakAlgorithm], CertificatePathEnd.TrustAnchor, leafOfIntermediate, intermediate.Certificate, p384.Certificate);
+			await AssertValid(await Validate([p384.Certificate], [leafOfIntermediate, intermediate.Certificate], algorithmPolicy: new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.EcP256, PublicKeyAlgorithm.EcP384] }), leafOfIntermediate, intermediate.Certificate, p384.Certificate);
+			await AssertInvalid(await Validate([p256.Certificate], [leafOfP256], algorithmPolicy: onlyP384), [CertificateValidationError.WeakAlgorithm], CertificatePathEnd.TrustAnchor, leafOfP256, p256.Certificate);
+			await AssertValid(await Validate([p256.Certificate], [p256.Certificate], algorithmPolicy: onlyP384), p256.Certificate);
+		}
+	}
+
+	// A CA that a trust anchor with a key of another type also certifies keeps its path to the trust anchor whose key is of one of the types.
+	[Test]
+	public async Task AnIssuerOfAnotherKeyAlgorithmGivesWayToTheNextCandidate()
+	{
+		using Authority p256 = Authority.CreateRoot();
+		using Authority p384 = Authority.CreateP384Root();
+		EcdsaP384 key = EcdsaP384.GenerateKey();
+		byte[] name = Name("CN=Cross-certified");
+		byte[] keyInfo = ExportSubjectPublicKeyInfo(key);
+		Template ca = new() { Subject = name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) };
+		Certificate ofP256 = p256.Issue(ca);
+		Certificate ofP384 = p384.Issue(ca);
+		using Authority cross = new(name, key, ofP384, SignatureAlgorithm.EcdsaSha384);
+		Certificate leaf = cross.IssueLeaf(extensions: [SubjectAlternativeNames("example.com")]);
+
+		CertificateValidationResult result = await Validate([p256.Certificate, p384.Certificate], [leaf, ofP256, ofP384], algorithmPolicy: new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.EcP384] });
+
+		await AssertValid(result, leaf, ofP384, p384.Certificate);
+	}
+
+	// SignatureAlgorithms holds the signatures of the certificates of a path to its algorithms, the peer's and an intermediate certificate's, but not the trust anchor's own, here with SHA-256, which nothing verifies.
+	[Test]
+	public async Task HoldsTheSignaturesOfAPathToTheSignatureAlgorithms()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority intermediate = root.CreateIntermediate();
+		Certificate leaf = root.WithAlgorithm(SignatureAlgorithm.EcdsaSha384).IssueLeaf();
+		Certificate leafWithSha256 = root.IssueLeaf();
+		Certificate leafOfIntermediate = intermediate.WithAlgorithm(SignatureAlgorithm.EcdsaSha384).IssueLeaf();
+		CertificateAlgorithmPolicy onlySha384 = new() { SignatureAlgorithms = [SignatureAlgorithm.EcdsaSha384] };
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(await Validate([root.Certificate], [leaf], algorithmPolicy: onlySha384), leaf, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [leafWithSha256], algorithmPolicy: onlySha384), [CertificateValidationError.WeakAlgorithm], CertificatePathEnd.TrustAnchor, leafWithSha256, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [leafOfIntermediate, intermediate.Certificate], algorithmPolicy: onlySha384), [CertificateValidationError.WeakAlgorithm], CertificatePathEnd.TrustAnchor, leafOfIntermediate, intermediate.Certificate, root.Certificate);
+			await AssertValid(await Validate([root.Certificate], [leafOfIntermediate, intermediate.Certificate], algorithmPolicy: new CertificateAlgorithmPolicy { SignatureAlgorithms = [SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.EcdsaSha384] }), leafOfIntermediate, intermediate.Certificate, root.Certificate);
+		}
+	}
+
+	// A signature that the package verifies and SignatureAlgorithms alone refuse is verified all the same: a certificate that is forged too says so, and one that signs itself still ends the path as a root.
+	[Test]
+	public async Task ASignatureThatTheSignatureAlgorithmsRefuseIsStillVerified()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority untrusted = Authority.CreateRoot("CN=Untrusted");
+		Certificate tampered = Tamper(root.IssueLeaf());
+		CertificateAlgorithmPolicy policy = new() { SignatureAlgorithms = [SignatureAlgorithm.EcdsaSha384] };
+
+		using (Assert.Multiple())
+		{
+			await AssertInvalid(await Validate([root.Certificate], [tampered], algorithmPolicy: policy), [CertificateValidationError.WeakAlgorithm, CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [untrusted.Certificate], algorithmPolicy: policy), [CertificateValidationError.WeakAlgorithm, CertificateValidationError.UntrustedRoot], CertificatePathEnd.UntrustedRoot, untrusted.Certificate);
+		}
+	}
+
+	// RFC 5280, Sec. 6.1.1 (d): a trust anchor that is a name and a key alone ends the paths that its key signs, whatever a certificate of the authority says, here one that has expired and names another purpose.
+	// The path of the result then ends with the certificate that the anchor issued, and the result has the anchor.
+	[Test]
+	public async Task ATrustAnchorOfANameAndAKeyIsHeldToNothingElse()
+	{
+		using Authority root = Authority.CreateRoot(notBefore: Now.AddDays(-30), notAfter: Now.AddDays(-1), more: [ExtendedKeyUsage(CodeSigningOid)]);
+		using Authority intermediate = root.CreateIntermediate();
+		Certificate leaf = root.IssueLeaf();
+		Certificate leafOfIntermediate = intermediate.IssueLeaf();
+		Certificate tampered = Tamper(leaf);
+		TrustAnchor anchor = new(root.Certificate.Subject.Span, root.Certificate.PublicKeyInfo);
+		using TrustAnchorCertificateValidator certificates = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
+		using TrustAnchorCertificateValidator anchors = new([anchor, new TrustAnchor(root.Certificate.Subject.Span, root.Certificate.PublicKeyInfo)], SignatureKey.ImportSubjectPublicKeyInfo);
+		using TrustAnchorCertificateValidator p384 = new([anchor], SignatureKey.ImportSubjectPublicKeyInfo) { AlgorithmPolicy = new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.EcP384] } };
+
+		CertificateValidationResult ofCertificate = await certificates.ValidateAsync(Context(leaf));
+		CertificateValidationResult direct = await anchors.ValidateAsync(Context(leaf));
+		CertificateValidationResult longer = await anchors.ValidateAsync(Context(leafOfIntermediate, intermediate.Certificate));
+		CertificateValidationResult forged = await anchors.ValidateAsync(Context(tampered));
+		CertificateValidationResult presented = await anchors.ValidateAsync(Context(root.Certificate));
+
+		// The anchor is no certificate of any time, nor one that a peer can present, not even as the validator carries it.
+		Certificate early = root.IssueLeaf(notBefore: new DateTimeOffset(1955, 1, 1, 0, 0, 0, TimeSpan.Zero));
+		CertificateValidationResult longAgo = await anchors.ValidateAsync(new CertificateValidationContext([early], CertificateUsage.ServerAuthentication) { TimeProvider = new FixedTimeProvider(new DateTimeOffset(1960, 1, 1, 0, 0, 0, TimeSpan.Zero)) });
+		CertificateValidationResult carried = await anchors.ValidateAsync(Context(anchor.GetCarrier()));
+
+		using (Assert.Multiple())
+		{
+			await AssertInvalid(ofCertificate, [CertificateValidationError.Expired, CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+			await Assert.That(ofCertificate.TrustAnchor?.Certificate).IsSameReferenceAs(root.Certificate);
+			await AssertValid(direct, leaf);
+			await Assert.That(direct.TrustAnchor).IsSameReferenceAs(anchor);
+			await AssertValid(longer, leafOfIntermediate, intermediate.Certificate);
+			await Assert.That(longer.TrustAnchor).IsSameReferenceAs(anchor);
+			await AssertInvalid(forged, [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered);
+			await Assert.That(forged.TrustAnchor).IsSameReferenceAs(anchor);
+			await AssertInvalid(await p384.ValidateAsync(Context(leaf)), [CertificateValidationError.WeakAlgorithm], CertificatePathEnd.TrustAnchor, leaf);
+			await AssertInvalid(presented, [CertificateValidationError.Expired, CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, root.Certificate);
+			await Assert.That(presented.TrustAnchor).IsSameReferenceAs(anchor);
+			await AssertValid(longAgo, early);
+			await Assert.That(carried.IsValid).IsFalse();
+			await Assert.That(carried.TrustAnchor).IsNull();
+			await Assert.That(anchors.TrustAnchorSubjects is [var subject] && subject.Span.SequenceEqual(root.Name)).IsTrue();
+			await Assert.That(p384.TrustAnchorSubjects).IsEmpty();
+		}
+
+		static CertificateValidationContext Context(params Certificate[] presented)
+		{
+			return new CertificateValidationContext(presented, CertificateUsage.ServerAuthentication);
+		}
+	}
+
+	// The path filter of such an anchor has the path as the result has it, with the anchor.
+	[Test]
+	public async Task ThePathFilterIsGivenATrustAnchorOfANameAndAKey()
+	{
+		using Authority root = Authority.CreateRoot();
+		Certificate leaf = root.IssueLeaf();
+		TrustAnchor anchor = new(root.Certificate.Subject.Span, root.Certificate.PublicKeyInfo);
+		List<(Certificate[] Path, TrustAnchor Anchor)> asked = [];
+		using TrustAnchorCertificateValidator validator = new([anchor], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			PathFilter = (_, path, trustAnchor) =>
+			{
+				asked.Add(([.. path], trustAnchor));
+				return null;
+			}
+		};
+
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication));
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(result, leaf);
+			(Certificate[] path, TrustAnchor trustAnchor) = await Assert.That(asked).HasSingleItem();
+			await Assert.That(path).IsEquivalentTo([leaf]);
+			await Assert.That(trustAnchor).IsSameReferenceAs(anchor);
+		}
+	}
+
+	// A self-signed certificate that the key of a trust anchor of its name signed is a path to that anchor, held to the checks of a peer's certificate, such as a device's whose name and key the caller trusts.
+	[Test]
+	public async Task ASelfSignedCertificateEndsAtATrustAnchorOfItsNameAndKey()
+	{
+		using Authority device = Authority.CreateRoot("CN=Device", extensions: [SubjectAlternativeNames("example.com")]);
+		TrustAnchor anchor = new(device.Name, device.Certificate.PublicKeyInfo);
+		using TrustAnchorCertificateValidator validator = new([anchor], SignatureKey.ImportSubjectPublicKeyInfo);
+
+		// A certificate of the same name and key that a CA, which the anchor's key issued, issued, so that the path has two certificates and the anchor has the name and key of the first.
+		using Authority deviceCa = device.CreateIntermediate("CN=Device CA");
+		Certificate reissued = deviceCa.Issue(new Template { Subject = device.Name, SerialNumber = [0x05], SubjectPublicKeyInfo = device.Certificate.PublicKeyInfo.Encoded.ToArray(), Extensions = [SubjectAlternativeNames("example.com")] });
+
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([device.Certificate], CertificateUsage.ServerAuthentication) { HostName = "example.com" });
+		CertificateValidationResult mismatch = await validator.ValidateAsync(new CertificateValidationContext([device.Certificate], CertificateUsage.ServerAuthentication) { HostName = "other.example" });
+		CertificateValidationResult longer = await validator.ValidateAsync(new CertificateValidationContext([reissued, deviceCa.Certificate], CertificateUsage.ServerAuthentication) { HostName = "example.com" });
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(result, device.Certificate);
+			await Assert.That(result.TrustAnchor).IsSameReferenceAs(anchor);
+			await AssertInvalid(mismatch, [CertificateValidationError.NameMismatch], CertificatePathEnd.TrustAnchor, device.Certificate);
+			await AssertValid(longer, reissued, deviceCa.Certificate);
+		}
+	}
+
+	// A CA's certificate of the name and key of a self-signed certificate of a device repeats nothing of the path, as the peer's certificate is no candidate, whether or not it names the device too.
+	[Test]
+	[Arguments(false)]
+	[Arguments(true)]
+	public async Task ASelfSignedCertificateEndsAtACrossCertificateOfItsNameAndKey(bool namesTheDevice)
+	{
+		using Authority trusted = Authority.CreateRoot("CN=Trusted");
+		using Authority device = Authority.CreateRoot("CN=Device", extensions: [SubjectAlternativeNames("example.com")]);
+		byte[] keyInfo = device.Certificate.PublicKeyInfo.Encoded.ToArray();
+		CertificateExtension[] extensions = CaExtensions(keyInfo);
+		Certificate cross = trusted.Issue(new Template { Subject = device.Name, SubjectPublicKeyInfo = keyInfo, Extensions = namesTheDevice ? [.. extensions, SubjectAlternativeNames("example.com")] : extensions });
+		using TrustAnchorCertificateValidator validator = new([trusted.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
+
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([device.Certificate, cross], CertificateUsage.ServerAuthentication) { HostName = "example.com" });
+
+		await AssertValid(result, device.Certificate, cross, trusted.Certificate);
+	}
+
+	// Once the path filter refuses a trust anchor that is a certificate, the certificate may be an intermediate one, or the peer's, of a path to another trust anchor.
+	[Test]
+	public async Task TheCertificateOfATrustAnchorThatThePathFilterRefusesLeadsToAnother()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority intermediate = root.CreateIntermediate();
+		Certificate leaf = intermediate.IssueLeaf();
+		Certificate pinnedLeaf = root.IssueLeaf();
+		List<Certificate[]> asked = [];
+		using TrustAnchorCertificateValidator validator = new([root.Certificate, intermediate.Certificate, pinnedLeaf], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			PathFilter = (_, path, anchor) =>
+			{
+				asked.Add([.. path]);
+				return ReferenceEquals(anchor.Certificate, root.Certificate) ? null : CertificateValidationError.UntrustedRoot;
+			}
+		};
+		using TrustAnchorCertificateValidator unfiltered = new([root.Certificate, intermediate.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
+
+		CertificateValidationResult throughIntermediate = await validator.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication));
+		Certificate[][] askedForIntermediate = [.. asked];
+		asked.Clear();
+		CertificateValidationResult presented = await validator.ValidateAsync(new CertificateValidationContext([leaf, intermediate.Certificate], CertificateUsage.ServerAuthentication));
+		CertificateValidationResult pinned = await validator.ValidateAsync(new CertificateValidationContext([pinnedLeaf], CertificateUsage.ServerAuthentication));
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(throughIntermediate, leaf, intermediate.Certificate, root.Certificate);
+			await Assert.That(askedForIntermediate.Length).IsEqualTo(2);
+			await Assert.That(askedForIntermediate[0]).IsEquivalentTo([leaf, intermediate.Certificate], CollectionOrdering.Matching);
+			await AssertValid(presented, leaf, intermediate.Certificate, root.Certificate);
+			await AssertValid(pinned, pinnedLeaf, root.Certificate);
+			await AssertValid(await unfiltered.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication)), leaf, intermediate.Certificate);
+		}
+	}
+
+	// The certificate of a refused trust anchor comes after the presented certificates, even one whose subject key identifier does not match where its own does.
+	[Test]
+	public async Task TheCertificateOfARefusedTrustAnchorComesAfterThePresentedCertificates()
+	{
+		using Authority first = Authority.CreateRoot("CN=First");
+		using Authority second = Authority.CreateRoot("CN=Second");
+		using EcdsaP256 key = EcdsaP256.GenerateKey();
+		byte[] name = Name("CN=Cross-certified");
+		byte[] keyInfo = ExportSubjectPublicKeyInfo(key);
+		Certificate trusted = first.Issue(new Template { Subject = name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) });
+		Certificate presented = second.Issue(new Template { Subject = name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensionsOf(1) });
+		Certificate leaf = new Authority(name, key, trusted).IssueLeaf();
+		using TrustAnchorCertificateValidator validator = new([first.Certificate, second.Certificate, trusted], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			PathFilter = (_, _, anchor) => ReferenceEquals(anchor.Certificate, trusted) ? CertificateValidationError.UntrustedRoot : null
+		};
+
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([leaf, presented], CertificateUsage.ServerAuthentication));
+
+		await AssertValid(result, leaf, presented, second.Certificate);
+	}
+
+	[Test]
+	public async Task TrustAnchorsCheckTheirArguments()
+	{
+		using Authority root = Authority.CreateRoot();
+		SubjectPublicKeyInfo key = root.Certificate.PublicKeyInfo;
+		TrustAnchor ofCertificate = new(root.Certificate);
+		TrustAnchor ofName = new(root.Name, key);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(ofCertificate.Certificate).IsSameReferenceAs(root.Certificate);
+			await Assert.That(ofCertificate.Subject.Span.SequenceEqual(root.Name)).IsTrue();
+			await Assert.That(ofCertificate.PublicKeyInfo).IsSameReferenceAs(key);
+			await Assert.That(ofName.Certificate).IsNull();
+			await Assert.That(ofName.Subject.Span.SequenceEqual(root.Name)).IsTrue();
+			await Assert.That(ofName.PublicKeyInfo).IsSameReferenceAs(key);
+			await Assert.That(() => new TrustAnchor(null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => new TrustAnchor(root.Name, null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => new TrustAnchor([0x30, 0x00], key)).ThrowsExactly<ArgumentException>().WithParameterName("subject");
+			await Assert.That(() => new TrustAnchor([0x05, 0x00], key)).ThrowsExactly<ArgumentException>().WithParameterName("subject");
+			await Assert.That(() => new TrustAnchor([.. root.Name, 0x00], key)).ThrowsExactly<ArgumentException>().WithParameterName("subject");
+		}
+	}
+
+	// The path filter is asked, with the context, for each path that passes every other check, and one that it refuses gives way to the next, which a check of the path of a result could not have.
+	[Test]
+	public async Task APathThatThePathFilterRefusesGivesWayToTheNext()
+	{
+		using Authority first = Authority.CreateRoot("CN=First");
+		using Authority second = Authority.CreateRoot("CN=Second");
+		using Authority cross = CrossCertified(first, second, out Certificate ofFirst, out Certificate ofSecond);
+		Certificate leaf = cross.IssueLeaf(extensions: [SubjectAlternativeNames("example.com")]);
+		List<(CertificateValidationContext Context, Certificate[] Path)> asked = [];
+		using TrustAnchorCertificateValidator validator = new([first.Certificate, second.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			PathFilter = (context, path, anchor) =>
+			{
+				asked.Add((context, [.. path]));
+				return ReferenceEquals(anchor.Certificate, first.Certificate) ? CertificateValidationError.UntrustedRoot : null;
+			}
+		};
+		CertificateValidationContext context = new([leaf, ofFirst, ofSecond], CertificateUsage.ServerAuthentication);
+
+		CertificateValidationResult result = await validator.ValidateAsync(context);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(result, leaf, ofSecond, second.Certificate);
+			await Assert.That(asked.Count).IsEqualTo(2);
+			await Assert.That(asked).All(call => call.Context == context);
+			await Assert.That(asked[0].Path).IsEquivalentTo([leaf, ofFirst, first.Certificate], CollectionOrdering.Matching);
+			await Assert.That(asked[^1].Path).IsEquivalentTo([leaf, ofSecond, second.Certificate], CollectionOrdering.Matching);
+		}
+	}
+
+	// If the path filter refuses every path, the result reports the first with the filter's error.
+	// It is asked for a peer's certificate that is a trust anchor too, and not for a peer's certificate that is unacceptable by itself.
+	[Test]
+	public async Task ReportsThePathThatThePathFilterRefuses()
+	{
+		using Authority first = Authority.CreateRoot("CN=First");
+		using Authority second = Authority.CreateRoot("CN=Second");
+		using Authority cross = CrossCertified(first, second, out Certificate ofFirst, out Certificate ofSecond);
+		Certificate leaf = cross.IssueLeaf(extensions: [SubjectAlternativeNames("example.com")]);
+		int asked = 0;
+		using TrustAnchorCertificateValidator validator = new([first.Certificate, second.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			PathFilter = (_, _, _) =>
+			{
+				++asked;
+				return CertificateValidationError.NotValidForUsage;
+			}
+		};
+		using TrustAnchorCertificateValidator undefined = new([first.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { PathFilter = static (_, _, _) => (CertificateValidationError)99 };
+
+		// That error promises a stapled response that the validator checks.
+		using TrustAnchorCertificateValidator ignoring = new([first.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { PathFilter = static (_, _, _) => CertificateValidationError.InvalidOcspResponse };
+		using TrustAnchorCertificateValidator checking = new([first.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { PathFilter = static (_, _, _) => CertificateValidationError.InvalidOcspResponse, RevocationMode = X509RevocationMode.Offline };
+		CertificateValidationContext unstapled = new([first.Certificate], CertificateUsage.ServerAuthentication);
+		CertificateValidationContext stapled = new([first.Certificate], CertificateUsage.ServerAuthentication) { StapledOcspResponse = (byte[])[0x01, 0x02, 0x03] };
+
+		CertificateValidationResult refused = await validator.ValidateAsync(new CertificateValidationContext([leaf, ofFirst, ofSecond], CertificateUsage.ServerAuthentication));
+		int afterRefused = asked;
+		CertificateValidationResult pinned = await validator.ValidateAsync(new CertificateValidationContext([first.Certificate], CertificateUsage.ServerAuthentication));
+		int afterPinned = asked;
+		CertificateValidationResult mismatch = await validator.ValidateAsync(new CertificateValidationContext([leaf, ofFirst, ofSecond], CertificateUsage.ServerAuthentication) { HostName = "other.example" });
+		CertificateValidationResult checkedStapled = await checking.ValidateAsync(stapled);
+
+		using (Assert.Multiple())
+		{
+			await AssertInvalid(refused, [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, leaf, ofFirst, first.Certificate);
+			await Assert.That(afterRefused).IsEqualTo(2);
+			await AssertInvalid(pinned, [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, first.Certificate);
+			await Assert.That(afterPinned).IsEqualTo(3);
+			await AssertInvalid(mismatch, [CertificateValidationError.NameMismatch], CertificatePathEnd.TrustAnchor, leaf, ofFirst, first.Certificate);
+			await Assert.That(asked).IsEqualTo(3);
+			await Assert.That(async () => await undefined.ValidateAsync(new CertificateValidationContext([first.Certificate], CertificateUsage.ServerAuthentication))).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(async () => await ignoring.ValidateAsync(stapled)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(async () => await checking.ValidateAsync(unstapled)).ThrowsExactly<InvalidOperationException>();
+			await AssertInvalid(checkedStapled, [CertificateValidationError.InvalidOcspResponse], CertificatePathEnd.TrustAnchor, first.Certificate);
+		}
+	}
+
+	// The path filter is asked before revocation is checked, and once for each path, though the search runs again after a revocation.
+	// The path that it accepted, whose intermediate certificate a CRL revokes, is reported before the one that it refused.
+	[Test]
+	public async Task ReportsARevokedPathBeforeOneThatThePathFilterRefuses()
+	{
+		using Authority first = Authority.CreateRoot("CN=First");
+		using Authority second = Authority.CreateRoot("CN=Second");
+		using Authority cross = CrossCertified(first, second, out Certificate ofFirst, out Certificate ofSecond);
+		Certificate leaf = cross.IssueLeaf(extensions: [SubjectAlternativeNames("example.com")]);
+		int asked = 0;
+		using TrustAnchorCertificateValidator validator = new([first.Certificate, second.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			RevocationMode = X509RevocationMode.Offline,
+			RevocationLists = [TrustAnchorRetrievalTest.DecodeCrl(cross), TrustAnchorRetrievalTest.DecodeCrl(second, ofSecond)],
+			PathFilter = (_, path, _) =>
+			{
+				++asked;
+				return path[^1].Subject.Span.SequenceEqual(first.Name) ? CertificateValidationError.UntrustedRoot : null;
+			}
+		};
+
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([leaf, ofFirst, ofSecond], CertificateUsage.ServerAuthentication));
+
+		using (Assert.Multiple())
+		{
+			await AssertInvalid(result, [CertificateValidationError.Revoked], CertificatePathEnd.TrustAnchor, leaf, ofSecond, second.Certificate);
+			await Assert.That(asked).IsEqualTo(2);
+		}
 	}
 
 	// At most 100 candidate issuers, each a signature check, so that intermediate certificates that share a name cannot make the search work without bound.
@@ -1161,13 +1599,25 @@ public class TrustAnchorCertificateValidatorTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => new TrustAnchorCertificateValidator(null!, SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => new TrustAnchorCertificateValidator((Certificate[])null!, SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => new TrustAnchorCertificateValidator((TrustAnchor[])null!, SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => new TrustAnchorCertificateValidator((TrustAnchor[])[], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
+			await Assert.That(() => new TrustAnchorCertificateValidator((TrustAnchor[])[null!], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
 			await Assert.That(() => new TrustAnchorCertificateValidator([root.Certificate], null!)).ThrowsExactly<ArgumentNullException>();
-			await Assert.That(() => new TrustAnchorCertificateValidator([], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
-			await Assert.That(() => new TrustAnchorCertificateValidator([null!], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
+			await Assert.That(() => new TrustAnchorCertificateValidator(Unenumerable(), null!)).ThrowsExactly<ArgumentNullException>().WithParameterName("importPublicKey");
+			await Assert.That(() => new TrustAnchorCertificateValidator((Certificate[])[], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
+			await Assert.That(() => new TrustAnchorCertificateValidator((Certificate[])[null!], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
 			await Assert.That(async () => await validator.ValidateAsync(null!)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(validator.MaxPathLength).IsEqualTo(8);
-			await Assert.That(validator.MinRsaKeySize).IsEqualTo(2048);
+			await Assert.That(validator.AlgorithmPolicy).IsSameReferenceAs(CertificateAlgorithmPolicy.Default);
+			await Assert.That(() => new TrustAnchorCertificateValidator([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { AlgorithmPolicy = null! }).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(validator.PathFilter).IsNull();
+		}
+
+		// The arguments are checked before the certificates are enumerated.
+		static IEnumerable<Certificate> Unenumerable()
+		{
+			return Enumerable.Range(0, 1).Select<int, Certificate>(static _ => throw new InvalidOperationException());
 		}
 	}
 
@@ -1184,9 +1634,9 @@ public class TrustAnchorCertificateValidatorTest
 		await AssertValid(result, leaf, root.Certificate);
 	}
 
-	internal static async Task<CertificateValidationResult> Validate(IEnumerable<Certificate> anchors, Certificate[] presented, CertificateUsage usage = CertificateUsage.ServerAuthentication, string? hostName = null, string? emailAddress = null, int maxPathLength = 8, int minRsaKeySize = 2048, DateTimeOffset? time = null, KeyLog? log = null, Func<ReadOnlySpan<byte>, ISignatureKey>? importPublicKey = null)
+	internal static async Task<CertificateValidationResult> Validate(IEnumerable<Certificate> anchors, Certificate[] presented, CertificateUsage usage = CertificateUsage.ServerAuthentication, string? hostName = null, string? emailAddress = null, int maxPathLength = 8, DateTimeOffset? time = null, KeyLog? log = null, Func<ReadOnlySpan<byte>, ISignatureKey>? importPublicKey = null, CertificateAlgorithmPolicy? algorithmPolicy = null)
 	{
-		using TrustAnchorCertificateValidator validator = new(anchors, importPublicKey ?? (log is null ? SignatureKey.ImportSubjectPublicKeyInfo : log.Import)) { MaxPathLength = maxPathLength, MinRsaKeySize = minRsaKeySize };
+		using TrustAnchorCertificateValidator validator = new(anchors, importPublicKey ?? (log is null ? SignatureKey.ImportSubjectPublicKeyInfo : log.Import)) { MaxPathLength = maxPathLength, AlgorithmPolicy = algorithmPolicy ?? CertificateAlgorithmPolicy.Default };
 		return await validator.ValidateAsync(new CertificateValidationContext(presented, usage) { HostName = hostName, EmailAddress = emailAddress, TimeProvider = time is { } at ? new FixedTimeProvider(at) : TimeProvider.System });
 	}
 
@@ -1242,7 +1692,7 @@ public class TrustAnchorCertificateValidatorTest
 	private static async Task AssertKey(Authority root, byte[] subjectPublicKeyInfo, CertificateValidationError? error, int minRsaKeySize = 2048)
 	{
 		Certificate leaf = root.Issue(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = subjectPublicKeyInfo, Extensions = [SubjectAlternativeNames("example.com")] });
-		CertificateValidationResult result = await Validate([root.Certificate], [leaf], minRsaKeySize: minRsaKeySize);
+		CertificateValidationResult result = await Validate([root.Certificate], [leaf], algorithmPolicy: new CertificateAlgorithmPolicy { MinRsaKeySize = minRsaKeySize });
 
 		if (error is { } expected)
 		{
@@ -1252,6 +1702,17 @@ public class TrustAnchorCertificateValidatorTest
 		{
 			await AssertValid(result, leaf, root.Certificate);
 		}
+	}
+
+	// A CA with a new P-256 key that both roots certify, with the certificate of each; it holds that of the second.
+	internal static Authority CrossCertified(Authority first, Authority second, out Certificate ofFirst, out Certificate ofSecond)
+	{
+		EcdsaP256 key = EcdsaP256.GenerateKey();
+		byte[] name = Name("CN=Cross-certified");
+		byte[] keyInfo = ExportSubjectPublicKeyInfo(key);
+		Template ca = new() { Subject = name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) };
+		(ofFirst, ofSecond) = (first.Issue(ca), second.Issue(ca));
+		return new Authority(name, key, ofSecond);
 	}
 
 	private static CertificateExtension[] CaExtensionsOf(int pathLength)
@@ -1299,6 +1760,7 @@ public class TrustAnchorCertificateValidatorTest
 	}
 
 	// A trust anchor that ends no valid path is not named for certificate_authorities: one whose key the importer does not import, and one whose key the policy refuses.
+	// Neither is one whose key is of a type that IssuerKeyAlgorithms does not have, which issues no certificate of a valid path.
 	[Test]
 	public async Task TrustAnchorSubjectsLeaveOutTrustAnchorsThatEndNoPath()
 	{
@@ -1309,13 +1771,15 @@ public class TrustAnchorCertificateValidatorTest
 		byte[] unimportedKey = unimported.Certificate.PublicKeyInfo.Encoded.ToArray();
 		using TrustAnchorCertificateValidator strict = new([unimported.Certificate, rsaRoot, usable.Certificate], subjectPublicKeyInfo => subjectPublicKeyInfo.SequenceEqual(unimportedKey) ? throw new NotSupportedException("Not this key.") : SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo))
 		{
-			MinRsaKeySize = 3072
+			AlgorithmPolicy = new CertificateAlgorithmPolicy { MinRsaKeySize = 3072 }
 		};
 		using TrustAnchorCertificateValidator lenient = new([unimported.Certificate, rsaRoot, usable.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
+		using TrustAnchorCertificateValidator rsaIssuers = new([unimported.Certificate, rsaRoot, usable.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { AlgorithmPolicy = new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.Rsa] } };
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(string.Join(',', strict.TrustAnchorSubjects.Select(static subject => Convert.ToHexString(subject.Span)))).IsEqualTo(Convert.ToHexString(usable.Name));
+			await Assert.That(string.Join(',', rsaIssuers.TrustAnchorSubjects.Select(static subject => Convert.ToHexString(subject.Span)))).IsEqualTo(Convert.ToHexString(rsaRoot.Subject.Span));
 			await Assert.That(string.Join(',', lenient.TrustAnchorSubjects.Select(static subject => Convert.ToHexString(subject.Span)))).IsEqualTo(string.Join(',', Convert.ToHexString(unimported.Name), Convert.ToHexString(rsaRoot.Subject.Span), Convert.ToHexString(usable.Name)));
 			await Assert.That(KeepsItsStore(lenient.TrustAnchorSubjects)).IsTrue();
 		}
@@ -1327,12 +1791,12 @@ public class TrustAnchorCertificateValidatorTest
 		return new Authority(Name("CN=RSA root"), new PlatformRsaKey(key, [algorithm]), RsaSelfSigned(key, algorithm), algorithm);
 	}
 
-	private static Certificate RsaSelfSigned(RSA key, SignatureAlgorithm algorithm = SignatureAlgorithm.RsaPkcs1Sha256)
+	internal static Certificate RsaSelfSigned(RSA key, SignatureAlgorithm algorithm = SignatureAlgorithm.RsaPkcs1Sha256, CertificateExtension[]? more = null)
 	{
 		(HashAlgorithmName hash, RSASignaturePadding padding) = RsaParametersOf(algorithm);
 		byte[] name = Name(key.KeySize is 1024 ? "CN=Weak" : "CN=RSA root");
 		byte[] subjectPublicKeyInfo = key.ExportSubjectPublicKeyInfo();
-		Template template = new() { Subject = name, SubjectPublicKeyInfo = subjectPublicKeyInfo, Extensions = CaExtensions(subjectPublicKeyInfo) };
+		Template template = new() { Subject = name, SubjectPublicKeyInfo = subjectPublicKeyInfo, Extensions = [.. CaExtensions(subjectPublicKeyInfo), .. more ?? []] };
 		return Sign(template, name, AlgorithmIdentifier.FromSignatureAlgorithm(algorithm).Encoded.ToArray(), tbs => key.SignData(tbs, hash, padding));
 	}
 

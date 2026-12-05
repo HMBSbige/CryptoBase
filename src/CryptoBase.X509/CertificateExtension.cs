@@ -48,6 +48,11 @@ public sealed class CertificateExtension
 	/// </summary>
 	public const string AuthorityInformationAccess = "1.3.6.1.5.5.7.1.1";
 
+	/// <summary>
+	/// The identifier of the extension that embeds the signed certificate timestamps of Certificate Transparency (RFC 6962, Sec. 3.3).
+	/// </summary>
+	public const string SignedCertificateTimestamps = "1.3.6.1.4.1.11129.2.4.2";
+
 	private static readonly string?[] IdCeIdentifiers = new string?[128];
 
 	/// <summary>

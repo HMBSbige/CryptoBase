@@ -454,6 +454,21 @@ public sealed class Certificate
 		return DecodedExtensions.ExtendedKeyUsage.GetValueOrThrow("extended key usage");
 	}
 
+	/// <summary>
+	/// Gets the signed certificate timestamps of Certificate Transparency that the certificate embeds (RFC 6962, Sec. 3.3), with which logs promise to include it.
+	/// </summary>
+	/// <remarks>
+	/// The first call decodes the extension, an OCTET STRING that holds the list that <see cref="SignedCertificateTimestamp.DecodeList" /> decodes, and later calls return the same list.
+	/// Calls may be concurrent.
+	/// The method verifies no timestamp, which <see cref="SignedCertificateTimestamp.VerifyPrecertificateSignature" /> does, and the validators of the package do not read them.
+	/// </remarks>
+	/// <returns>The timestamps of version 1, whose members are slices of <see cref="Encoded" />, in the order of the encoding, or <see langword="null" /> if the certificate has no such extension.</returns>
+	/// <exception cref="CryptographicException">The extension is not a DER-encoded OCTET STRING that holds a SignedCertificateTimestampList.</exception>
+	public IReadOnlyList<SignedCertificateTimestamp>? GetSignedCertificateTimestamps()
+	{
+		return DecodedExtensions.SignedCertificateTimestamps.GetValueOrThrow("signed certificate timestamps");
+	}
+
 	// A certificate over memory that outlives it, without a copy.
 	// Throws AsnContentException if it is not DER-encoded.
 	internal static Certificate Read(ReadOnlyMemory<byte> encoded)

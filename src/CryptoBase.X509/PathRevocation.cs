@@ -125,15 +125,21 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 
 	// The edge from the peer's certificate when it stapled a response.
 	// A CRL that the caller gave and that revokes the certificate decides first, so that the peer cannot hide the revocation behind a good response that it obtained before.
-	// The CRLs are not looked at for a certificate with the noRevAvail or ocsp-nocheck extension, for which no source is asked (RFC 9608, Sec. 4), as in FindRevocationAsync, or without the issuer's key, which verifies them.
+	// The CRLs are not looked at for a certificate with the noRevAvail or ocsp-nocheck extension, for which no source is asked (RFC 9608, Sec. 4), as in FindRevocationAsync.
 	// Otherwise the stapled response decides: a CRL that says good does not stand in for it, as a client that asked for it must check it, and the peer's own responders and CRL distribution points are not asked.
 	private RevocationResult FindStapledRevocation(Certificate certificate, PathNode issuer)
 	{
-		if (!certificate.DecodedExtensions.IsExemptFromRevocationCheck && issuer.Key is { } key)
+		// The strict search kept every issuer's key.
+		if (issuer.Key is not { } key)
+		{
+			return new RevocationResult(RevocationStatus.Invalid, "The key of the issuer is not available.");
+		}
+
+		if (!certificate.DecodedExtensions.IsExemptFromRevocationCheck)
 		{
 			foreach (CertificateRevocationList crl in validator.FindRevocationLists(certificate.Issuer))
 			{
-				RevocationResult result = RevocationChecker.CheckCrl(crl, certificate, issuer.Certificate, key, time);
+				RevocationResult result = CheckCrl(crl, certificate, issuer.Certificate, key);
 
 				if (result.Status is RevocationStatus.Revoked)
 				{
@@ -142,7 +148,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 			}
 		}
 
-		return CheckStapled(certificate, issuer.Certificate);
+		return CheckStapled(certificate, issuer.Certificate, key);
 	}
 
 	// RFC 6066, Sec. 8, and RFC 9846, Sec. 4.5.1.1: the response that the peer stapled for its certificate, checked as one from a responder.
@@ -150,7 +156,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 	// Its CertID names the issuer, so the response says nothing about the certificate under another candidate, which then fails as one for which it has no status.
 	// A response longer than RetrievalBudget.MaxOcspResponseLength, the limit of a retrieved one, is not decoded, as the certificates of its certs field could make finding its signer cost much.
 	// Good or revoked decides; anything else is Invalid, for CheckAsync to reject.
-	private RevocationResult CheckStapled(Certificate certificate, Certificate issuer)
+	private RevocationResult CheckStapled(Certificate certificate, Certificate issuer, ISignatureKey key)
 	{
 		if (stapledResponse.Length > RetrievalBudget.MaxOcspResponseLength)
 		{
@@ -175,7 +181,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 			return new RevocationResult(RevocationStatus.Invalid, "The response does not decode.");
 		}
 
-		RevocationResult result = CheckOcsp(response, certificate, issuer);
+		RevocationResult result = CheckOcsp(response, certificate, issuer, key);
 		return result.Status is RevocationStatus.Unknown ? new RevocationResult(RevocationStatus.Invalid, "The response says that the responder does not know the certificate.") : result;
 	}
 
@@ -200,7 +206,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 
 		foreach (CertificateRevocationList crl in validator.FindRevocationLists(certificate.Issuer))
 		{
-			RevocationResult result = RevocationChecker.CheckCrl(crl, certificate, issuer.Certificate, key, time);
+			RevocationResult result = CheckCrl(crl, certificate, issuer.Certificate, key);
 
 			if (result.Status is RevocationStatus.Revoked)
 			{
@@ -219,7 +225,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 
 		if (validator.RevocationMode is X509RevocationMode.Online)
 		{
-			RevocationResult ocsp = await QueryOcspAsync(certificate, issuer.Certificate).ConfigureAwait(false);
+			RevocationResult ocsp = await QueryOcspAsync(certificate, issuer.Certificate, key).ConfigureAwait(false);
 
 			if (ocsp.IsConclusive)
 			{
@@ -244,7 +250,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 	// RFC 9919, Sec. 7.1, has a client cache every response that it validated.
 	// Here only good and revoked end the responders and are cached, as another responder may know a certificate that one signs as unknown.
 	// Whichever request it answers, a response is kept under the key of the SHA-256 request, the only one looked up, so that the next validation does not first send a request that fails.
-	private async ValueTask<RevocationResult> QueryOcspAsync(Certificate certificate, Certificate issuer)
+	private async ValueTask<RevocationResult> QueryOcspAsync(Certificate certificate, Certificate issuer, ISignatureKey key)
 	{
 		IReadOnlyList<string> locations = certificate.DecodedExtensions.AuthorityInformationAccess.Value?.OcspUris ?? [];
 
@@ -257,7 +263,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 
 		if (caches.OcspResponses.TryGet(request.Encoded, time, out OcspResponse? cached))
 		{
-			RevocationResult result = CheckOcsp(cached, certificate, issuer);
+			RevocationResult result = CheckOcsp(cached, certificate, issuer, key);
 
 			if (result.IsConclusive)
 			{
@@ -281,7 +287,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 				break;
 			}
 
-			(RevocationResult Result, OcspResponse? Response)? answer = await AskOcspAsync(responder, request, certificate, issuer).ConfigureAwait(false);
+			(RevocationResult Result, OcspResponse? Response)? answer = await AskOcspAsync(responder, request, certificate, issuer, key).ConfigureAwait(false);
 
 			// RFC 9919, Sec. 3.1.1, still allows for SHA-1 in older implementations, and a responder may refuse a SHA-256 CertID or not know it.
 			// One that could not be reached is not asked again.
@@ -289,7 +295,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 			{
 				detail ??= inconclusive.Result.Detail;
 				sha1Request ??= OcspRequest.Create(certificate, issuer, hashAlgorithm: HashAlgorithmName.SHA1);
-				answer = await AskOcspAsync(responder, sha1Request, certificate, issuer).ConfigureAwait(false);
+				answer = await AskOcspAsync(responder, sha1Request, certificate, issuer, key).ConfigureAwait(false);
 			}
 
 			if (answer is not { Result: { IsConclusive: true } result, Response: { } response })
@@ -311,7 +317,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 
 	// Asks a responder once.
 	// Null if nothing came back; a Response of null if what came back does not decode.
-	private async ValueTask<(RevocationResult Result, OcspResponse? Response)?> AskOcspAsync(Uri responder, OcspRequest request, Certificate certificate, Certificate issuer)
+	private async ValueTask<(RevocationResult Result, OcspResponse? Response)?> AskOcspAsync(Uri responder, OcspRequest request, Certificate certificate, Certificate issuer, ISignatureKey key)
 	{
 		ReadOnlyMemory<byte> data = GetOcspGetUri(responder, request) is { } get
 			? await budget.GetAsync(get, RetrievalBudget.MaxOcspResponseLength).ConfigureAwait(false)
@@ -333,13 +339,18 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 			return (new RevocationResult(RevocationStatus.Invalid, "An OCSP response does not decode."), null);
 		}
 
-		RevocationResult result = CheckOcsp(response, certificate, issuer);
+		RevocationResult result = CheckOcsp(response, certificate, issuer, key);
 		return (result.Status is RevocationStatus.Unknown ? result with { Detail = "An OCSP responder does not know the certificate." } : result, response);
 	}
 
-	private RevocationResult CheckOcsp(OcspResponse response, Certificate certificate, Certificate issuer)
+	private RevocationResult CheckOcsp(OcspResponse response, Certificate certificate, Certificate issuer, ISignatureKey key)
 	{
-		return RevocationChecker.CheckOcsp(response, certificate, issuer, validator.ImportPublicKey, time, minRsaKeySize: validator.MinRsaKeySize);
+		return RevocationChecker.CheckOcsp(response, certificate, issuer, key, validator.ImportPublicKey, time, validator.AlgorithmPolicy, validator.FindRevocationLists(issuer.Subject));
+	}
+
+	private RevocationResult CheckCrl(CertificateRevocationList crl, Certificate certificate, Certificate issuer, ISignatureKey key)
+	{
+		return RevocationChecker.CheckCrl(crl, certificate, issuer, key, time, validator.AlgorithmPolicy);
 	}
 
 	// RFC 5280, Sec. 6.3.3 (b)(1): only the points that name the certificate's own issuer, as a cRLIssuer is for an indirect CRL, which is not supported.
@@ -416,7 +427,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 	{
 		if (validator.Caches is { } caches && caches.Crls.TryGet(cacheKey, time, out CertificateRevocationList? cached))
 		{
-			RevocationResult kept = RevocationChecker.CheckCrl(cached, certificate, issuer, key, time);
+			RevocationResult kept = CheckCrl(cached, certificate, issuer, key);
 
 			if (kept.Status is RevocationStatus.Revoked || kept.CoveredReasons is not CrlReasonFlags.None)
 			{
@@ -424,7 +435,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 			}
 		}
 
-		return await RetrieveCrlAsync(uri, cacheKey).ConfigureAwait(false) is { } crl ? (crl, RevocationChecker.CheckCrl(crl, certificate, issuer, key, time)) : null;
+		return await RetrieveCrlAsync(uri, cacheKey).ConfigureAwait(false) is { } crl ? (crl, CheckCrl(crl, certificate, issuer, key)) : null;
 	}
 
 	// Retrieved once in a validation for each of its keys in the cache, whether or not it decoded.

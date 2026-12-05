@@ -475,7 +475,7 @@ public class CertificateAlgorithmPolicyTest
 			{
 				SubjectPublicKeyInfo info = SubjectPublicKeyInfo.Decode(Sequence(RsaEncryption, Tlv(0x03, [0x00], rsaPublicKey)));
 				await Assert.That(CertificateAlgorithmPolicy.IsWithinVerificationBounds(info)).IsFalse().Because(name);
-				await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(info)).IsFalse().Because(name);
+				await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableInPath(info)).IsFalse().Because(name);
 			}
 		}
 	}
@@ -497,7 +497,7 @@ public class CertificateAlgorithmPolicyTest
 		}
 	}
 
-	// RSA moduli of minRsaKeySize to 16384 bits in whole bytes (CA/Browser Forum Baseline Requirements, Sec. 6.1.5), and the bounds of IsWithinVerificationBounds.
+	// RSA moduli of MinRsaKeySize to 16384 bits in whole bytes (CA/Browser Forum Baseline Requirements, Sec. 6.1.5), and the bounds of IsWithinVerificationBounds.
 	[Test]
 	[Arguments(2048, 2048, true)]
 	[Arguments(2040, 2048, false)]
@@ -513,12 +513,14 @@ public class CertificateAlgorithmPolicyTest
 	[Arguments(16392, 2048, false)]
 	public async Task AppliesThePolicyToRsaKeys(int bits, int minRsaKeySize, bool expected)
 	{
+		CertificateAlgorithmPolicy policy = new() { MinRsaKeySize = minRsaKeySize };
+
 		using (Assert.Multiple())
 		{
 			foreach (byte[] algorithm in (byte[][])[RsaEncryption, RsassaPss, Sequence(Oid("1.2.840.113549.1.1.1"))])
 			{
 				SubjectPublicKeyInfo info = SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(Modulus(bits), F4, algorithm));
-				await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(info, minRsaKeySize)).IsEqualTo(expected).Because(Convert.ToHexString(algorithm));
+				await Assert.That(policy.IsAcceptableInPath(info)).IsEqualTo(expected).Because(Convert.ToHexString(algorithm));
 			}
 		}
 	}
@@ -530,11 +532,11 @@ public class CertificateAlgorithmPolicyTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(modulus, F4)))).IsTrue();
-			await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(modulus, (BigInteger.One << 33) + 1)))).IsFalse();
-			await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(modulus - 1, F4)))).IsFalse();
-			await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(modulus, 1)))).IsFalse();
-			await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(-modulus, F4)))).IsFalse();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(modulus, F4)))).IsTrue();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(modulus, (BigInteger.One << 33) + 1)))).IsFalse();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(modulus - 1, F4)))).IsFalse();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(modulus, 1)))).IsFalse();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(-modulus, F4)))).IsFalse();
 		}
 	}
 
@@ -567,25 +569,111 @@ public class CertificateAlgorithmPolicyTest
 		{
 			foreach ((string name, byte[] subjectPublicKeyInfo, bool expected) in cases)
 			{
-				await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(subjectPublicKeyInfo))).IsEqualTo(expected).Because(name);
+				await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableInPath(SubjectPublicKeyInfo.Decode(subjectPublicKeyInfo))).IsEqualTo(expected).Because(name);
 			}
 		}
 	}
 
-	// The rule of TrustAnchorCertificateValidator.MinRsaKeySize: 1024 to 16384.
+	// MinRsaKeySize is 2048 unless it is set, from 1024 to 16384.
 	[Test]
-	public async Task IsAcceptableInPathChecksItsArguments()
+	public async Task ChecksTheMinRsaKeySizeItIsGiven()
 	{
 		SubjectPublicKeyInfo info = SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(Modulus(2048), F4));
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => CertificateAlgorithmPolicy.IsAcceptableInPath(info, 1023)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("minRsaKeySize");
-			await Assert.That(() => CertificateAlgorithmPolicy.IsAcceptableInPath(info, 16385)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("minRsaKeySize");
-			await Assert.That(() => CertificateAlgorithmPolicy.IsAcceptableInPath(info, 0)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("minRsaKeySize");
-			await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(info, 1024)).IsTrue();
-			await Assert.That(CertificateAlgorithmPolicy.IsAcceptableInPath(info, 16384)).IsFalse();
-			await Assert.That(() => CertificateAlgorithmPolicy.IsAcceptableInPath(null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(CertificateAlgorithmPolicy.Default.MinRsaKeySize).IsEqualTo(2048);
+			await Assert.That(() => new CertificateAlgorithmPolicy { MinRsaKeySize = 1023 }).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(() => new CertificateAlgorithmPolicy { MinRsaKeySize = 16385 }).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(() => new CertificateAlgorithmPolicy { MinRsaKeySize = 0 }).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(new CertificateAlgorithmPolicy { MinRsaKeySize = 1024 }.IsAcceptableInPath(info)).IsTrue();
+			await Assert.That(new CertificateAlgorithmPolicy { MinRsaKeySize = 16384 }.IsAcceptableInPath(info)).IsFalse();
+			await Assert.That(() => CertificateAlgorithmPolicy.Default.IsAcceptableInPath(null!)).ThrowsExactly<ArgumentNullException>();
+		}
+	}
+
+	// The policy of IsAcceptableInPath, a key that signs, and its type among IssuerKeyAlgorithms, of which Unknown stands for the types that KeyAlgorithm does not name.
+	[Test]
+	public async Task HoldsIssuerKeysToTheirAlgorithms()
+	{
+		using EcdsaP256 p256Key = EcdsaP256.GenerateKey();
+		using EcdsaP384 p384Key = EcdsaP384.GenerateKey();
+		SubjectPublicKeyInfo p256 = SubjectPublicKeyInfo.Decode(ExportSubjectPublicKeyInfo(p256Key));
+		SubjectPublicKeyInfo p384 = SubjectPublicKeyInfo.Decode(ExportSubjectPublicKeyInfo(p384Key));
+		SubjectPublicKeyInfo rsa = SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(Modulus(2048), F4));
+		SubjectPublicKeyInfo rsaPss = SubjectPublicKeyInfo.Decode(RsaSubjectPublicKeyInfo(Modulus(2048), F4, RsassaPss));
+		SubjectPublicKeyInfo unnamed = SubjectPublicKeyInfo.Decode(Sequence(Sequence(Oid("1.2.3.4")), Tlv(0x03, [0x00])));
+		SubjectPublicKeyInfo x448 = SubjectPublicKeyInfo.Decode(Sequence(Sequence(Oid("1.3.101.111")), Tlv(0x03, [0x00, .. new byte[56]])));
+		SubjectPublicKeyInfo dsa = SubjectPublicKeyInfo.Decode(Dsa());
+		CertificateAlgorithmPolicy policy = new() { IssuerKeyAlgorithms = [PublicKeyAlgorithm.Rsa, PublicKeyAlgorithm.EcP384] };
+		CertificateAlgorithmPolicy unknown = new() { IssuerKeyAlgorithms = [PublicKeyAlgorithm.Unknown] };
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(policy.IsAcceptableAsIssuer(p384)).IsTrue();
+			await Assert.That(policy.IsAcceptableAsIssuer(p256)).IsFalse();
+			await Assert.That(policy.IsAcceptableAsIssuer(rsa)).IsTrue();
+			await Assert.That(new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = policy.IssuerKeyAlgorithms, MinRsaKeySize = 3072 }.IsAcceptableAsIssuer(rsa)).IsFalse();
+			await Assert.That(policy.IsAcceptableAsIssuer(rsaPss)).IsFalse();
+			await Assert.That(policy.IsAcceptableAsIssuer(unnamed)).IsFalse();
+			await Assert.That(unknown.IsAcceptableAsIssuer(unnamed)).IsTrue();
+			await Assert.That(unknown.IsAcceptableAsIssuer(dsa)).IsFalse();
+			await Assert.That(unknown.IsAcceptableAsIssuer(x448)).IsFalse();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableAsIssuer(p256)).IsTrue();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableAsIssuer(unnamed)).IsTrue();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableAsIssuer(dsa)).IsFalse();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableInPath(x448)).IsTrue();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableAsIssuer(x448)).IsFalse();
+			await Assert.That(() => policy.IsAcceptableAsIssuer(null!)).ThrowsExactly<ArgumentNullException>();
+		}
+	}
+
+	// The policy holds a copy of the types, each of which must be defined and one whose keys can sign.
+	[Test]
+	public async Task ChecksTheIssuerKeyAlgorithmsItIsGiven()
+	{
+		PublicKeyAlgorithm[] mutable = [PublicKeyAlgorithm.EcP256];
+		CertificateAlgorithmPolicy copying = new() { IssuerKeyAlgorithms = mutable };
+		mutable[0] = PublicKeyAlgorithm.EcP384;
+		using EcdsaP256 p256 = EcdsaP256.GenerateKey();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(CertificateAlgorithmPolicy.Default.IssuerKeyAlgorithms).IsNull();
+			await Assert.That(copying.IssuerKeyAlgorithms).IsEquivalentTo([PublicKeyAlgorithm.EcP256]);
+			await Assert.That(copying.IsAcceptableAsIssuer(SubjectPublicKeyInfo.Decode(ExportSubjectPublicKeyInfo(p256)))).IsTrue();
+			await Assert.That(() => new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [] }).ThrowsExactly<ArgumentException>();
+			await Assert.That(() => new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.Rsa, PublicKeyAlgorithm.MLKem768] }).ThrowsExactly<ArgumentException>();
+			await Assert.That(() => new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.X448] }).ThrowsExactly<ArgumentException>();
+			await Assert.That(() => new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [(PublicKeyAlgorithm)32] }).ThrowsExactly<ArgumentException>();
+		}
+	}
+
+	// A signature that the package verifies, and whose algorithm is among SignatureAlgorithms; the policy holds a copy of them, each of which must be defined.
+	[Test]
+	public async Task HoldsSignaturesToTheSignatureAlgorithms()
+	{
+		AlgorithmIdentifier sha256 = AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.EcdsaSha256);
+		AlgorithmIdentifier sha384 = AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.EcdsaSha384);
+		AlgorithmIdentifier sha1 = Identifier(Sequence(Oid("1.2.840.10045.4.1")));
+		AlgorithmIdentifier unsupported = Identifier(Sequence(Oid("1.2.3.4")));
+		SignatureAlgorithm[] mutable = [SignatureAlgorithm.EcdsaSha384];
+		CertificateAlgorithmPolicy policy = new() { SignatureAlgorithms = mutable };
+		mutable[0] = SignatureAlgorithm.EcdsaSha256;
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(CertificateAlgorithmPolicy.Default.SignatureAlgorithms).IsNull();
+			await Assert.That(policy.SignatureAlgorithms).IsEquivalentTo([SignatureAlgorithm.EcdsaSha384]);
+			await Assert.That(policy.IsAcceptableSignature(sha384)).IsTrue();
+			await Assert.That(policy.IsAcceptableSignature(sha256)).IsFalse();
+			await Assert.That(policy.IsAcceptableSignature(sha1)).IsFalse();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableSignature(sha256)).IsTrue();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableSignature(sha1)).IsFalse();
+			await Assert.That(CertificateAlgorithmPolicy.Default.IsAcceptableSignature(unsupported)).IsFalse();
+			await Assert.That(() => policy.IsAcceptableSignature(null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => new CertificateAlgorithmPolicy { SignatureAlgorithms = [] }).ThrowsExactly<ArgumentException>();
+			await Assert.That(() => new CertificateAlgorithmPolicy { SignatureAlgorithms = [SignatureAlgorithm.EcdsaSha256, default] }).ThrowsExactly<ArgumentException>();
 		}
 	}
 

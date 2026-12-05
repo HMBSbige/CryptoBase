@@ -164,6 +164,35 @@ public class CertificateValidationResultTest
 		}
 	}
 
+	// A result has the trust anchor that its path ends at: the one given, or the last certificate of the path.
+	[Test]
+	public async Task HasTheTrustAnchorThatItsPathEndsAt()
+	{
+		Certificate leaf = SelfSignedP256();
+		Certificate root = SelfSignedP256();
+		TrustAnchor ofName = new(root.Subject.Span, root.PublicKeyInfo);
+		TrustAnchor ofRoot = new(root);
+
+		CertificateValidationResult made = CertificateValidationResult.Create([], [leaf, root], CertificatePathEnd.TrustAnchor);
+		CertificateValidationResult given = CertificateValidationResult.Create([], [leaf, root], CertificatePathEnd.TrustAnchor, trustAnchor: ofRoot);
+		CertificateValidationResult withName = CertificateValidationResult.Create([], [leaf], CertificatePathEnd.TrustAnchor, trustAnchor: ofName);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(made.TrustAnchor?.Certificate).IsSameReferenceAs(root);
+			await Assert.That(given.TrustAnchor).IsSameReferenceAs(ofRoot);
+			await Assert.That(withName.TrustAnchor).IsSameReferenceAs(ofName);
+			await Assert.That(made).IsEqualTo(given);
+			await Assert.That(withName).IsEqualTo(CertificateValidationResult.Create([], [leaf], CertificatePathEnd.TrustAnchor, trustAnchor: ofName));
+			await Assert.That(withName).IsNotEqualTo(CertificateValidationResult.Create([], [leaf], CertificatePathEnd.TrustAnchor));
+			await Assert.That(withName).IsNotEqualTo(CertificateValidationResult.Create([], [leaf], CertificatePathEnd.TrustAnchor, trustAnchor: new TrustAnchor(root.Subject.Span, root.PublicKeyInfo)));
+			await Assert.That(CertificateValidationResult.Create([], [leaf, root], CertificatePathEnd.UntrustedRoot).TrustAnchor).IsNull();
+			await Assert.That(CertificateValidationResult.Valid.TrustAnchor).IsNull();
+			await Assert.That(() => CertificateValidationResult.Create([], [leaf], CertificatePathEnd.MissingIssuer, trustAnchor: ofName)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchor");
+			await Assert.That(() => CertificateValidationResult.Create([], [leaf], CertificatePathEnd.TrustAnchor, trustAnchor: ofRoot)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchor");
+		}
+	}
+
 	// Results compare by value, including their errors and paths.
 	[Test]
 	public async Task ResultsWithTheSameContentsAreEqual()

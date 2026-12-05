@@ -19,15 +19,23 @@ public enum CertificateUsage
 	/// The sender or a recipient of an S/MIME message, which signs it or to whom it is encrypted, the extended key usage id-kp-emailProtection.
 	/// </summary>
 	/// <remarks>The validators check the address of the message, as RFC 8550, Sec. 3, requires, only if <see cref="CertificateValidationContext.EmailAddress" /> is set; <see cref="CertificateValidationContext.HostName" /> is not allowed.</remarks>
-	EmailProtection = 3
+	EmailProtection = 3,
+
+	/// <summary>
+	/// A purpose that the enumeration does not name, such as code signing or time stamping, which <see cref="CertificateValidationContext.KeyPurpose" /> gives.
+	/// </summary>
+	/// <remarks>
+	/// Only the constructor of <see cref="CertificateValidationContext" /> that takes a key purpose gives a context this usage; its remarks describe what the validators then check.
+	/// </remarks>
+	Other = 4
 }
 
-// A KeyPurposeId of an extended key usage extension (RFC 5280, Sec. 4.2.1.12): the dotted-decimal object identifier, its ASN.1 name and the Oid, made once with the constructor that skips the friendly-name lookup of Oid(string).
-internal sealed class KeyPurpose(string id, string name)
+// A KeyPurposeId of an extended key usage extension (RFC 5280, Sec. 4.2.1.12): the dotted-decimal object identifier, its ASN.1 name, or the identifier again for one that the package does not name, and the Oid, made once with the constructor that skips the friendly-name lookup of Oid(string).
+internal sealed class KeyPurposeId(string id, string name)
 {
-	public static readonly KeyPurpose ServerAuthentication = new(ExtendedKeyUsage.ServerAuthentication, "id-kp-serverAuth");
-	public static readonly KeyPurpose ClientAuthentication = new(ExtendedKeyUsage.ClientAuthentication, "id-kp-clientAuth");
-	public static readonly KeyPurpose EmailProtection = new(ExtendedKeyUsage.EmailProtection, "id-kp-emailProtection");
+	public static readonly KeyPurposeId ServerAuthentication = new(ExtendedKeyUsage.ServerAuthentication, "id-kp-serverAuth");
+	public static readonly KeyPurposeId ClientAuthentication = new(ExtendedKeyUsage.ClientAuthentication, "id-kp-clientAuth");
+	public static readonly KeyPurposeId EmailProtection = new(ExtendedKeyUsage.EmailProtection, "id-kp-emailProtection");
 
 	public string Id { get; } = id;
 
@@ -40,19 +48,9 @@ internal static class CertificateUsageExtensions
 {
 	extension(CertificateUsage usage)
 	{
-		// The KeyPurposeId that the usage needs of an extended key usage extension.
-		public KeyPurpose KeyPurpose => usage switch
-		{
-			CertificateUsage.ServerAuthentication => KeyPurpose.ServerAuthentication,
-			CertificateUsage.ClientAuthentication => KeyPurpose.ClientAuthentication,
-			CertificateUsage.EmailProtection => KeyPurpose.EmailProtection,
-			_ => throw new UnreachableException()
-		};
-
-		// RFC 8550, Sec. 4.4.4: anyExtendedKeyUsage in the peer's certificate stands for id-kp-emailProtection.
-		public bool AcceptsAnyExtendedKeyUsage => usage is CertificateUsage.EmailProtection;
-
-		// TLS authenticates a peer by its signature (RFC 8446, Sec. 4.4.2.2; RFC 9935, Sec. 1.1), so only S/MIME takes a key that encapsulates or agrees on keys.
-		public bool AllowsKeysThatCannotSign => usage is CertificateUsage.EmailProtection;
+		// Whether the usage is one of TLS, which needs more of the peer's certificate than the others.
+		// It needs the purpose itself, where anyExtendedKeyUsage stands for it in S/MIME (RFC 8550, Sec. 4.4.4) and for any other purpose (RFC 5280, Sec. 4.2.1.12).
+		// It needs a key that signs (RFC 8446, Sec. 4.4.2.2; RFC 9935, Sec. 1.1), where the others also take one that encapsulates or agrees on keys.
+		public bool IsTls => usage is CertificateUsage.ServerAuthentication or CertificateUsage.ClientAuthentication;
 	}
 }

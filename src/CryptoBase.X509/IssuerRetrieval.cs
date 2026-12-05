@@ -1,12 +1,14 @@
+using System.Runtime.InteropServices;
+
 namespace CryptoBase.X509;
 
 // The retrieval of the issuers that the certificates of one validation lack, from their id-ad-caIssuers URIs (RFC 5280, Sec. 4.2.2.1), and the caching of those that a path verified.
-// The search fills DeadEnds and tells RetrieveAsync which certificates have an issuer to find, as that check counts towards the search's own limits.
+// The search fills DeadEnds.
 // It adds what RetrieveAsync returns to its candidates, and gives Keep each path that its strict search returns.
-internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator, RetrievalCaches caches, RetrievalBudget budget, HashSet<ReadOnlyMemory<byte>> encodings, DateTimeOffset time)
+internal sealed class IssuerRetrieval(RetrievalCaches caches, RetrievalBudget budget, HashSet<ReadOnlyMemory<byte>> encodings, DateTimeOffset time)
 {
-	// The first retrieval that gave each certificate, by its encoding, to cache it once a path has used it above the certificate whose URI gave it.
-	private Dictionary<ReadOnlyMemory<byte>, IssuerSource>? _sources;
+	// The retrievals that gave each certificate, by its encoding, to cache it once a path has used it.
+	private Dictionary<ReadOnlyMemory<byte>, List<IssuerSource>>? _sources;
 
 	private HashSet<RetrievalKey>? _triedKeys;
 
@@ -15,13 +17,13 @@ internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator,
 	// The certificates at which the strict search ended without an issuer, which it fills.
 	public List<PathNode> DeadEnds { get; } = [];
 
-	// The certificates that a round adds to the candidates, in order, each new to the validation and none a trust anchor; empty if the search is not worth repeating.
+	// The certificates that a round adds to the candidates, in order, each new to the validation; empty if the search is not worth repeating.
 	// A round goes through its sources until one adds a certificate.
 	// First the certificates at which the strict search ended, as a retrieved issuer may be valid where one in the pool is not.
 	// Then what the URIs that the cache answered give now, as a kept certificate may be of another key of the same name.
 	// Then every known certificate, as a path can fail with no certificate left without an issuer.
 	// Last, again what the URIs that the cache answered in the previous source give now.
-	public async ValueTask<List<Certificate>> RetrieveAsync(PathNode leaf, IReadOnlyList<PathNode> pool, Func<PathNode, bool> hasIssuerToFind)
+	public async ValueTask<List<Certificate>> RetrieveAsync(PathNode[] known)
 	{
 		List<Certificate> added = [];
 		bool roundCounted = false;
@@ -30,9 +32,9 @@ internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator,
 		{
 			List<IssuerRequest> requests = source switch
 			{
-				0 => GetRequests(DeadEnds, hasIssuerToFind),
+				0 => GetRequests(CollectionsMarshal.AsSpan(DeadEnds)),
 				1 or 3 => TakeCachedRequests(),
-				_ => GetRequests([leaf, .. pool], hasIssuerToFind)
+				_ => GetRequests(known)
 			};
 
 			if (requests.Count is 0)
@@ -56,11 +58,15 @@ internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator,
 		return added;
 	}
 
-	public void Keep(PathNode[] path)
+	// Whether a retrieval gave a certificate, which Keep may keep.
+	public bool HasSources => _sources is not null;
+
+	// known are the certificates of the validation, and isSignedBy tells whether the key of a CA of the path verifies one of them, as IssuerCache.Keep describes.
+	public void Keep(PathNode[] path, ReadOnlySpan<PathNode> known, Func<PathNode, PathNode, bool> isSignedBy)
 	{
 		if (_sources is { } sources)
 		{
-			caches.Issuers.Keep(path, sources, time);
+			caches.Issuers.Keep(path, sources, known, isSignedBy, time);
 		}
 	}
 
@@ -77,33 +83,35 @@ internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator,
 				continue;
 			}
 
-			if (!budget.CanRetrieveIssuers())
+			// Once no retrieved certificate can be added, nothing that follows can, and a retrieval would take what revocation checks may need.
+			if (!budget.CanAddIssuer())
 			{
 				break;
+			}
+
+			// A request that the cache answers needs no retrieval, so the next may still be answered.
+			if (!budget.CanRetrieveIssuers())
+			{
+				continue;
 			}
 
 			ReadOnlyMemory<byte> data = await budget.GetAsync(request.Uri, RetrievalBudget.MaxCertificateLength).ConfigureAwait(false);
 
 			if (!data.IsEmpty && RetrievedCertificates.Read(data, RetrievalBudget.MaxCertificatesPerRetrieval) is { } certificates)
 			{
-				Add(certificates, new IssuerSource(request.Key, request.Requester), added);
+				Add(certificates, new IssuerSource(request.Key, request.Issuer, request.Uri), added);
 			}
 		}
 	}
 
-	// A certificate without an issuer to find, such as a self-signed one, names none.
+	// The URIs of a self-signed certificate, a trust anchor's included, are requested too, as they give the certificates issued to its CA, such as cross-certificates (RFC 5280, Sec. 4.2.2.1).
 	// Once the budget has no request left, the URIs that follow are left out, as are those of every later round.
-	private List<IssuerRequest> GetRequests(List<PathNode> nodes, Func<PathNode, bool> hasIssuerToFind)
+	private List<IssuerRequest> GetRequests(ReadOnlySpan<PathNode> nodes)
 	{
 		List<IssuerRequest> requests = [];
 
 		foreach (PathNode node in nodes)
 		{
-			if (!hasIssuerToFind(node))
-			{
-				continue;
-			}
-
 			IReadOnlyList<string> locations = node.Certificate.DecodedExtensions.AuthorityInformationAccess.Value?.CAIssuersUris ?? [];
 			byte[]? issuerDigest = null;
 
@@ -127,7 +135,7 @@ internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator,
 				}
 
 				_triedKeys.Add(key);
-				requests.Add(new IssuerRequest(uri, key, node));
+				requests.Add(new IssuerRequest(uri, key, node.Certificate.Issuer));
 			}
 		}
 
@@ -149,11 +157,6 @@ internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator,
 	{
 		foreach (Certificate certificate in certificates)
 		{
-			if (validator.FindAnchor(certificate) is not null)
-			{
-				continue;
-			}
-
 			bool isNew = encodings.Add(certificate.Encoded);
 
 			if (isNew && !budget.TryAddIssuer())
@@ -163,7 +166,13 @@ internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator,
 
 			if (source is { } value)
 			{
-				(_sources ??= [with(ByteMemoryComparer.Instance)]).TryAdd(certificate.Encoded, value);
+				List<IssuerSource> retrievals = CollectionsMarshal.GetValueRefOrAddDefault(_sources ??= [with(ByteMemoryComparer.Instance)], certificate.Encoded, out _) ??= [];
+
+				// A message may hold a certificate twice.
+				if (!retrievals.Contains(value))
+				{
+					retrievals.Add(value);
+				}
 			}
 
 			if (isNew)
@@ -173,5 +182,5 @@ internal sealed class IssuerRetrieval(TrustAnchorCertificateValidator validator,
 		}
 	}
 
-	private readonly record struct IssuerRequest(Uri Uri, RetrievalKey Key, PathNode Requester);
+	private readonly record struct IssuerRequest(Uri Uri, RetrievalKey Key, ReadOnlyMemory<byte> Issuer);
 }

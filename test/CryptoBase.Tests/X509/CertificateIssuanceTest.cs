@@ -182,12 +182,12 @@ internal sealed class CertificateIssuanceTest
 
 		if (subject)
 		{
-			builder.Extensions.Add(TestPki.SubjectKeyIdentifier(subjectKeyIdentifier, critical: true));
+			builder.Extensions.Add(SubjectKeyIdentifier(subjectKeyIdentifier, critical: true));
 		}
 
 		if (authority)
 		{
-			builder.Extensions.Add(TestPki.AuthorityKeyIdentifier(authorityKeyIdentifier, critical: true));
+			builder.Extensions.Add(AuthorityKeyIdentifier(authorityKeyIdentifier, critical: true));
 		}
 
 		Certificate certificate = builder.CreateSigned(issuer.Certificate, issuer.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter);
@@ -213,7 +213,7 @@ internal sealed class CertificateIssuanceTest
 		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
 		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 		CertificateBuilder withAuthorityKeyIdentifier = new(Name("CN=Caller"));
-		withAuthorityKeyIdentifier.Extensions.Add(TestPki.AuthorityKeyIdentifier([0xA1]));
+		withAuthorityKeyIdentifier.Extensions.Add(AuthorityKeyIdentifier([0xA1]));
 
 		using (Assert.Multiple())
 		{
@@ -251,7 +251,7 @@ internal sealed class CertificateIssuanceTest
 	{
 		using EcdsaP256 issuerKey = EcdsaP256.ImportPkcs8PrivateKey(ExportPkcs8PrivateKey(EcdsaP256.GenerateKey()));
 		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		Certificate issuer = TestPki.Sign(template with { SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(issuerKey) }, issuerName, issuerKey, SignatureAlgorithm.EcdsaSha256);
+		Certificate issuer = Sign(template with { SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(issuerKey) }, issuerName, issuerKey, SignatureAlgorithm.EcdsaSha256);
 
 		await Assert.That(() => new CertificateBuilder(Name("CN=Subject")).CreateSigned(issuer, issuerKey, SignatureAlgorithm.EcdsaSha256, PublicKeyInfoOf(subjectKey), NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuer").Because(reason);
 	}
@@ -450,7 +450,7 @@ internal sealed class CertificateIssuanceTest
 
 	private static CertificateExtension SubjectKeyIdentifierFor(ISignatureKey key)
 	{
-		return TestPki.SubjectKeyIdentifier(KeyIdentifierOf(ExportSubjectPublicKeyInfo(key)));
+		return SubjectKeyIdentifier(KeyIdentifierOf(ExportSubjectPublicKeyInfo(key)));
 	}
 
 	private static SubjectPublicKeyInfo PublicKeyInfoOf(ISignatureKey key)

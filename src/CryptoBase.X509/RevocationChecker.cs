@@ -63,7 +63,7 @@ internal static class RevocationChecker
 	// Checks a certificate against one CRL at a time (RFC 5280, Sec. 6.3.3), for a complete CRL of the certificate's issuer.
 	// issuer is a certificate of the CRL's issuer whose validity the caller established, and issuerKey is its key; the caller keeps ownership of the key.
 	// Delta and indirect CRLs are refused as NotApplicable, never as Good: a delta CRL lists only changes (Sec. 5.2.4), and an indirect CRL attributes its entries to issuers that the checker does not track (Sec. 5.3.3).
-	public static RevocationResult CheckCrl(CertificateRevocationList crl, Certificate certificate, Certificate issuer, ISignatureKey issuerKey, DateTimeOffset time)
+	public static RevocationResult CheckCrl(CertificateRevocationList crl, Certificate certificate, Certificate issuer, ISignatureKey issuerKey, DateTimeOffset time, CertificateAlgorithmPolicy policy)
 	{
 		// Sec. 6.3.3 (b)(1).
 		// The names are compared byte for byte, as Sec. 5.2.5 and the path search compare them.
@@ -155,7 +155,7 @@ internal static class RevocationChecker
 			return Invalid("The CRL's authority key identifier is not the issuer's subject key identifier.");
 		}
 
-		if (CheckSignatureAlgorithm(crl.SignatureAlgorithm, "The CRL") is { } algorithmProblem)
+		if (CheckSignatureAlgorithm(crl.SignatureAlgorithm, policy, "The CRL") is { } algorithmProblem)
 		{
 			return Invalid(algorithmProblem);
 		}
@@ -192,19 +192,20 @@ internal static class RevocationChecker
 	}
 
 	// Checks a certificate against an OCSP response (RFC 6960, Sec. 3.2 and 4.2.2.2).
-	// issuer is the certificate's issuer; importPublicKey is the importer of TrustAnchorCertificateValidator.
+	// issuer is the certificate's issuer, and issuerKey its key, which the caller keeps; importPublicKey is the importer of TrustAnchorCertificateValidator, for a delegated responder's key.
+	// revocationLists are the CRLs of the issuer that the caller gave, which may revoke a delegated responder's certificate.
 	// The response's certificates are not trusted by themselves: a delegated responder must be issued directly by issuer, as Sec. 4.2.2.2 requires.
-	public static RevocationResult CheckOcsp(OcspResponse response, Certificate certificate, Certificate issuer, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, DateTimeOffset time, int minRsaKeySize = CertificateAlgorithmPolicy.DefaultMinRsaKeySize)
+	public static RevocationResult CheckOcsp(OcspResponse response, Certificate certificate, Certificate issuer, ISignatureKey issuerKey, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, DateTimeOffset time, CertificateAlgorithmPolicy policy, CertificateRevocationList[] revocationLists)
 	{
 		return response switch
 		{
 			OcspResponse.Error => Invalid($"The responder answered {response.Status}."),
 			OcspResponse.Other other => Invalid($"The response has the type {other.ResponseType}, not id-pkix-ocsp-basic."),
-			OcspResponse.Basic basic => CheckBasicOcsp(basic, certificate, issuer, importPublicKey, time, minRsaKeySize)
+			OcspResponse.Basic basic => CheckBasicOcsp(basic, certificate, issuer, issuerKey, importPublicKey, time, policy, revocationLists)
 		};
 	}
 
-	private static RevocationResult CheckBasicOcsp(OcspResponse.Basic response, Certificate certificate, Certificate issuer, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, DateTimeOffset time, int minRsaKeySize)
+	private static RevocationResult CheckBasicOcsp(OcspResponse.Basic response, Certificate certificate, Certificate issuer, ISignatureKey issuerKey, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, DateTimeOffset time, CertificateAlgorithmPolicy policy, CertificateRevocationList[] revocationLists)
 	{
 		// RFC 6960, Sec. 4.1.2: an extension may be critical if it is one that the checker understands, whose meaning is to inform.
 		// The others are refused.
@@ -221,7 +222,7 @@ internal static class RevocationChecker
 		}
 
 		// A delegated responder's certificate must also be valid at the time.
-		if (CheckResponder(response, issuer, importPublicKey, minRsaKeySize, time, out _) is { } signerProblem)
+		if ((CheckSignatureAlgorithm(response.SignatureAlgorithm, policy, "The response") ?? CheckSigner(response, issuer, issuerKey, importPublicKey, policy, time, revocationLists, out _)) is { } signerProblem)
 		{
 			return Invalid(signerProblem);
 		}
@@ -251,9 +252,9 @@ internal static class RevocationChecker
 
 	// The problem with the algorithm that signs the source that subject names, a CRL or a response, if its signature cannot be verified.
 	// Either the policy refuses the algorithm, or the package does not support it.
-	private static string? CheckSignatureAlgorithm(AlgorithmIdentifier algorithm, string subject)
+	private static string? CheckSignatureAlgorithm(AlgorithmIdentifier algorithm, CertificateAlgorithmPolicy policy, string subject)
 	{
-		return CertificateAlgorithmPolicy.CheckSignatureAlgorithm(algorithm) switch
+		return policy.CheckSignatureAlgorithm(algorithm) switch
 		{
 			null => null,
 			CertificateValidationError.WeakAlgorithm => $"{subject} is signed with {algorithm.Oid}, which the policy refuses.",
@@ -606,27 +607,21 @@ internal static class RevocationChecker
 	// Neither the response's times nor whether it covers a certificate are checked.
 	// With a time, a delegated responder's certificate must be valid then, which no clock skew widens: CheckOcsp gives the time of the validation, and FindResponder none, leaving the time to its caller.
 	// A candidate that is not valid then fails as one that fails any other check, so the next candidate is tried and the first problem stands.
-	internal static string? CheckResponder(OcspResponse.Basic response, Certificate issuer, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, int minRsaKeySize, DateTimeOffset? time, out Certificate? responder)
+	internal static string? CheckResponder(OcspResponse.Basic response, Certificate issuer, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, CertificateAlgorithmPolicy policy, DateTimeOffset? time, out Certificate? responder)
 	{
 		responder = null;
 
-		if (CheckSignatureAlgorithm(response.SignatureAlgorithm, "The response") is { } algorithmProblem)
+		if (CheckSignatureAlgorithm(response.SignatureAlgorithm, policy, "The response") is { } algorithmProblem)
 		{
 			return algorithmProblem;
 		}
 
 		using ISignatureKey? issuerKey = TrustAnchorCertificateValidator.ImportKey(importPublicKey, issuer.PublicKeyInfo, out _, out string? importMessage);
-
-		if (issuerKey is null)
-		{
-			return $"The issuer's key cannot be imported: {importMessage}";
-		}
-
-		return CheckSigner(response, issuer, issuerKey, importPublicKey, minRsaKeySize, time, out responder);
+		return issuerKey is null ? $"The issuer's key cannot be imported: {importMessage}" : CheckSigner(response, issuer, issuerKey, importPublicKey, policy, time, [], out responder);
 	}
 
 	// RFC 6960, Sec. 4.2.2.2: the signer must be the CA that issued the certificate, or a certificate in the response that it issued directly, which holds id-kp-OCSPSigning.
-	private static string? CheckSigner(OcspResponse.Basic response, Certificate issuer, ISignatureKey issuerKey, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, int minRsaKeySize, DateTimeOffset? time, out Certificate? responder)
+	private static string? CheckSigner(OcspResponse.Basic response, Certificate issuer, ISignatureKey issuerKey, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, CertificateAlgorithmPolicy policy, DateTimeOffset? time, CertificateRevocationList[] revocationLists, out Certificate? responder)
 	{
 		string? problem = null;
 		responder = null;
@@ -660,7 +655,7 @@ internal static class RevocationChecker
 				return $"The response names more than {MaxResponderCandidates} certificates as its responder.";
 			}
 
-			if (CheckDelegatedResponder(response, candidate, issuer, issuerKey, importPublicKey, minRsaKeySize, time) is not { } candidateProblem)
+			if (CheckDelegatedResponder(response, candidate, issuer, issuerKey, importPublicKey, policy, time, revocationLists) is not { } candidateProblem)
 			{
 				responder = candidate;
 				return null;
@@ -674,7 +669,8 @@ internal static class RevocationChecker
 
 	// The responder's certificate is checked against its issuer alone, as Sec. 4.2.2.2 asks, not on a path of its own, so no name constraints or policies, the issuer's or those above it, apply to it.
 	// Its names give it no authority, as it answers only for the certificates of that issuer, which could sign the response itself.
-	private static string? CheckDelegatedResponder(OcspResponse.Basic response, Certificate candidate, Certificate issuer, ISignatureKey issuerKey, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, int minRsaKeySize, DateTimeOffset? time)
+	// Of the sources of its status, only the CRLs that the caller gave are looked at, as RFC 6960, Sec. 4.2.2.2.1, leaves its check to local policy, unless it has the id-pkix-ocsp-nocheck or noRevAvail extension.
+	private static string? CheckDelegatedResponder(OcspResponse.Basic response, Certificate candidate, Certificate issuer, ISignatureKey issuerKey, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, CertificateAlgorithmPolicy policy, DateTimeOffset? time, CertificateRevocationList[] revocationLists)
 	{
 		if (!candidate.Issuer.Span.SequenceEqual(issuer.Subject.Span))
 		{
@@ -688,7 +684,7 @@ internal static class RevocationChecker
 
 		DecodedExtensions decoded = candidate.DecodedExtensions;
 
-		if (decoded.BasicConstraints.Error is not null || decoded.ExtendedKeyUsage.Error is not null || decoded.SubjectAlternativeName.Error is not null || decoded.NameConstraints.Error is not null || decoded.AuthorityKeyIdentifier.Error is not null || decoded.SubjectKeyIdentifier.Error is not null || decoded.OcspNoCheck.Error is not null || decoded.NoRevocationAvailable.Error is not null)
+		if (decoded.BasicConstraints.Error is not null || decoded.ExtendedKeyUsage.Error is not null || decoded.SubjectAlternativeName.Error is not null || decoded.NameConstraints.Error is not null || decoded.AuthorityKeyIdentifier.Error is not null || decoded.SubjectKeyIdentifier.Error is not null || decoded.OcspNoCheck.Error is not null || decoded.NoRevocationAvailable.Error is not null || decoded.CrlDistributionPoints.Error is not null)
 		{
 			return "The responder's certificate has an extension that does not decode.";
 		}
@@ -696,6 +692,12 @@ internal static class RevocationChecker
 		if (decoded.FindNoRevocationAvailableProblem() is { } problem)
 		{
 			return $"The responder's certificate {problem}.";
+		}
+
+		// A critical CRL distribution points extension is processed through the points of the issuer's own CRLs alone, as an indirect CRL is not supported (RFC 5280, Sec. 4.2).
+		if (candidate.Extensions.Any(static extension => extension is { Oid: CertificateExtension.CrlDistributionPoints, Critical: true }) && decoded.CrlDistributionPoints.Value!.All(static point => point.CrlIssuer is not null))
+		{
+			return "The responder's certificate has a critical CRL distribution points extension of indirect CRLs alone, which the checker does not process.";
 		}
 
 		if (decoded.ExtendedKeyUsage.Value?.Contains(ExtendedKeyUsage.OcspSigning) is not true)
@@ -710,17 +712,18 @@ internal static class RevocationChecker
 
 		// As on a path, a critical subject alternative name that decodes is processed whatever the forms of its names.
 		// RFC 5280, Sec. 4.2.1.6, requires it critical when the subject is empty, and the names give the responder no authority.
-		if (CheckCriticalExtensions(candidate.Extensions, [CertificateExtension.BasicConstraints, CertificateExtension.KeyUsage, CertificateExtension.ExtendedKeyUsage, CertificateExtension.SubjectAlternativeName, DecodedExtensions.OcspNoCheckOid], "The responder's certificate") is { } criticalProblem)
+		// The CRL distribution points are processed for the CRLs that the caller gives, and Sec. 4.2.1.13 leaves their criticality to the CA.
+		if (CheckCriticalExtensions(candidate.Extensions, [CertificateExtension.BasicConstraints, CertificateExtension.KeyUsage, CertificateExtension.ExtendedKeyUsage, CertificateExtension.SubjectAlternativeName, CertificateExtension.CrlDistributionPoints, DecodedExtensions.OcspNoCheckOid], "The responder's certificate") is { } criticalProblem)
 		{
 			return criticalProblem;
 		}
 
-		if (CertificateAlgorithmPolicy.CheckSignatureAlgorithm(candidate.SignatureAlgorithm) is not null)
+		if (policy.CheckSignatureAlgorithm(candidate.SignatureAlgorithm) is not null)
 		{
 			return $"The responder's certificate is signed with {candidate.SignatureAlgorithm.Oid}, which the policy refuses or does not support.";
 		}
 
-		if (CertificateAlgorithmPolicy.CheckPublicKey(candidate.PublicKeyInfo, minRsaKeySize, out string? reason) is not null)
+		if (policy.CheckPublicKey(candidate.PublicKeyInfo, out string? reason) is not null)
 		{
 			return $"The responder's certificate {reason}.";
 		}
@@ -737,6 +740,22 @@ internal static class RevocationChecker
 			return "The response's signature does not verify with the responder's key.";
 		}
 
-		return candidate.VerifySignature(issuerKey) ? null : "The responder's certificate's signature does not verify with the issuer's key.";
+		if (!candidate.VerifySignature(issuerKey))
+		{
+			return "The responder's certificate's signature does not verify with the issuer's key.";
+		}
+
+		if (time is { } now && !decoded.IsExemptFromRevocationCheck)
+		{
+			foreach (CertificateRevocationList crl in revocationLists)
+			{
+				if (CheckCrl(crl, candidate, issuer, issuerKey, now, policy).Status is RevocationStatus.Revoked)
+				{
+					return "A CRL that the caller gave revokes the responder's certificate.";
+				}
+			}
+		}
+
+		return null;
 	}
 }

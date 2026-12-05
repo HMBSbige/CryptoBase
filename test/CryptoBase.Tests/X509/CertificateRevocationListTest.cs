@@ -342,7 +342,7 @@ public class CertificateRevocationListTest
 	{
 		using TestPki.Authority authority = CreateAuthority();
 		byte[] extensions = Signed(Minimal() with { Extensions = [AuthorityKeyIdentifier(authority.KeyIdentifier), CrlNumber(5)] });
-		byte[] malformed = Signed(Minimal() with { Extensions = [Extension(TestCrl.AuthorityKeyIdentifierOid, [0x05, 0x00]), Extension(CrlNumberOid, [0x05, 0x00]), Extension(IssuingDistributionPointOid, [0x05, 0x00], Critical)] });
+		byte[] malformed = Signed(Minimal() with { Extensions = [Extension(AuthorityKeyIdentifierOid, [0x05, 0x00]), Extension(CrlNumberOid, [0x05, 0x00]), Extension(IssuingDistributionPointOid, [0x05, 0x00], Critical)] });
 		byte[] negative = Signed(Minimal() with { Extensions = [Extension(CrlNumberOid, [0x02, 0x01, 0xFF])] });
 
 		CertificateRevocationList good = CertificateRevocationList.Decode(extensions);

@@ -45,6 +45,12 @@ internal sealed class RetrievalBudget(ICertificateDataRetriever? retriever, Cert
 		return TryCount(ref _issuerRoundsLeft) || Reach($"{MaxIssuerRounds} rounds of retrieving issuers");
 	}
 
+	// Whether a retrieved certificate may still be added; TryAddIssuer counts it.
+	public bool CanAddIssuer()
+	{
+		return _retrievedIssuersLeft is not 0 || Reach($"{MaxRetrievedIssuers} retrieved certificates");
+	}
+
 	public bool TryAddIssuer()
 	{
 		return TryCount(ref _retrievedIssuersLeft) || Reach($"{MaxRetrievedIssuers} retrieved certificates");

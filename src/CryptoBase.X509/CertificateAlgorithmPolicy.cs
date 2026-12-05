@@ -1,27 +1,28 @@
 using System.Numerics;
-using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace CryptoBase.X509;
 
 /// <summary>
-/// Provides the policy on the algorithms and keys of certificates that <see cref="TrustAnchorCertificateValidator" /> applies, for a caller that checks certificates itself, such as one that validates them with another validator.
+/// Represents the policy on the algorithms and keys of certificates that <see cref="TrustAnchorCertificateValidator" /> applies, as its <see cref="TrustAnchorCertificateValidator.AlgorithmPolicy" />, and that a caller that checks certificates itself, such as one that validates them with another validator, can apply too.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <see cref="IsWithinVerificationBounds" /> bounds the work of verifying with a key, and is meant for every certificate that a peer sends, before any validator runs.
-/// <see cref="GetSignatureStrength" /> classifies the signature algorithm of each certificate whose signature a path relies on, and <see cref="IsAcceptableInPath" /> each key that a path relies on.
+/// <see cref="IsAcceptableSignature" /> decides on the signature algorithm of each certificate whose signature a path relies on, as <see cref="GetSignatureStrength" /> classifies it, <see cref="IsAcceptableInPath" /> on each key that a path relies on, and <see cref="IsAcceptableAsIssuer" /> on each key that issues a certificate of a path.
+/// <see cref="IsWithinVerificationBounds" /> and <see cref="GetSignatureStrength" /> are the same for every policy; the others follow <see cref="MinRsaKeySize" />, <see cref="IssuerKeyAlgorithms" /> and <see cref="SignatureAlgorithms" />.
 /// </para>
 /// <para>
-/// <see cref="TrustAnchorCertificateValidator" /> applies the last two to every certificate of a path but the signature of the trust anchor:
-/// a signature that is <see cref="CertificateSignatureStrength.Forbidden" /> or <see cref="CertificateSignatureStrength.Weak" /> gives <see cref="CertificateValidationError.WeakAlgorithm" />, and one that is <see cref="CertificateSignatureStrength.Unsupported" /> gives <see cref="CertificateValidationError.UnsupportedAlgorithm" />.
+/// <see cref="TrustAnchorCertificateValidator" /> applies them to every certificate of a path but the signature of the trust anchor.
+/// A signature that is <see cref="CertificateSignatureStrength.Forbidden" /> or <see cref="CertificateSignatureStrength.Weak" />, or whose algorithm is not one of <see cref="SignatureAlgorithms" />, gives <see cref="CertificateValidationError.WeakAlgorithm" />, and one that is <see cref="CertificateSignatureStrength.Unsupported" /> gives <see cref="CertificateValidationError.UnsupportedAlgorithm" />.
+/// It holds the CRLs and OCSP responses that it uses to the policy as well, as its remarks describe.
+/// </para>
+/// <para>
+/// A policy does not change once it is made, so one instance serves any number of validators and threads.
 /// </para>
 /// </remarks>
-public static class CertificateAlgorithmPolicy
+public sealed class CertificateAlgorithmPolicy
 {
-	// The default fewest bits of an RSA modulus (RFC 9325, Sec. 4.5), and the fewest that a caller may set.
-	internal const int DefaultMinRsaKeySize = 2048;
-	internal const int MinRsaKeySizeAllowed = 1024;
-
 	// The bounds on the work of a verification, those of PlatformRsaKey.
 	internal const int MaxRsaKeySize = 16384;
 	private const int MaxRsaPublicExponentSize = 33;
@@ -34,6 +35,114 @@ public static class CertificateAlgorithmPolicy
 	private static readonly Asn1Tag MaskGenAlgorithmTag = new(TagClass.ContextSpecific, 1, true);
 	private static readonly Asn1Tag SaltLengthTag = new(TagClass.ContextSpecific, 2, true);
 	private static readonly Asn1Tag TrailerFieldTag = new(TagClass.ContextSpecific, 3, true);
+
+	// The copies that IssuerKeyAlgorithms and SignatureAlgorithms hold, or null for every algorithm.
+	private readonly PublicKeyAlgorithm[]? _issuerKeyAlgorithms;
+	private readonly SignatureAlgorithm[]? _signatureAlgorithms;
+
+	/// <summary>
+	/// Gets the policy that <see cref="TrustAnchorCertificateValidator" /> applies by default, that of an instance whose properties are not set.
+	/// </summary>
+	public static CertificateAlgorithmPolicy Default { get; } = new();
+
+	/// <summary>
+	/// Gets the fewest bits that the policy allows an RSA modulus; 2048 by default (RFC 9325, Sec. 4.5).
+	/// </summary>
+	/// <remarks>The policy also requires the modulus to have at most 16384 bits and a multiple of 8, and the public exponent at most 33 bits, whatever this value.</remarks>
+	/// <exception cref="ArgumentOutOfRangeException">The value set is less than 1024 or greater than 16384.</exception>
+	public int MinRsaKeySize
+	{
+		get;
+		init
+		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(value, 1024);
+			ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxRsaKeySize);
+			field = value;
+		}
+	} = 2048;
+
+	/// <summary>
+	/// Gets the types of key, as <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> gives them, that the policy accepts in a certificate that issues another in a path, the trust anchor included, or <see langword="null" />, the default, for every type.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// With <see cref="TrustAnchorCertificateValidator" />, a certificate that issues another with a key of another type fails with <see cref="CertificateValidationError.WeakAlgorithm" />, and a trust anchor with such a key is left out of <see cref="TrustAnchorCertificateValidator.TrustAnchorSubjects" />.
+	/// A key of one of the types must still pass the rest of the policy, <see cref="MinRsaKeySize" /> included, as <see cref="IsAcceptableAsIssuer" /> describes.
+	/// The types suit a policy on the keys of certification authorities, such as that of a root store that refuses those on P-256.
+	/// </para>
+	/// <para>
+	/// The peer's certificate is not held to the types, even one that is a trust anchor, as its key signs no certificate of the path; the caller decides what it accepts of that key.
+	/// Neither is the certificate of a delegated OCSP responder, which issues none: its key must pass <see cref="IsAcceptableInPath" />, and its own signature and those of its responses are held to <see cref="SignatureAlgorithms" />.
+	/// A CRL and any other OCSP response are signed by the issuer itself.
+	/// <see cref="PublicKeyAlgorithm.Unknown" /> stands for every key whose type <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> does not name, such as one that only the importer of a validator knows.
+	/// The policy holds a copy of the collection, with each type once.
+	/// </para>
+	/// </remarks>
+	/// <exception cref="ArgumentException">The value set is empty, or holds a value that is not defined or the type of a key that cannot sign, such as <see cref="PublicKeyAlgorithm.MLKem768" />.</exception>
+	public IReadOnlyCollection<PublicKeyAlgorithm>? IssuerKeyAlgorithms
+	{
+		get;
+		init
+		{
+			PublicKeyAlgorithm[]? algorithms = value is null ? null : [.. value.Distinct()];
+
+			if (algorithms is [])
+			{
+				throw new ArgumentException("The key algorithms must include at least one algorithm.", nameof(value));
+			}
+
+			// A type that is not defined names no key, and a key that cannot sign issues nothing, so listing either is a mistake.
+			foreach (PublicKeyAlgorithm algorithm in algorithms ?? [])
+			{
+				if (!Enum.IsDefined(algorithm))
+				{
+					throw new ArgumentException($"The key algorithms include {algorithm}, which is not defined.", nameof(value));
+				}
+
+				if (algorithm.EstablishmentKey is { Name: var name })
+				{
+					throw new ArgumentException($"The key algorithms include {name}, whose keys cannot sign.", nameof(value));
+				}
+			}
+
+			_issuerKeyAlgorithms = algorithms;
+			field = algorithms is null ? null : ImmutableCollectionsMarshal.AsImmutableArray(algorithms);
+		}
+	}
+
+	/// <summary>
+	/// Gets the signature algorithms that the policy accepts of the signatures that a validator relies on, or <see langword="null" />, the default, for every algorithm that the package verifies.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// With <see cref="TrustAnchorCertificateValidator" />, the signatures are those of the certificates of a path but the trust anchor's own, which is not verified, of CRLs, of OCSP responses and of the certificates of delegated OCSP responders.
+	/// The algorithms only narrow what <see cref="GetSignatureStrength" /> accepts, and a signature with another is handled as one that is <see cref="CertificateSignatureStrength.Weak" />.
+	/// A certificate of the path then gives <see cref="CertificateValidationError.WeakAlgorithm" />, and a CRL or an OCSP response, also one of a delegated responder whose certificate has such a signature, is not used, so that it does not determine the status of a certificate, and a stapled response gives <see cref="CertificateValidationError.InvalidOcspResponse" />.
+	/// The validator still verifies such a signature of a certificate of the path, as it can, so that the result also tells whether it is <see cref="CertificateValidationError.InvalidSignature" />.
+	/// </para>
+	/// <para>
+	/// The algorithms do not restrict the key that signs, as ECDSA with SHA-384 is the signature of a key on any curve; <see cref="IssuerKeyAlgorithms" /> and <see cref="MinRsaKeySize" /> do, and compose with them.
+	/// Nor do they restrict what the peer signs with the key of its certificate, which the caller verifies.
+	/// The policy holds a copy of the collection, with each algorithm once.
+	/// </para>
+	/// </remarks>
+	/// <exception cref="ArgumentException">The value set is empty, or holds a value that is not defined.</exception>
+	public IReadOnlyCollection<SignatureAlgorithm>? SignatureAlgorithms
+	{
+		get;
+		init
+		{
+			SignatureAlgorithm[]? algorithms = value is null ? null : [.. value.Distinct()];
+
+			if (algorithms is not null && (algorithms.Length is 0 || Array.Exists(algorithms, static algorithm => !Enum.IsDefined(algorithm))))
+			{
+				throw new ArgumentException("The signature algorithms must include at least one algorithm and none that is not defined.", nameof(value));
+			}
+
+			_signatureAlgorithms = algorithms;
+			field = algorithms is null ? null : ImmutableCollectionsMarshal.AsImmutableArray(algorithms);
+		}
+	}
 
 	/// <summary>
 	/// Classifies the algorithm of a certificate's signature: whether the package verifies it, and otherwise how weak it is.
@@ -98,7 +207,7 @@ public static class CertificateAlgorithmPolicy
 	/// <remarks>
 	/// A key whose algorithm is rsaEncryption or id-RSASSA-PSS, whatever its parameters, must be a DER-encoded RSAPublicKey (RFC 8017, Appendix A.1.1) whose integers are positive;
 	/// its modulus must be odd and have at most 16384 bits, and its public exponent must be odd, other than 1, below the modulus, and have at most 33 bits.
-	/// Those are the bounds of <see cref="PlatformRsaKey" />; <see cref="IsAcceptableInPath" /> also requires them.
+	/// Those are the bounds of <see cref="PlatformRsaKey" />; <see cref="IsAcceptableInPath" /> also requires them, whatever the policy.
 	/// Whether the modulus is a product of two primes is not checked.
 	/// The verification of any other key takes work that its algorithm bounds, so the method returns <see langword="true" /> for it.
 	/// </remarks>
@@ -118,53 +227,83 @@ public static class CertificateAlgorithmPolicy
 	}
 
 	/// <summary>
+	/// Determines whether the policy accepts the algorithm of a signature that a certification path relies on, as <see cref="TrustAnchorCertificateValidator" /> requires of each certificate of one but the trust anchor.
+	/// </summary>
+	/// <remarks>
+	/// The algorithm must be <see cref="CertificateSignatureStrength.Acceptable" />, as <see cref="GetSignatureStrength" /> classifies it, and, with <see cref="SignatureAlgorithms" />, one of them, as <see cref="AlgorithmIdentifier.TryGetSignatureAlgorithm" /> names it.
+	/// </remarks>
+	/// <param name="signatureAlgorithm">The signature algorithm, such as <see cref="Certificate.SignatureAlgorithm" />.</param>
+	/// <returns><see langword="true" /> if the policy accepts the algorithm; otherwise, <see langword="false" />.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="signatureAlgorithm" /> is <see langword="null" />.</exception>
+	public bool IsAcceptableSignature(AlgorithmIdentifier signatureAlgorithm)
+	{
+		ArgumentNullException.ThrowIfNull(signatureAlgorithm);
+		return CheckSignatureAlgorithm(signatureAlgorithm) is null;
+	}
+
+	/// <summary>
 	/// Determines whether a key is strong enough for a certification path, as <see cref="TrustAnchorCertificateValidator" /> requires of each key in one.
 	/// </summary>
 	/// <remarks>
-	/// A key whose algorithm is rsaEncryption or id-RSASSA-PSS, whatever its parameters, must be within the bounds of <see cref="IsWithinVerificationBounds" />, and its modulus must have at least <paramref name="minRsaKeySize" /> bits and a multiple of 8, as the CA/Browser Forum Baseline Requirements, Sec. 6.1.5, require.
+	/// A key whose algorithm is rsaEncryption or id-RSASSA-PSS, whatever its parameters, must be within the bounds of <see cref="IsWithinVerificationBounds" />, and its modulus must have at least <see cref="MinRsaKeySize" /> bits and a multiple of 8, as the CA/Browser Forum Baseline Requirements, Sec. 6.1.5, require.
 	/// An EC key, id-ecPublicKey, must be on the named curve P-256, P-384, P-521 or that of SM2, as <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> gives them; explicit curve parameters, which RFC 5480, Sec. 2.1.1, forbids, are refused.
 	/// A DSA key is refused.
 	/// Any other key is accepted: whether it can be imported and verify is for the importer and the verifier to decide.
 	/// </remarks>
 	/// <param name="key">The key, such as <see cref="Certificate.PublicKeyInfo" />.</param>
-	/// <param name="minRsaKeySize">The fewest bits of an RSA modulus, from 1024 to 16384, as for <see cref="TrustAnchorCertificateValidator.MinRsaKeySize" />; 2048 by default (RFC 9325, Sec. 4.5).</param>
 	/// <returns><see langword="true" /> if the policy accepts the key; otherwise, <see langword="false" />.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="key" /> is <see langword="null" />.</exception>
-	/// <exception cref="ArgumentOutOfRangeException"><paramref name="minRsaKeySize" /> is less than 1024 or greater than 16384.</exception>
-	public static bool IsAcceptableInPath(SubjectPublicKeyInfo key, int minRsaKeySize = DefaultMinRsaKeySize)
+	public bool IsAcceptableInPath(SubjectPublicKeyInfo key)
 	{
 		ArgumentNullException.ThrowIfNull(key);
-		ThrowIfMinRsaKeySizeOutOfRange(minRsaKeySize);
-		return CheckPublicKey(key, minRsaKeySize, out _) is null;
+		return CheckPublicKey(key, out _) is null;
 	}
 
-	// The rule of IsAcceptableInPath and TrustAnchorCertificateValidator.MinRsaKeySize.
-	internal static void ThrowIfMinRsaKeySizeOutOfRange(int value, [CallerArgumentExpression(nameof(value))] string? paramName = null)
+	/// <summary>
+	/// Determines whether a key is acceptable in a certificate that issues another in a certification path, as <see cref="TrustAnchorCertificateValidator" /> requires of each such key.
+	/// </summary>
+	/// <remarks>
+	/// The key must pass <see cref="IsAcceptableInPath" />, be of a type that signs, which one that only establishes keys, such as an ML-KEM key, is not, and, with <see cref="IssuerKeyAlgorithms" />, be of one of those types, as <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> gives it.
+	/// A key of a type that it does not name, <see cref="PublicKeyAlgorithm.Unknown" />, such as an RSA key for RSAES-OAEP alone, passes unless <see cref="IssuerKeyAlgorithms" /> leaves that out, as only the importer of a validator knows whether it signs.
+	/// The method is for the certificates of a path above the peer's, the trust anchor included, such as those after the first of a <see cref="CertificateValidationResult.Path" /> that another validator built.
+	/// The peer's key, which signs no certificate, is for <see cref="IsAcceptableInPath" /> alone.
+	/// </remarks>
+	/// <param name="key">The key, such as <see cref="Certificate.PublicKeyInfo" />.</param>
+	/// <returns><see langword="true" /> if the policy accepts the key of an issuer; otherwise, <see langword="false" />.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="key" /> is <see langword="null" />.</exception>
+	public bool IsAcceptableAsIssuer(SubjectPublicKeyInfo key)
 	{
-		ArgumentOutOfRangeException.ThrowIfLessThan(value, MinRsaKeySizeAllowed, paramName);
-		ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxRsaKeySize, paramName);
+		ArgumentNullException.ThrowIfNull(key);
+		PublicKeyAlgorithm algorithm = key.KeyAlgorithm;
+		return CheckPublicKey(key, out _) is null && algorithm.EstablishmentKey is null && AcceptsIssuerKey(algorithm);
 	}
 
-	// Whether a certificate's signature can be verified, as GetSignatureStrength classifies it: null if it is Acceptable, WeakAlgorithm if it is Forbidden or Weak, and UnsupportedAlgorithm otherwise.
-	internal static CertificateValidationError? CheckSignatureAlgorithm(AlgorithmIdentifier identifier)
+	// Whether IssuerKeyAlgorithms has the type of a key.
+	internal bool AcceptsIssuerKey(PublicKeyAlgorithm algorithm)
 	{
-		return GetSignatureStrength(identifier) switch
+		return _issuerKeyAlgorithms is not { } algorithms || Array.IndexOf(algorithms, algorithm) >= 0;
+	}
+
+	// Whether a signature can be relied on, as IsAcceptableSignature describes: null if so, WeakAlgorithm if its algorithm is Forbidden, Weak or not one of SignatureAlgorithms, and UnsupportedAlgorithm otherwise.
+	internal CertificateValidationError? CheckSignatureAlgorithm(AlgorithmIdentifier identifier)
+	{
+		if (identifier.TryGetSignatureAlgorithm(out SignatureAlgorithm algorithm))
 		{
-			CertificateSignatureStrength.Acceptable => null,
-			CertificateSignatureStrength.Unsupported => CertificateValidationError.UnsupportedAlgorithm,
-			_ => CertificateValidationError.WeakAlgorithm
-		};
+			return _signatureAlgorithms is not { } accepted || Array.IndexOf(accepted, algorithm) >= 0 ? null : CertificateValidationError.WeakAlgorithm;
+		}
+
+		return GetSignatureStrength(identifier) is CertificateSignatureStrength.Unsupported ? CertificateValidationError.UnsupportedAlgorithm : CertificateValidationError.WeakAlgorithm;
 	}
 
 	// Whether the policy accepts a public key, before it is imported, as IsAcceptableInPath describes: null if so or if the importer decides, and otherwise the error, with its description in reason.
 	// An RSA key that does not decode or is invalid is Malformed, and one outside the bounds WeakAlgorithm; an EC key without a named curve is UnsupportedAlgorithm.
-	internal static CertificateValidationError? CheckPublicKey(SubjectPublicKeyInfo info, int minRsaKeySize, out string? reason)
+	internal CertificateValidationError? CheckPublicKey(SubjectPublicKeyInfo info, out string? reason)
 	{
 		switch (info.Algorithm.Oid)
 		{
 			case AlgorithmIdentifier.RsaEncryptionOid or AlgorithmIdentifier.RsassaPssOid:
 			{
-				return CheckRsaPublicKey(info, minRsaKeySize, out reason);
+				return CheckRsaPublicKey(info, out reason);
 			}
 			case SubjectPublicKeyInfo.ECPublicKeyOid:
 			{
@@ -222,16 +361,16 @@ public static class CertificateAlgorithmPolicy
 	}
 
 	// The RSA key against the bounds of IsWithinVerificationBounds and the policy of IsAcceptableInPath, in that order.
-	private static CertificateValidationError? CheckRsaPublicKey(SubjectPublicKeyInfo info, int minRsaKeySize, out string? reason)
+	private CertificateValidationError? CheckRsaPublicKey(SubjectPublicKeyInfo info, out string? reason)
 	{
 		if (ReadRsaPublicKey(info, out int modulusBits, out int exponentBits, out reason) is { } error)
 		{
 			return error;
 		}
 
-		if (modulusBits < minRsaKeySize || modulusBits > MaxRsaKeySize || modulusBits % 8 is not 0)
+		if (modulusBits < MinRsaKeySize || modulusBits > MaxRsaKeySize || modulusBits % 8 is not 0)
 		{
-			reason = $"has an RSA key of {modulusBits} bits; the policy requires a multiple of 8 from {minRsaKeySize} to {MaxRsaKeySize}";
+			reason = $"has an RSA key of {modulusBits} bits; the policy requires a multiple of 8 from {MinRsaKeySize} to {MaxRsaKeySize}";
 			return CertificateValidationError.WeakAlgorithm;
 		}
 

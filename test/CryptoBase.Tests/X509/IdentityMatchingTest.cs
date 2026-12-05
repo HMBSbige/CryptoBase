@@ -207,8 +207,8 @@ public class IdentityMatchingTest
 	public async Task CoversTheHostNamesOfPlatformCertificateValidator()
 	{
 		using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-		using X509Certificate2 first = BclSelfSigned(key, HashAlgorithmName.SHA256, "CN=Test Leaf", static request => request.CertificateExtensions.Add(X509TestUtils.SubjectAlternativeName("example.com", "*.example.org", "192.0.2.1")));
-		using X509Certificate2 second = BclSelfSigned(key, HashAlgorithmName.SHA256, "CN=common.example", static request => request.CertificateExtensions.Add(X509TestUtils.SubjectAlternativeName("example.com", "*.example.org", "xn--bcher-kva.example")));
+		using X509Certificate2 first = BclSelfSigned(key, HashAlgorithmName.SHA256, "CN=Test Leaf", static request => request.CertificateExtensions.Add(SubjectAlternativeName("example.com", "*.example.org", "192.0.2.1")));
+		using X509Certificate2 second = BclSelfSigned(key, HashAlgorithmName.SHA256, "CN=common.example", static request => request.CertificateExtensions.Add(SubjectAlternativeName("example.com", "*.example.org", "xn--bcher-kva.example")));
 		using X509Certificate2 commonNameOnly = BclSelfSigned(key, HashAlgorithmName.SHA256, "CN=common.example");
 		Certificate withAddress = Certificate.Decode(first.RawData);
 		Certificate withIdn = Certificate.Decode(second.RawData);

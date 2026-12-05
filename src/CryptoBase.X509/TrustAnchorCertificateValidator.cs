@@ -9,27 +9,31 @@ namespace CryptoBase.X509;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The validator trusts the given certificates alone: it reads no certificate store and holds no roots of its own, which suits private PKIs, Ed25519, Ed448, ML-DSA and SM2 chains, and roots or certificates that the caller pins.
+/// The validator trusts the given trust anchors alone: it reads no certificate store and holds no roots of its own, which suits private PKIs, Ed25519, Ed448, ML-DSA and SM2 chains, and roots or certificates that the caller pins.
 /// Each given certificate is a trust anchor (RFC 5280, Sec. 6.1.1), a version 1 certificate included, whose key the validator trusts without verifying its own signature;
 /// a peer's certificate that is one of them, byte for byte, is a path of its own.
+/// A <see cref="TrustAnchor" /> may instead be a name and a key alone, as RFC 5280, Sec. 6.1.1 (d), has it: what follows says of the certificate of a trust anchor does not apply to it, and the validator holds only its key to <see cref="AlgorithmPolicy" />.
+/// It ends a path at the certificate that it issued, the last of <see cref="CertificateValidationResult.Path" />, and <see cref="CertificateValidationResult.TrustAnchor" /> gives it; a certificate of its name and key that a peer presents is not the anchor, but one that the anchor's key may have signed, held to the checks of any other.
 /// By default the validator uses no network: it neither retrieves missing issuers nor checks revocation, <see cref="CertificateValidationContext.Deadline" /> has no effect, and validation completes synchronously.
 /// <see cref="Retriever" /> and <see cref="RevocationMode" /> opt in to that.
 /// </para>
 /// <para>
 /// Paths are built from the peer's certificate depth first, trying as the issuer of each certificate the trust anchors, then the other presented certificates in their order, whose subject is its issuer byte for byte;
 /// within each, those whose subject key identifier is its authority key identifier come first, then those that lack one of the two, then the rest.
+/// The certificate of a trust anchor whose path failed the certificate policies or <see cref="PathFilter" /> is then tried as an intermediate certificate, for a longer path that may pass them, such as to the root of an intermediate CA that is a trust anchor too.
 /// Each issuer is checked as it is added, and one that fails a check gives way to the next candidate, so the validator returns the first path that passes every check, if there is one.
-/// A certificate whose subject and key are those of one already in the path is not tried again.
+/// A certificate whose subject, subject alternative names and key are those of one already in the path above the peer's is not tried again (RFC 4158, Sec. 5.2), nor is a trust anchor whose certificate is.
 /// </para>
 /// <para>
 /// Every certificate of the path, the trust anchor included, must be valid at the time of <see cref="CertificateValidationContext.TimeProvider" />, truncated to the second, with both ends of its validity period included, must have no critical extension other than basic constraints, key usage, extended key usage, subject alternative name, name constraints, the certificate policy extensions and CRL distribution points (accepted whether or not revocation is checked), which must decode, as must the authority and subject key identifier extensions, which must not be critical.
 /// Every certificate but the trust anchor must have a nonempty issuer name (RFC 5280, Sec. 4.1.2.4), and must mark a policy constraints or inhibit anyPolicy extension critical (RFC 5280, Secs. 4.2.1.11 and 4.2.1.14).
 /// </para>
 /// <para>
-/// Each certificate that issues another in the path must assert keyCertSign if it has a key usage extension (RFC 5280, Sec. 6.1.4 (n)), and must have id-kp-serverAuth, id-kp-clientAuth or id-kp-emailProtection, as <see cref="CertificateValidationContext.Usage" /> requires, or anyExtendedKeyUsage, if it has an extended key usage extension.
+/// Each certificate that issues another in the path must assert keyCertSign if it has a key usage extension (RFC 5280, Sec. 6.1.4 (n)), and must have the purpose of <see cref="CertificateValidationContext.KeyPurpose" />, such as id-kp-serverAuth, or anyExtendedKeyUsage, if it has an extended key usage extension.
 /// An intermediate certificate must have a basic constraints extension that asserts cA (RFC 5280, Sec. 6.1.4 (k)), and a trust anchor that has one must assert it, critical or not.
 /// The pathLenConstraint of each, the trust anchor's included, and <see cref="MaxPathLength" /> bound the intermediate certificates that are not self-issued (RFC 5280, Sec. 6.1.4 (l) and (m)).
-/// The peer's certificate needs the usage itself if it has an extended key usage extension, which must not be empty; anyExtendedKeyUsage stands for it only for <see cref="CertificateUsage.EmailProtection" />, as RFC 8550, Sec. 4.4.4, allows.
+/// The peer's certificate needs the purpose itself if it has an extended key usage extension, which must not be empty; anyExtendedKeyUsage stands for it for <see cref="CertificateUsage.EmailProtection" />, as RFC 8550, Sec. 4.4.4, allows, and for <see cref="CertificateUsage.Other" />, as RFC 5280, Sec. 4.2.1.12, does, but not for TLS.
+/// For <see cref="CertificateUsage.Other" />, the validator applies RFC 5280 alone, and the caller what the profile of its application adds, as the constructor of <see cref="CertificateValidationContext" /> that takes a key purpose describes.
 /// It may assert cA, as RFC 5280 allows, so that a certificate that the caller pins may be a CA.
 /// The validator does not check <see cref="Certificate.KeyUsage" /> of the peer's certificate, except for a key that establishes keys, as described below; the caller checks it.
 /// </para>
@@ -51,7 +55,7 @@ namespace CryptoBase.X509;
 /// rfc822Name subtrees also apply to an otherName of type id-on-SmtpUTF8Mailbox, by its domain in A-labels alone, without the local part of either (RFC 9598, Sec. 6); one that RFC 9598, Sec. 3, does not allow, such as one with an ASCII local part, a byte order mark or an uppercase letter in its domain, fails the path with <see cref="CertificateValidationError.Malformed" />.
 /// The domain of a mail address or an rfc822Name subtree holds letters, digits and hyphens alone (RFC 5321, Sec. 4.1.2), and no label with "--" in its third and fourth positions but an A-label (RFC 9598, Sec. 4; RFC 5890, Sec. 2.3.1), which is known by its prefix "xn--" and not decoded: one with an underscore, which a dNSName may have, or another such label is not valid.
 /// A subtree of one mailbox compares the local part as written if it is permitted, as RFC 5280, Sec. 7.5, and OpenSSL do, and if it is excluded also by its content, without the quotes and the backslashes of quoted pairs, the same mailbox (RFC 5322, Sec. 3.2.4), so that quoting does not take a mailbox out of it.
-/// The peer's certificate must not have the extension.
+/// The peer's certificate must not have the extension unless it is a CA's, whose constraints apply to nothing of the path.
 /// </para>
 /// <para>
 /// Certificate policies are processed as in RFC 5280, Sec. 6.1;
@@ -72,17 +76,19 @@ namespace CryptoBase.X509;
 /// The algorithms are those of <see cref="AlgorithmIdentifier.TryGetSignatureAlgorithm" />, Ed25519, Ed448, ML-DSA and SM2 with SM3 among them;
 /// an SM2 signature is verified with the default ID "1234567812345678" of GB/T 35276-2017, as <see cref="SignatureAlgorithm.SM2SM3" /> specifies, so a certificate that its issuer signed with another ID gives <see cref="CertificateValidationError.InvalidSignature" />.
 /// Signatures with MD2, MD4, MD5, SHA-0, SHA-1 or SHA-224, whether the algorithm names the hash or, as for id-RSASSA-PSS and ecdsa-with-Specified, its parameters do, DSA signatures, id-RSASSA-PSS and ecdsa-with-Specified signatures whose parameters do not decode, and ecdsa-with-Specified signatures without parameters fail with <see cref="CertificateValidationError.WeakAlgorithm" />, and any other algorithm with <see cref="CertificateValidationError.UnsupportedAlgorithm" />, as <see cref="CertificateAlgorithmPolicy.GetSignatureStrength" /> classifies them.
-/// The key of every certificate, the peer's and the trust anchor's included, must also pass the policy of <see cref="CertificateAlgorithmPolicy.IsAcceptableInPath" />: an RSA modulus of <see cref="MinRsaKeySize" /> to 16384 bits that is a multiple of 8, as the CA/Browser Forum Baseline Requirements, Sec. 6.1.5, require, with a public exponent of at most 33 bits;
+/// With <see cref="CertificateAlgorithmPolicy.SignatureAlgorithms" /> of <see cref="AlgorithmPolicy" />, a signature with an algorithm that is not one of them fails with <see cref="CertificateValidationError.WeakAlgorithm" /> too, and is verified all the same.
+/// The key of every certificate, the peer's and the trust anchor's included, must also pass the policy of <see cref="CertificateAlgorithmPolicy.IsAcceptableInPath" />: an RSA modulus of <see cref="CertificateAlgorithmPolicy.MinRsaKeySize" /> to 16384 bits that is a multiple of 8, as the CA/Browser Forum Baseline Requirements, Sec. 6.1.5, require, with a public exponent of at most 33 bits;
 /// and an EC key on the named curve P-256, P-384, P-521 or that of SM2, 1.2.156.10197.1.301.
 /// A key that fails gives <see cref="CertificateValidationError.WeakAlgorithm" />, as does a DSA key;
 /// an EC key with explicit parameters, or a key that the importer does not support, gives <see cref="CertificateValidationError.UnsupportedAlgorithm" />.
+/// With <see cref="CertificateAlgorithmPolicy.IssuerKeyAlgorithms" />, the key of each certificate that issues another in the path, the trust anchor's included, must also be of one of those types, or the result is <see cref="CertificateValidationError.WeakAlgorithm" />.
 /// </para>
 /// <para>
-/// For <see cref="CertificateUsage.EmailProtection" />, the peer's certificate may instead hold a key that establishes keys, as for S/MIME with CMS (RFC 9629, RFC 9936 and RFC 8418): an ML-KEM key (RFC 9935) or an X25519 or X448 key (RFC 8410), without parameters, as <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> gives them.
+/// For <see cref="CertificateUsage.EmailProtection" /> and <see cref="CertificateUsage.Other" />, the peer's certificate may instead hold a key that establishes keys, as for S/MIME with CMS (RFC 9629, RFC 9936 and RFC 8418): an ML-KEM key (RFC 9935) or an X25519 or X448 key (RFC 8410), without parameters, as <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> gives them.
 /// The importer is not asked for such a key, which cannot verify; the validator checks the length of the key, or the result is <see cref="CertificateValidationError.Malformed" />,
 /// and, if the certificate has a key usage extension, that it asserts keyEncipherment alone for ML-KEM (RFC 9935, Sec. 5), or keyAgreement with encipherOnly or decipherOnly at most for X25519 and X448 (RFC 8410, Sec. 5), or the result is <see cref="CertificateValidationError.NotValidForUsage" />.
 /// The caller imports the key to use it, with <see cref="IDerKey{TSelf}.ImportSubjectPublicKeyInfo" /> of the key type of CryptoBase, which checks the key itself.
-/// Such a key fails with <see cref="CertificateValidationError.NotValidForUsage" /> in the peer's certificate for another usage, as TLS authenticates a peer by its signature, and in a CA certificate, the trust anchor's included, for every path through it.
+/// Such a key fails with <see cref="CertificateValidationError.NotValidForUsage" /> in the peer's certificate for <see cref="CertificateUsage.ServerAuthentication" /> and <see cref="CertificateUsage.ClientAuthentication" />, as TLS authenticates a peer by its signature, and in a CA certificate, the trust anchor's included, for every path through it.
 /// </para>
 /// <para>
 /// A host name, if <see cref="CertificateValidationContext.HostName" /> is set, must be identified by the peer's certificate as <see cref="Certificate.MatchHostName" /> describes;
@@ -90,7 +96,7 @@ namespace CryptoBase.X509;
 /// Likewise a mail address, if <see cref="CertificateValidationContext.EmailAddress" /> is set, as <see cref="Certificate.MatchEmailAddress" /> describes.
 /// </para>
 /// <para>
-/// With a <see cref="Retriever" /> and unless <see cref="DisableCertificateDownloads" /> is set, a search that finds no path retrieves what the id-ad-caIssuers URIs, http and https only, of the certificates at which it found no issuer point to or, if those add no certificate, of all the certificates that it knows but the trust anchors: a single DER certificate or a BER or DER certs-only CMS message (RFC 5280, Sec. 4.2.2.1).
+/// With a <see cref="Retriever" /> and unless <see cref="DisableCertificateDownloads" /> is set, a search that finds no path retrieves what the id-ad-caIssuers URIs, http and https only, of the certificates at which it found no issuer point to or, if those add no certificate, of all the certificates that it knows, the presented and the retrieved ones and those of the trust anchors that were presented or are candidate issuers, as those of a self-signed certificate give the certificates issued to its CA, such as cross-certificates: a single DER certificate or a BER or DER certs-only CMS message (RFC 5280, Sec. 4.2.2.1).
 /// Retrieved certificates pass every check that a presented certificate passes, and the search runs again.
 /// An extension that does not decode names nothing.
 /// A peer's certificate that is unacceptable by itself, such as one that has expired or does not identify the host, causes no retrieval.
@@ -101,7 +107,7 @@ namespace CryptoBase.X509;
 /// and the CRLs of its CRL distribution points, retrieved.
 /// Only http and https URIs are used.
 /// The first source that says that the certificate is good or revoked decides; CRLs for some reasons alone combine as RFC 5280, Sec. 6.3.3, describes.
-/// Delta and indirect CRLs are not used, and neither is a CRL whose issuer has a version 3 certificate without a key usage extension that asserts cRLSign (RFC 5280, Sec. 6.3.3 (f), as RFC 10007, Sec. 4, amends it).
+/// Delta and indirect CRLs are not used, nor is a CRL that the key which issued the certificate did not sign, so one that a CA signs with a new key after a rollover covers neither what its old key issued nor the delegated OCSP responders that it certified with that key; and neither is a CRL whose issuer has a version 3 certificate without a key usage extension that asserts cRLSign (RFC 5280, Sec. 6.3.3 (f), as RFC 10007, Sec. 4, amends it).
 /// The status of a certificate with a noRevAvail or ocsp-nocheck extension is not checked (RFC 9608, Sec. 4): no source is asked, so even a CRL of <see cref="RevocationLists" /> that lists it has no effect, and only a stapled response, as described below, is still checked.
 /// Whatever the <see cref="RevocationMode" />, every certificate but the trust anchor must have a NULL value in either extension, and one with noRevAvail must not assert cA, have a CRL distribution points or freshest CRL extension, or have an id-ad-ocsp access description (RFC 9608, Sec. 3), or the result is <see cref="CertificateValidationError.Malformed" />;
 /// an authority information access extension that does not decode counts as one that has such a description.
@@ -119,11 +125,11 @@ namespace CryptoBase.X509;
 /// Any other, such as one that is longer than 64 KiB, does not decode, has no current response for the certificate, says unknown or has a signer that is not authorized, fails that path with <see cref="CertificateValidationError.InvalidOcspResponse" />, whatever <see cref="IgnoreRevocationUnknown" /> says, and the certificates above the peer's are not checked.
 /// The response is checked even for a peer's certificate with a noRevAvail or ocsp-nocheck extension, on which <see cref="RevocationLists" /> has no effect.
 /// Its CertID names the issuer by the hashes of its name and key, so a candidate issuer that it does not name fails that path, and the validator tries the others.
-/// A peer's certificate that is a trust anchor is a path of its own, without a revocation check, and the response is not used.
+/// A peer's certificate that is a trust anchor is a path of its own, without a revocation check, and the response is not used for it, but is for another path of the certificate, such as the one that follows once <see cref="PathFilter" /> refuses that path.
 /// Without a stapled response, or with <see cref="IgnoreStapledOcspResponse" />, the peer's certificate is checked as the others are.
 /// </para>
 /// <para>
-/// The validator caches what it retrieves once verified, in memory bounded in entries and bytes: for an hour, the certificates that a path used above the certificate whose URI gave them, without the others that the URI gave, and CRLs and OCSP responses until their nextUpdate.
+/// The validator caches what it retrieves once verified, in memory bounded in entries and bytes: for an hour, the certificates that a path used from the CA that the URI is for up, the issuer of the certificates that named it, if one of them is on the path, a trust anchor's or signed by that CA, without the others that the URI gave, and CRLs and OCSP responses until their nextUpdate.
 /// A cached CRL that decides nothing about a certificate, and cached issuers that lead to no valid path, give way to one retrieval of what the URI gives now.
 /// The retriever and the importer of public keys are called on any thread, concurrently.
 /// </para>
@@ -187,43 +193,51 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// </para>
 	/// <para>
 	/// A trust anchor whose key cannot be imported is kept, and fails the paths that need it.
-	/// The validator holds the certificates, which are immutable, and copies the list.
+	/// The validator holds the trust anchors, which are immutable, and copies the list.
 	/// </para>
 	/// </remarks>
-	/// <param name="trustAnchors">The trusted certificates; a certificate given twice counts once.</param>
+	/// <param name="trustAnchors">The trust anchors, each a certificate or a name and a key alone, as <see cref="TrustAnchor" /> describes; one given twice counts once.</param>
 	/// <param name="importPublicKey">The importer of public keys.</param>
 	/// <exception cref="ArgumentNullException"><paramref name="trustAnchors" /> or <paramref name="importPublicKey" /> is <see langword="null" />.</exception>
 	/// <exception cref="ArgumentException"><paramref name="trustAnchors" /> is empty or holds <see langword="null" />.</exception>
 	/// <exception cref="InvalidOperationException"><paramref name="importPublicKey" /> returned <see langword="null" />.</exception>
-	public TrustAnchorCertificateValidator(IEnumerable<Certificate> trustAnchors, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey)
+	public TrustAnchorCertificateValidator(IEnumerable<TrustAnchor> trustAnchors, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey)
 	{
 		ArgumentNullException.ThrowIfNull(trustAnchors);
 		ArgumentNullException.ThrowIfNull(importPublicKey);
 
-		Certificate[] copy = [.. trustAnchors];
+		TrustAnchor[] copy = [.. trustAnchors];
 
 		if (copy.Length is 0 || Array.IndexOf(copy, null) >= 0)
 		{
-			throw new ArgumentException("The trust anchors must include at least one certificate and no null.", nameof(trustAnchors));
+			throw new ArgumentException("The trust anchors must include at least one trust anchor and no null.", nameof(trustAnchors));
 		}
 
 		ImportPublicKey = importPublicKey;
 		_anchorsByEncoding = [with(ByteMemoryComparer.Instance)];
+		HashSet<ReadOnlyMemory<byte>> carriers = [with(ByteMemoryComparer.Instance)];
 		List<TrustAnchorEntry> anchors = [];
 
 		try
 		{
-			foreach (Certificate certificate in copy)
+			foreach (TrustAnchor trustAnchor in copy)
 			{
-				if (_anchorsByEncoding.ContainsKey(certificate.Encoded))
+				Certificate certificate = trustAnchor.GetCarrier();
+
+				// Only an anchor that is a certificate is one that a peer may present.
+				if (trustAnchor.Certificate is null ? !carriers.Add(certificate.Encoded) : _anchorsByEncoding.ContainsKey(certificate.Encoded))
 				{
 					continue;
 				}
 
 				ISignatureKey? key = ImportKey(importPublicKey, certificate.PublicKeyInfo, out CertificateValidationError error, out string? message);
-				TrustAnchorEntry anchor = new(certificate, key, error, message);
+				TrustAnchorEntry anchor = new(trustAnchor, certificate, key, error, message);
 				anchors.Add(anchor);
-				_anchorsByEncoding.Add(certificate.Encoded, anchor);
+
+				if (trustAnchor.Certificate is not null)
+				{
+					_anchorsByEncoding.Add(certificate.Encoded, anchor);
+				}
 			}
 		}
 		catch
@@ -238,6 +252,20 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 
 		_anchors = [.. anchors];
 		_anchorsBySubject = GroupByName(_anchors, static anchor => anchor.Certificate.Subject);
+	}
+
+	/// <summary>
+	/// Initializes a validator whose trust anchors are certificates, each as <see cref="TrustAnchor(Certificate)" /> has it, and imports the key of each.
+	/// </summary>
+	/// <remarks>The other constructor describes the importer.</remarks>
+	/// <param name="trustAnchors">The trusted certificates; a certificate given twice counts once.</param>
+	/// <param name="importPublicKey">The importer of public keys.</param>
+	/// <exception cref="ArgumentNullException"><paramref name="trustAnchors" /> or <paramref name="importPublicKey" /> is <see langword="null" />.</exception>
+	/// <exception cref="ArgumentException"><paramref name="trustAnchors" /> is empty or holds <see langword="null" />.</exception>
+	/// <exception cref="InvalidOperationException"><paramref name="importPublicKey" /> returned <see langword="null" />.</exception>
+	public TrustAnchorCertificateValidator(IEnumerable<Certificate> trustAnchors, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey)
+		: this(ToTrustAnchors(trustAnchors), importPublicKey)
+	{
 	}
 
 	/// <summary>
@@ -259,19 +287,40 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	} = 8;
 
 	/// <summary>
-	/// Gets the fewest bits that the policy allows an RSA modulus in the path; 2048 by default (RFC 9325, Sec. 4.5).
+	/// Gets the policy on the algorithms and keys that the validator relies on; <see cref="CertificateAlgorithmPolicy.Default" /> by default.
 	/// </summary>
-	/// <remarks>The policy also requires the modulus to have at most 16384 bits and a multiple of 8, and the public exponent at most 33 bits, whatever this value.</remarks>
-	/// <exception cref="ArgumentOutOfRangeException">The value set is less than 1024 or greater than 16384.</exception>
-	public int MinRsaKeySize
+	/// <remarks>
+	/// The validator holds the signature and the key of each certificate of a path to it, as the remarks of the class describe, and the CRLs, the OCSP responses and the certificates of delegated OCSP responders that it uses.
+	/// </remarks>
+	/// <exception cref="ArgumentNullException">The value set is <see langword="null" />.</exception>
+	public CertificateAlgorithmPolicy AlgorithmPolicy
 	{
 		get;
 		init
 		{
-			CertificateAlgorithmPolicy.ThrowIfMinRsaKeySizeOutOfRange(value);
+			ArgumentNullException.ThrowIfNull(value);
 			field = value;
 		}
-	} = CertificateAlgorithmPolicy.DefaultMinRsaKeySize;
+	} = CertificateAlgorithmPolicy.Default;
+
+	/// <summary>
+	/// Gets a check of the caller's that a path must also pass, or <see langword="null" />, the default, for none.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The validator calls it with the context and each path that passes every other check but those of revocation, from the peer's certificate on, as <see cref="CertificateValidationResult.Path" /> has it, and the trust anchor that ends the path, as <see cref="CertificateValidationResult.TrustAnchor" /> has it; a peer's certificate that is a trust anchor is such a path.
+	/// It returns <see langword="null" /> to accept the path, or the error to report, which must be defined, and <see cref="CertificateValidationError.InvalidOcspResponse" /> only for a context with a stapled response that the validator checks, as that error promises; otherwise the validator throws <see cref="InvalidOperationException" />.
+	/// A path that it refuses gives way to the next candidate, as one that fails a check of the validator does, which a caller that checks the path of a result cannot have.
+	/// It suits what depends on the whole path, such as keys that the caller pins or distrusts, or what it lets a trust anchor issue.
+	/// Once it refuses a path that ends at a trust anchor that is a certificate, that certificate may also be an intermediate one of the paths that follow, as the remarks of the class describe, and a peer's certificate that is a trust anchor may be the first of a longer path.
+	/// If no path is valid, the result reports the first path that it refused, with its error, unless revocation failed one that it accepted.
+	/// </para>
+	/// <para>
+	/// It is not called for a peer's certificate that is unacceptable by itself, such as one that has expired or does not identify the host, and is called at most once for each path in a validation.
+	/// It is called on any thread, concurrently, and should not wait; the validator lets its exceptions escape.
+	/// </para>
+	/// </remarks>
+	public Func<CertificateValidationContext, IReadOnlyList<Certificate>, TrustAnchor, CertificateValidationError?>? PathFilter { get; init; }
 
 	/// <summary>
 	/// Gets the certificate policies that are acceptable to the caller, the user-initial-policy-set of RFC 5280, Sec. 6.1.1 (c), as object identifiers in dotted decimal;
@@ -379,7 +428,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// </summary>
 	/// <remarks>
 	/// The validator trusts the key of the trust anchor as it is given, so <see cref="X509RevocationFlag.EntireChain" /> means <see cref="X509RevocationFlag.ExcludeRoot" />.
-	/// The revocation of the certificate of a delegated OCSP responder is not checked, whether or not it has the id-pkix-ocsp-nocheck extension.
+	/// Of the sources of the status of a delegated OCSP responder's certificate, only <see cref="RevocationLists" /> is looked at, unless it has the id-pkix-ocsp-nocheck or noRevAvail extension: a CRL there that revokes it makes its responses unusable (RFC 6960, Sec. 4.2.2.2.1, leaves the check to local policy).
 	/// </remarks>
 	/// <exception cref="ArgumentOutOfRangeException">The value set is not defined.</exception>
 	public X509RevocationFlag RevocationFlag
@@ -431,6 +480,8 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// </summary>
 	/// <remarks>
 	/// A certificate that a source revokes is refused either way.
+	/// A source that is not current is no source, though: a CRL at or past its nextUpdate, or an OCSP response more than 5 minutes past its nextUpdate, is not used, even one that lists the certificate as revoked, as a later one may no longer list a certificate that was on hold.
+	/// With this setting, such a certificate is accepted if no current source covers it.
 	/// A stapled response that the validator does not accept still fails the path; <see cref="IgnoreStapledOcspResponse" /> avoids that.
 	/// </remarks>
 	public bool IgnoreRevocationUnknown { get; init; }
@@ -461,7 +512,8 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// A trust anchor whose key the importer did not import, or whose key the policy refuses, as <see cref="CertificateAlgorithmPolicy.IsAcceptableInPath" /> does with <see cref="MinRsaKeySize" />, ends no valid path, so it is left out.
+	/// A trust anchor whose key the importer did not import, or whose key the policy refuses, as <see cref="CertificateAlgorithmPolicy.IsAcceptableInPath" /> of <see cref="AlgorithmPolicy" /> does, ends no valid path, so it is left out.
+	/// So is one whose key is of a type that <see cref="CertificateAlgorithmPolicy.IssuerKeyAlgorithms" /> does not have, which issues no certificate of a valid path, though the peer's certificate may still be that trust anchor.
 	/// A trust anchor that is named may still end no valid path for another reason, such as a critical extension that the validator does not process.
 	/// The list does not depend on the time.
 	/// </para>
@@ -484,7 +536,9 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 
 			foreach (TrustAnchorEntry anchor in _anchors)
 			{
-				if (anchor.Key is not null && CertificateAlgorithmPolicy.CheckPublicKey(anchor.Certificate.PublicKeyInfo, MinRsaKeySize, out _) is null && seen.Add(anchor.Certificate.Subject))
+				SubjectPublicKeyInfo info = anchor.Certificate.PublicKeyInfo;
+
+				if (anchor.Key is not null && AlgorithmPolicy.CheckPublicKey(info, out _) is null && AlgorithmPolicy.AcceptsIssuerKey(info.KeyAlgorithm) && seen.Add(anchor.Certificate.Subject))
 				{
 					names.Add(anchor.Certificate.Subject);
 				}
@@ -504,7 +558,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 
 	/// <inheritdoc />
 	/// <exception cref="ObjectDisposedException">The validator has been disposed.</exception>
-	/// <exception cref="InvalidOperationException"><see cref="RevocationMode" /> is <see cref="X509RevocationMode.Online" /> and <see cref="Retriever" /> is <see langword="null" />, or the importer of public keys returned <see langword="null" />.</exception>
+	/// <exception cref="InvalidOperationException"><see cref="RevocationMode" /> is <see cref="X509RevocationMode.Online" /> and <see cref="Retriever" /> is <see langword="null" />, the importer of public keys returned <see langword="null" />, or <see cref="PathFilter" /> returned an error that is not defined, or <see cref="CertificateValidationError.InvalidOcspResponse" /> for a context without a stapled response that the validator checks.</exception>
 	[SuppressMessage("Usage", "CA1849:Call async methods when in an async method", Justification = "Without retrieval or revocation checks the search never waits, and Run spares it the state machine of RunAsync.")]
 	public ValueTask<CertificateValidationResult> ValidateAsync(CertificateValidationContext context, CancellationToken cancellationToken = default)
 	{
@@ -554,22 +608,29 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 		}
 	}
 
+	// Enumerated by the other constructor once it has checked its arguments.
+	// The certificates are nullable, as the caller's collection may hold null despite its annotations.
+	private static IEnumerable<TrustAnchor> ToTrustAnchors(IEnumerable<Certificate?> trustAnchors)
+	{
+		ArgumentNullException.ThrowIfNull(trustAnchors);
+		return trustAnchors.Select(static certificate => new TrustAnchor(certificate ?? throw new ArgumentException("The trust anchors must include no null.", nameof(trustAnchors))));
+	}
+
 	// The trust anchor that is this certificate byte for byte, or null.
-	// The lookups call the dictionaries directly, as GetValueOrDefault would call them through IReadOnlyDictionary.
 	internal TrustAnchorEntry? FindAnchor(Certificate certificate)
 	{
-		return _anchorsByEncoding.TryGetValue(certificate.Encoded, out TrustAnchorEntry? anchor) ? anchor : null;
+		return _anchorsByEncoding.GetValueOrDefault(certificate.Encoded);
 	}
 
 	internal TrustAnchorEntry[] FindAnchorsBySubject(ReadOnlyMemory<byte> subject)
 	{
-		return _anchorsBySubject.TryGetValue(subject, out TrustAnchorEntry[]? anchors) ? anchors : [];
+		return _anchorsBySubject.GetValueOrDefault(subject, []);
 	}
 
 	// The CRLs that the caller gave whose issuer is this name, byte for byte, as CheckCrl compares them (RFC 5280, Sec. 6.3.3 (b)(1)).
 	internal CertificateRevocationList[] FindRevocationLists(ReadOnlyMemory<byte> issuer)
 	{
-		return _revocationListsByIssuer is not null && _revocationListsByIssuer.TryGetValue(issuer, out CertificateRevocationList[]? lists) ? lists : [];
+		return _revocationListsByIssuer?.GetValueOrDefault(issuer) ?? [];
 	}
 
 	private static Dictionary<ReadOnlyMemory<byte>, T[]> GroupByName<T>(T[] items, Func<T, ReadOnlyMemory<byte>> getName)

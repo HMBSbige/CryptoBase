@@ -71,6 +71,16 @@ internal static class TestPki
 			return new Authority(subject, key, Sign(template, subject, key, SignatureAlgorithm.EcdsaSha256));
 		}
 
+		// A self-signed root with a new P-384 key and the extensions of a CA, which issues with SHA-384.
+		public static Authority CreateP384Root(string name = "CN=P-384 root")
+		{
+			EcdsaP384 key = EcdsaP384.GenerateKey();
+			byte[] subject = X509TestUtils.Name(name);
+			byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key);
+			Template template = new() { Subject = subject, SubjectPublicKeyInfo = subjectPublicKeyInfo, Extensions = CaExtensions(subjectPublicKeyInfo) };
+			return new Authority(subject, key, Sign(template, subject, key, SignatureAlgorithm.EcdsaSha384), SignatureAlgorithm.EcdsaSha384);
+		}
+
 		// A CA with a new P-256 key that this one issues, by default with the extensions of a CA and an authority key identifier.
 		public Authority CreateIntermediate(string name = "CN=Intermediate", CertificateExtension[]? extensions = null, DateTimeOffset? notBefore = null, DateTimeOffset? notAfter = null, byte[]? subject = null, CertificateExtension[]? more = null)
 		{
@@ -106,6 +116,12 @@ internal static class TestPki
 		public Certificate Issue(Template template)
 		{
 			return Sign(template, Name, Key, Algorithm);
+		}
+
+		// The same CA issuing with another algorithm of its key; it shares the key, so it is not to be disposed.
+		public Authority WithAlgorithm(SignatureAlgorithm algorithm)
+		{
+			return new Authority(Name, Key, Certificate, algorithm);
 		}
 
 		public void Dispose()
@@ -237,7 +253,7 @@ internal static class TestPki
 	// DNS names and IP addresses.
 	public static CertificateExtension SubjectAlternativeNames(params string[] names)
 	{
-		return Of(X509TestUtils.SubjectAlternativeName(names));
+		return Of(SubjectAlternativeName(names));
 	}
 
 	// A subject alternative name extension of the GeneralNames given as DER.

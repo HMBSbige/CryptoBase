@@ -210,6 +210,7 @@ To measure the speed of the algorithms on your machine, run the [speed test](doc
 | Chain validation through the platform | ✅ |
 | Path validation (RFC 5280) | ✅ |
 | Certificate fingerprints (RFC 8122) | ✅ |
+| Signed certificate timestamps (RFC 6962) | ✅ |
 | Certificate signing requests | ✅ |
 | Certificate issuance | ✅ |
 | CRL | ✅ |

@@ -1,3 +1,4 @@
+using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.X509;
 using static CryptoBase.Tests.TestUtils;
@@ -14,6 +15,30 @@ public class TrustAnchorNameConstraintsTest
 	private const string DomainComponentType = "0.9.2342.19200300.100.1.25";
 	private const string EmailAddressType = "1.2.840.113549.1.9.1";
 	private const string UnstructuredNameType = "1.2.840.113549.1.9.2";
+
+	// Only a CA has name constraints, for the certificates that it issues: those of a peer's certificate that is a CA apply to nothing of the path, and any other peer's certificate with them is refused.
+	[Test]
+	[Arguments(true)]
+	[Arguments(false)]
+	public async Task OnlyAPeersCertificateThatIsACaMayHaveNameConstraints(bool isCa)
+	{
+		using Authority root = Authority.CreateRoot();
+		CertificateExtension constraints = NameConstraints([DnsName("other.example")]);
+		using Authority ca = root.CreateIntermediate("CN=CA", more: [constraints]);
+		Certificate peer = isCa ? ca.Certificate : root.IssueLeaf(more: [constraints]);
+		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
+
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([peer], CodeSigningOid));
+
+		if (isCa)
+		{
+			await AssertValid(result, peer, root.Certificate);
+		}
+		else
+		{
+			await AssertInvalid(result, [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, peer, root.Certificate);
+		}
+	}
 
 	public static IEnumerable<Func<(string Case, byte[][]? Permitted, byte[][]? Excluded, byte[][] Names, CertificateValidationError? Error)>> Cases()
 	{

@@ -295,14 +295,14 @@ public closed class OcspResponse
 		/// </summary>
 		/// <remarks>
 		/// <para>
-		/// The signature algorithm of the response must pass the policy of <see cref="TrustAnchorCertificateValidator" />.
+		/// The signature algorithm of the response must pass <paramref name="algorithmPolicy" />, as <see cref="CertificateAlgorithmPolicy.IsAcceptableSignature" /> tells.
 		/// <paramref name="issuer" /> signed the response if <see cref="Responder" /> names it and its key verifies the signature.
-		/// A delegated responder's certificate must be named by <see cref="Responder" /> and issued by <paramref name="issuer" />: its issuer must be the subject of <paramref name="issuer" />, byte for byte, and the key of <paramref name="issuer" /> must verify its signature;
-		/// its basic constraints, extended key usage, subject alternative name, name constraints, authority key identifier, subject key identifier, ocsp-nocheck and noRevAvail extensions, those that it has, must decode;
-		/// its extensions must follow the rules of noRevAvail and ocsp-nocheck (RFC 9608, Sec. 3), and include an extended key usage with id-kp-OCSPSigning and no critical extension other than basic constraints, key usage, extended key usage, subject alternative name and ocsp-nocheck;
-		/// a key usage extension, if it has one, must assert digitalSignature;
-		/// its signature algorithm and key must pass the policy of <see cref="TrustAnchorCertificateValidator" />, with an RSA modulus of at least 2048 bits;
-		/// and its key must verify the signature of the response.
+		/// A delegated responder's certificate must be named by <see cref="Responder" /> and issued by <paramref name="issuer" />: its issuer must be the subject of <paramref name="issuer" />, byte for byte, and the key of <paramref name="issuer" /> must verify its signature.
+		/// Its basic constraints, extended key usage, subject alternative name, name constraints, authority key identifier, subject key identifier, CRL distribution points, ocsp-nocheck and noRevAvail extensions, those that it has, must decode.
+		/// Its extensions must follow the rules of noRevAvail and ocsp-nocheck (RFC 9608, Sec. 3), and include an extended key usage with id-kp-OCSPSigning and no critical extension other than basic constraints, key usage, extended key usage, subject alternative name, CRL distribution points with a point of the issuer's own CRLs, and ocsp-nocheck.
+		/// A key usage extension, if it has one, must assert digitalSignature.
+		/// Its signature algorithm and key must pass <paramref name="algorithmPolicy" />, the key as <see cref="CertificateAlgorithmPolicy.IsAcceptableInPath" /> tells, without <see cref="CertificateAlgorithmPolicy.IssuerKeyAlgorithms" />.
+		/// Its key must also verify the signature of the response.
 		/// It is checked against <paramref name="issuer" /> alone, not on a path, so no name constraints or certificate policies apply to it.
 		/// A byName <see cref="Responder" /> matches a subject by the rules of RFC 5280, Sec. 7.1, but names that the package cannot find to be the same, such as values that differ only in the case of a letter beyond ASCII, count as different, and the signer is then not found;
 		/// a byKey one matches by the SHA-1 hash of the subject's public key.
@@ -326,15 +326,16 @@ public closed class OcspResponse
 		/// <param name="issuer">The certificate of the CA that issued the certificates that the response is about, which the caller trusts.</param>
 		/// <param name="importPublicKey">The importer of public keys, which turns a DER-encoded SubjectPublicKeyInfo into a key that verifies signatures, as for <see cref="TrustAnchorCertificateValidator" />.</param>
 		/// <param name="problem">When the method returns <see langword="null" />, why no certificate is an authorized responder that signed the response; otherwise, <see langword="null" />.</param>
+		/// <param name="algorithmPolicy">The policy on the algorithms and keys of the response and of a delegated responder's certificate, or <see langword="null" />, the default, for <see cref="CertificateAlgorithmPolicy.Default" />.</param>
 		/// <returns><paramref name="issuer" />, the same instance, if it signed the response; otherwise, the delegated responder's certificate that signed it, or <see langword="null" /> if there is none.</returns>
 		/// <exception cref="ArgumentNullException"><paramref name="issuer" /> or <paramref name="importPublicKey" /> is <see langword="null" />.</exception>
 		/// <exception cref="InvalidOperationException"><paramref name="importPublicKey" /> returned <see langword="null" />.</exception>
-		public Certificate? FindResponder(Certificate issuer, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, out string? problem)
+		public Certificate? FindResponder(Certificate issuer, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, out string? problem, CertificateAlgorithmPolicy? algorithmPolicy = null)
 		{
 			ArgumentNullException.ThrowIfNull(issuer);
 			ArgumentNullException.ThrowIfNull(importPublicKey);
 
-			problem = RevocationChecker.CheckResponder(this, issuer, importPublicKey, CertificateAlgorithmPolicy.DefaultMinRsaKeySize, null, out Certificate? responder);
+			problem = RevocationChecker.CheckResponder(this, issuer, importPublicKey, algorithmPolicy ?? CertificateAlgorithmPolicy.Default, null, out Certificate? responder);
 			return responder;
 		}
 	}

@@ -11,7 +11,8 @@ public enum CertificatePathEnd
 	None = 0,
 
 	/// <summary>
-	/// The last certificate is a trust anchor (RFC 5280, Sec. 6.1.1): the validator trusts its public key without relying on the certificate's own signature.
+	/// The path ends at a trust anchor (RFC 5280, Sec. 6.1.1), whose public key the validator trusts, as <see cref="CertificateValidationResult.TrustAnchor" /> tells.
+	/// The last certificate is the anchor's, whose own signature it does not rely on, or, for an anchor of a name and a key alone, the one that the anchor issued, whose signature the anchor's key verifies unless an error such as <see cref="CertificateValidationError.InvalidSignature" /> says otherwise.
 	/// </summary>
 	TrustAnchor = 1,
 

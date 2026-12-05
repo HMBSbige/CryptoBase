@@ -112,6 +112,29 @@ public class OcspResponderTest
 		}
 	}
 
+	// The policy holds the signature of the response and the key of a delegated responder, more strictly or less than the default does.
+	[Test]
+	public async Task HoldsTheResponderToTheAlgorithmPolicyItIsGiven()
+	{
+		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
+		using RSA rsa = CreateRsa(1024);
+		using PlatformRsaKey responderKey = new(rsa);
+		Certificate delegated = authority.Issue(ResponderTemplate(responderKey));
+		Basic basic = ResponseFor(authority, ResponderByKey(delegated), delegated) with { SignatureAlgorithm = Sequence(Oid("1.2.840.113549.1.1.11"), [0x05, 0x00]) };
+		OcspResponse.Basic fromDelegated = (OcspResponse.Basic)OcspResponse.Decode(basic.Encode(responderKey, SignatureAlgorithm.RsaPkcs1Sha256));
+		OcspResponse.Basic fromCa = ResponseFor(authority, ResponderByKey(authority.Certificate)).Decode(authority.Key);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(fromDelegated.FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out string? weak)).IsNull();
+			await Assert.That(weak).Contains("1024");
+			await Assert.That(fromDelegated.FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out _, new CertificateAlgorithmPolicy { MinRsaKeySize = 1024 })).IsSameReferenceAs(fromDelegated.Certificates.Single());
+			await Assert.That(fromCa.FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out _)).IsSameReferenceAs(authority.Certificate);
+			await Assert.That(fromCa.FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out string? refused, new CertificateAlgorithmPolicy { SignatureAlgorithms = [SignatureAlgorithm.EcdsaSha384] })).IsNull();
+			await Assert.That(refused).Contains("policy refuses");
+		}
+	}
+
 	// RFC 6960, Sec. 4.2.2.2: a byName ResponderID does not tell a delegated responder with the CA's name from the CA, whose key is tried first.
 	[Test]
 	public async Task ADelegatedResponderMayHaveTheNameOfTheCa()
@@ -126,6 +149,30 @@ public class OcspResponderTest
 		{
 			await Assert.That(fromDelegated.FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out _)).IsSameReferenceAs(fromDelegated.Certificates.Single());
 			await Assert.That(basic.Decode(authority.Key).FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out _)).IsSameReferenceAs(authority.Certificate);
+		}
+	}
+
+	// RFC 5280, Sec. 4.2.1.13, leaves the criticality of the CRL distribution points extension to the CA, and the checker processes it for the CRLs that the caller gives, those of the issuer itself.
+	// A critical one of indirect CRLs alone, which the checker does not process, makes the certificate no responder (Sec. 4.2).
+	[Test]
+	[Arguments(false)]
+	[Arguments(true)]
+	public async Task ADelegatedResponderMayHaveACriticalDistributionPointsExtensionOfTheIssuersCrls(bool indirect)
+	{
+		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
+		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
+		TestPki.Template template = ResponderTemplate(responderKey);
+		byte[] point = Sequence([FullName(0xA0, TestPki.UniformResourceIdentifier("http://ca.test/ca.crl")), .. indirect ? [Tlv(0xA2, TestPki.DirectoryName("CN=Other"))] : (byte[][])[]]);
+		Certificate delegated = authority.Issue(template with { Extensions = [.. template.Extensions, new CertificateExtension(CertificateExtension.CrlDistributionPoints, true, Sequence(point))] });
+		OcspResponse.Basic response = ResponseFor(authority, ResponderByKey(delegated), delegated).Decode(responderKey);
+
+		if (indirect)
+		{
+			await AssertNoResponderAsync(response, authority.Certificate, "indirect CRLs alone");
+		}
+		else
+		{
+			await Assert.That(response.FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out _)).IsSameReferenceAs(response.Certificates.Single());
 		}
 	}
 
@@ -144,6 +191,9 @@ public class OcspResponderTest
 		Certificate noSignatureUsage = authority.Issue(template with { Extensions = [.. template.Extensions, TestPki.KeyUsage(X509KeyUsageFlags.KeyEncipherment)] });
 		Certificate byOtherAuthority = other.Issue(template);
 		Certificate unknownCritical = authority.Issue(template with { Extensions = [.. template.Extensions, new CertificateExtension(PrivateOid, true, NullValue)] });
+
+		// Its status cannot be checked against a CRL that the caller gives.
+		Certificate malformedDistributionPoints = authority.Issue(template with { Extensions = [.. template.Extensions, new CertificateExtension(CertificateExtension.CrlDistributionPoints, false, NullValue)] });
 		Certificate weakKey = authority.Issue(template with { SubjectPublicKeyInfo = weakRsa.ExportSubjectPublicKeyInfo() });
 		Certificate signedWithSha1 = TestPki.Sign(template, authority.Name, Sequence(Oid("1.2.840.10045.4.1")), static _ => new byte[64]);
 		Certificate wrongSignature = Certificate.Decode(WithCorruptedSignature(valid));
@@ -159,6 +209,7 @@ public class OcspResponderTest
 			await AssertNoResponderAsync(Delegated(noSignatureUsage), authority.Certificate, "digitalSignature");
 			await AssertNoResponderAsync(Delegated(byOtherAuthority), authority.Certificate, "The responder's certificate is not issued by the CA that issued the certificate.");
 			await AssertNoResponderAsync(Delegated(unknownCritical), authority.Certificate, $"The responder's certificate has the critical extension {PrivateOid}, which the checker does not process.");
+			await AssertNoResponderAsync(Delegated(malformedDistributionPoints), authority.Certificate, "The responder's certificate has an extension that does not decode.");
 			await AssertNoResponderAsync(Delegated(weakKey), authority.Certificate, "RSA key of 1024 bits");
 			await AssertNoResponderAsync(Delegated(signedWithSha1), authority.Certificate, "which the policy refuses or does not support");
 			await AssertNoResponderAsync(Delegated(wrongSignature), authority.Certificate, "The responder's certificate's signature does not verify with the issuer's key.");
@@ -226,7 +277,7 @@ public class OcspResponderTest
 			foreach (Certificate delegated in (Certificate[])[expired, future])
 			{
 				OcspResponse.Basic response = new Basic { ResponderId = ResponderByKey(delegated), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()], Certificates = [delegated.Encoded.ToArray()] }.Decode(responderKey);
-				RevocationResult checkedNow = RevocationChecker.CheckOcsp(response, leaf, authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, Now);
+				RevocationResult checkedNow = OcspTest.CheckOcsp(response, leaf, authority.Certificate, Now);
 
 				await Assert.That(response.FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out string? problem)).IsSameReferenceAs(response.Certificates.Single());
 				await Assert.That(problem).IsNull();

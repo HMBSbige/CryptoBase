@@ -25,9 +25,15 @@ internal sealed class CertificatePathSearch : IDisposable
 	private readonly CertificateValidationContext _context;
 	private readonly CancellationToken _cancellationToken;
 	private readonly DateTimeOffset _time;
-	private readonly PathNode _leaf;
+	private PathNode _leaf;
 	private readonly List<PathNode> _pool = [];
 	private readonly Dictionary<TrustAnchorEntry, PathNode> _anchorNodes = [];
+
+	// The encodings of the certificates of the validation, those of the trust anchors with a node included, so that a retrieval adds each once.
+	private readonly HashSet<ReadOnlyMemory<byte>> _encodings = new(ByteMemoryComparer.Instance);
+
+	// The certificates of the trust anchors as intermediate ones, which AddCopy creates, as Search describes.
+	private readonly List<PathNode> _copies = [];
 
 	// Null for a validation that neither retrieves nor checks revocation, so that it allocates nothing for them.
 	// The retrieval of issuers is also null if the validator does not retrieve them, and the revocation checks if it does not check revocation.
@@ -58,6 +64,11 @@ internal sealed class CertificatePathSearch : IDisposable
 	private string? _limit;
 	private Attempt? _best;
 
+	// Whether the peer's certificate has no problem of its own, so that a path that passes every check is for the validator's PathFilter and for revocation.
+	private bool _acceptable;
+	// The paths that the PathFilter refused, so that a repeated search does not ask it again.
+	private List<Attempt>? _refused;
+
 	public CertificatePathSearch(TrustAnchorCertificateValidator validator, CertificateValidationContext context, CancellationToken cancellationToken)
 	{
 		_validator = validator;
@@ -67,14 +78,18 @@ internal sealed class CertificatePathSearch : IDisposable
 
 		IReadOnlyList<Certificate> presented = context.PresentedCertificates;
 		_leaf = new PathNode(presented[0], PathRole.Leaf, _nextIndex++, validator.FindAnchor(presented[0]));
-		HashSet<ReadOnlyMemory<byte>> encodings = new(ByteMemoryComparer.Instance) { presented[0].Encoded };
+		_encodings.Add(presented[0].Encoded);
 
-		// The others in their order, once each; a copy of a trust anchor is the trust anchor.
+		// The others in their order, once each; a copy of a trust anchor is the trust anchor, whose URIs the retrieval of issuers still requests.
 		for (int i = 1; i < presented.Count; ++i)
 		{
 			Certificate certificate = presented[i];
 
-			if (validator.FindAnchor(certificate) is null && encodings.Add(certificate.Encoded))
+			if (validator.FindAnchor(certificate) is { } anchor)
+			{
+				GetAnchorNode(anchor);
+			}
+			else if (_encodings.Add(certificate.Encoded))
 			{
 				_pool.Add(new PathNode(certificate, PathRole.Intermediate, _nextIndex++));
 			}
@@ -86,7 +101,7 @@ internal sealed class CertificatePathSearch : IDisposable
 
 			if (validator is { Retriever: not null, DisableCertificateDownloads: false, Caches: { } caches })
 			{
-				_issuers = new IssuerRetrieval(validator, caches, _budget, encodings, _time);
+				_issuers = new IssuerRetrieval(caches, _budget, _encodings, _time);
 			}
 
 			if (validator.RevocationMode is not X509RevocationMode.NoCheck)
@@ -102,9 +117,9 @@ internal sealed class CertificatePathSearch : IDisposable
 		PathProblem[] leafProblems = GetLeafProblems(out PathProblem? identity);
 
 		// A trust anchor presented as the peer's certificate is a path of its own, as its key is trusted and nothing need sign it.
-		if (_leaf.Anchor is not null)
+		if (_leaf.Anchor is not null && CheckPinned(ref leafProblems, ref identity) is { } pinned)
 		{
-			return CreateResult([_leaf], CertificatePathEnd.TrustAnchor, leafProblems);
+			return pinned;
 		}
 
 		Push(_leaf, [], 0);
@@ -116,16 +131,15 @@ internal sealed class CertificatePathSearch : IDisposable
 	{
 		PathProblem[] leafProblems = GetLeafProblems(out PathProblem? identity);
 
-		if (_leaf.Anchor is not null)
+		if (_leaf.Anchor is not null && CheckPinned(ref leafProblems, ref identity) is { } pinned)
 		{
-			return CreateResult([_leaf], CertificatePathEnd.TrustAnchor, leafProblems);
+			return pinned;
 		}
 
 		Push(_leaf, [], 0);
 
 		// The problems of the peer's certificate alone hold for every path, so that nothing retrieved could make it acceptable.
-		bool acceptable = leafProblems.Length is 0;
-		PathRevocation? revocation = acceptable ? _revocation : null;
+		PathRevocation? revocation = _acceptable ? _revocation : null;
 
 		while (true)
 		{
@@ -133,7 +147,10 @@ internal sealed class CertificatePathSearch : IDisposable
 
 			if (Search(relaxed: false) is { } path)
 			{
-				_issuers?.Keep(path);
+				if (_issuers is { HasSources: true } issuers)
+				{
+					issuers.Keep(path, GetKnownNodes(), IsSignedBy);
+				}
 
 				if (revocation is null)
 				{
@@ -159,7 +176,7 @@ internal sealed class CertificatePathSearch : IDisposable
 					break;
 				}
 			}
-			else if (!acceptable || IsStopped || !await RetrieveIssuersAsync().ConfigureAwait(false))
+			else if (!_acceptable || IsStopped || !await RetrieveIssuersAsync().ConfigureAwait(false))
 			{
 				break;
 			}
@@ -186,10 +203,66 @@ internal sealed class CertificatePathSearch : IDisposable
 	{
 		List<PathProblem> problems = GetProblems(_leaf);
 		identity = CheckIdentity();
+		_acceptable = problems.Count is 0 && identity is null;
 		return identity is { } value ? [.. problems, value] : [.. problems];
 	}
 
-	// Adds to the pool what the retrieval of issuers finds, and returns whether the pool grew, so that the search is worth repeating.
+	// The peer's certificate, a trust anchor, as a path of its own, which the PathFilter may refuse as any other.
+	// If it does, the certificate is then an ordinary peer's certificate, for a path to another trust anchor, and null is returned, unless it then has a problem of its own, such as a signature algorithm that the policy refuses, so that the refusal stands.
+	// ReportBestPath reports the refusal if no path is valid.
+	private CertificateValidationResult? CheckPinned(ref PathProblem[] leafProblems, ref PathProblem? identity)
+	{
+		PathNode pinned = _leaf;
+
+		if (Filter([pinned]) is not { } refusal)
+		{
+			return CreateResult([pinned], CertificatePathEnd.TrustAnchor, leafProblems);
+		}
+
+		_leaf = new PathNode(pinned.Certificate, PathRole.Leaf, _nextIndex++) { CopyOf = pinned.Anchor };
+		leafProblems = GetLeafProblems(out identity);
+		return _acceptable ? null : CreateResult([pinned], CertificatePathEnd.TrustAnchor, [refusal]);
+	}
+
+	// The validator's PathFilter on a path that passes every other check but those of revocation: its refusal, or null if it accepts the path, there is none, or the peer's certificate has a problem of its own, which no path could pass.
+	private PathProblem? Filter(ReadOnlySpan<PathNode> path)
+	{
+		if (!_acceptable || _validator.PathFilter is not { } filter)
+		{
+			return null;
+		}
+
+		foreach (Attempt refused in CollectionsMarshal.AsSpan(_refused))
+		{
+			if (path.SequenceEqual(refused.Path))
+			{
+				return refused.Problems[0];
+			}
+		}
+
+		if (filter(_context, ImmutableCollectionsMarshal.AsImmutableArray(GetCertificates(path, out TrustAnchor? anchor)), anchor!) is not { } error)
+		{
+			return null;
+		}
+
+		if (!Enum.IsDefined(error))
+		{
+			throw new InvalidOperationException("The path filter returned an error that is not defined.");
+		}
+
+		// The error promises a stapled response that the validator checks.
+		if (error is CertificateValidationError.InvalidOcspResponse && (!_validator.UsesStapledOcspResponse || _context.StapledOcspResponse.IsEmpty))
+		{
+			throw new InvalidOperationException("The path filter returned InvalidOcspResponse without a stapled OCSP response that the validator checks.");
+		}
+
+		PathProblem problem = new(error, "The path filter of the validator refuses the path to {0}.", path[^1]);
+		(_refused ??= []).Add(new Attempt([.. path], CertificatePathEnd.TrustAnchor, [problem], 0, 1));
+		return problem;
+	}
+
+	// Adds to the pool what the retrieval of issuers finds, and returns whether it found anything, so that the search is worth repeating.
+	// A trust anchor's certificate that it found is the trust anchor, whose URIs the next round requests.
 	private async ValueTask<bool> RetrieveIssuersAsync()
 	{
 		if (_issuers is null)
@@ -197,7 +270,7 @@ internal sealed class CertificatePathSearch : IDisposable
 			return false;
 		}
 
-		List<Certificate> found = await _issuers.RetrieveAsync(_leaf, _pool, HasIssuerToFind).ConfigureAwait(false);
+		List<Certificate> found = await _issuers.RetrieveAsync(GetKnownNodes()).ConfigureAwait(false);
 
 		if (found.Count is 0)
 		{
@@ -206,7 +279,14 @@ internal sealed class CertificatePathSearch : IDisposable
 
 		foreach (Certificate certificate in found)
 		{
-			_pool.Add(new PathNode(certificate, PathRole.Intermediate, _nextIndex++));
+			if (_validator.FindAnchor(certificate) is { } anchor)
+			{
+				GetAnchorNode(anchor);
+			}
+			else
+			{
+				_pool.Add(new PathNode(certificate, PathRole.Intermediate, _nextIndex++));
+			}
 		}
 
 		_leaf.Candidates = null;
@@ -216,22 +296,21 @@ internal sealed class CertificatePathSearch : IDisposable
 			node.Candidates = null;
 		}
 
-		return true;
-	}
+		foreach (PathNode copy in _copies)
+		{
+			copy.Candidates = null;
+		}
 
-	// A self-signed certificate has no other issuer to find.
-	// The check may stop the search at its limit of candidates, and a stopped search has no issuer to find for any certificate.
-	private bool HasIssuerToFind(PathNode node)
-	{
-		return !IsSelfSigned(node) && !IsStopped;
+		return true;
 	}
 
 	// No path is valid, so the relaxed search, with limits of its own, records the paths that it ends, to report the best, whether or not a limit stopped the strict search.
 	// It accepts none, as only the strict search decides.
-	// A path that only revocation fails is already the best.
+	// A path that only revocation or the PathFilter fails is already the best, the former first, as the filter accepted it.
 	private CertificateValidationResult ReportBestPath(PathProblem? identity)
 	{
 		PathProblem? strictLimit = GetLimit();
+		_best ??= _refused?[0];
 
 		if (_best is null)
 		{
@@ -252,7 +331,11 @@ internal sealed class CertificatePathSearch : IDisposable
 
 	public void Dispose()
 	{
-		_leaf.Key?.Dispose();
+		// The key of a peer's certificate that is a trust anchor is the validator's.
+		if (_leaf.CopyOf is null)
+		{
+			_leaf.Key?.Dispose();
+		}
 
 		foreach (PathNode node in _pool)
 		{
@@ -275,8 +358,16 @@ internal sealed class CertificatePathSearch : IDisposable
 		bool considered = false;
 		bool extended = false;
 
-		foreach (PathNode candidate in GetCandidates(child))
+		PathNode[] candidates = GetCandidates(child);
+
+		// The certificates of the trust anchors that ended a path that failed the policies or the PathFilter, as intermediate ones, in the order of the trust anchors, which come after every candidate.
+		// A longer path through such a certificate may pass those, such as one to the root of an intermediate CA that is a trust anchor too, through the policy mappings of its certificate or to a root that the filter accepts.
+		List<PathNode>? copies = null;
+
+		for (int i = 0; i < candidates.Length + (copies?.Count ?? 0); ++i)
 		{
+			PathNode candidate = i < candidates.Length ? candidates[i] : copies![i - candidates.Length];
+
 			if (IsInPath(candidate) || _revocation?.IsRejected(child, candidate) is true)
 			{
 				continue;
@@ -319,6 +410,7 @@ internal sealed class CertificatePathSearch : IDisposable
 			}
 
 			Push(candidate, edge, intermediates);
+			candidate.Followed = true;
 			extended = true;
 
 			if (candidate.Role is not PathRole.Anchor)
@@ -337,10 +429,21 @@ internal sealed class CertificatePathSearch : IDisposable
 				if (relaxed)
 				{
 					Record(CertificatePathEnd.TrustAnchor, policyProblem);
+
+					// The relaxed search calls no filter, but follows the certificate for the policies as the strict search does, for a path with fewer errors.
+					if (policyProblem is not null)
+					{
+						AddCopy(ref copies, candidate);
+					}
 				}
-				else if (policyProblem is null && !IsStopped)
+				else if (!IsStopped)
 				{
-					return [.. _path];
+					if (policyProblem is null && Filter(CollectionsMarshal.AsSpan(_path)) is null)
+					{
+						return [.. _path];
+					}
+
+					AddCopy(ref copies, candidate);
 				}
 			}
 
@@ -382,13 +485,7 @@ internal sealed class CertificatePathSearch : IDisposable
 
 		foreach (TrustAnchorEntry anchor in _validator.FindAnchorsBySubject(issuer))
 		{
-			if (!_anchorNodes.TryGetValue(anchor, out PathNode? node))
-			{
-				node = new PathNode(anchor.Certificate, PathRole.Anchor, _nextIndex++, anchor);
-				_anchorNodes.Add(anchor, node);
-			}
-
-			found.Add(node);
+			found.Add(GetAnchorNode(anchor));
 		}
 
 		int anchors = found.Count;
@@ -410,6 +507,37 @@ internal sealed class CertificatePathSearch : IDisposable
 		return candidates;
 	}
 
+	private PathNode GetAnchorNode(TrustAnchorEntry anchor)
+	{
+		ref PathNode? node = ref CollectionsMarshal.GetValueRefOrAddDefault(_anchorNodes, anchor, out bool exists);
+
+		if (!exists)
+		{
+			node = new PathNode(anchor.Certificate, PathRole.Anchor, _nextIndex++, anchor);
+			_encodings.Add(anchor.Certificate.Encoded);
+		}
+
+		return node!;
+	}
+
+	// Adds to copies the certificate of a trust anchor as an intermediate one, created once, unless the anchor has no certificate.
+	private void AddCopy(ref List<PathNode>? copies, PathNode anchor)
+	{
+		if (anchor.Anchor is not { IsBare: false } entry)
+		{
+			return;
+		}
+
+		if (anchor.IntermediateCopy is not { } copy)
+		{
+			// The index of the trust anchor's node, so that the cache of signatures holds those that its key verified.
+			copy = anchor.IntermediateCopy = new PathNode(anchor.Certificate, PathRole.Intermediate, anchor.Index) { CopyOf = entry };
+			_copies.Add(copy);
+		}
+
+		(copies ??= []).Add(copy);
+	}
+
 	// Writes the candidates to ordered from count on, in the tiers that GetCandidates describes, and returns the new count.
 	private static int AddByKeyIdentifier(PathNode[] ordered, int count, ReadOnlySpan<PathNode> candidates, ReadOnlyMemory<byte>? authorityKeyIdentifier)
 	{
@@ -429,20 +557,45 @@ internal sealed class CertificatePathSearch : IDisposable
 		return count;
 	}
 
-	// A candidate whose subject and key are those of a certificate of the path would make a cycle.
+	// A candidate whose subject, subject alternative names, taken as a set, and key are those of a certificate of the path would make a cycle (RFC 4158, Secs. 2.4.2 and 5.2).
+	// One that differs in its alternative names is another certificate of the CA, such as one under a bridge CA that maps policies.
+	// The peer's certificate is no candidate, so one of its name and key repeats nothing: it is a CA's certificate of the key of a self-signed peer's certificate, such as a device's.
+	// A trust anchor ends the path, so it makes none, and repeats only its own certificate, as the peer's or as an intermediate one.
+	// One with the name and key of another certificate of the path is the issuer of that certificate's issuer, such as of a self-signed certificate of a device whose name and key the caller trusts.
 	private bool IsInPath(PathNode candidate)
 	{
-		ReadOnlySpan<byte> subject = candidate.Certificate.Subject.Span;
+		Certificate certificate = candidate.Certificate;
+		bool anchor = candidate.Role is PathRole.Anchor;
 
-		foreach (PathNode node in CollectionsMarshal.AsSpan(_path))
+		foreach (PathNode node in CollectionsMarshal.AsSpan(_path)[(anchor ? 0 : 1)..])
 		{
-			if (node.Certificate.Subject.Span.SequenceEqual(subject) && node.Certificate.PublicKeyInfo.Encoded.Span.SequenceEqual(candidate.Certificate.PublicKeyInfo.Encoded.Span))
+			if (anchor
+				? node.Certificate.Encoded.Span.SequenceEqual(certificate.Encoded.Span)
+				: node.Certificate.Subject.Span.SequenceEqual(certificate.Subject.Span) && node.Certificate.PublicKeyInfo.Encoded.Span.SequenceEqual(certificate.PublicKeyInfo.Encoded.Span) && HaveSameNames(node.GetSortedAlternativeNames(), candidate.GetSortedAlternativeNames()))
 			{
 				return true;
 			}
 		}
 
 		return false;
+
+		static bool HaveSameNames(GeneralName[] first, GeneralName[] second)
+		{
+			if (first.Length != second.Length)
+			{
+				return false;
+			}
+
+			for (int i = 0; i < first.Length; ++i)
+			{
+				if (PathNode.CompareNames(first[i], second[i]) is not 0)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
 	}
 
 	// The checks of the edge from the last certificate of the path to a candidate for its issuer, other than the candidate's own.
@@ -533,9 +686,10 @@ internal sealed class CertificatePathSearch : IDisposable
 		long pair = issuer.PairWith(node);
 		Dictionary<long, PathProblem?> nameChecks = _nameChecks ??= [];
 
+		// The certificate of a trust anchor as an intermediate one shares the pairs of the anchor, so the problem names the nodes of this check.
 		if (nameChecks.TryGetValue(pair, out PathProblem? cached))
 		{
-			return cached;
+			return cached is { } found ? found with { Subject = node, Other = issuer } : null;
 		}
 
 		PathProblem? problem = null;
@@ -588,6 +742,15 @@ internal sealed class CertificatePathSearch : IDisposable
 		}
 
 		List<PathProblem> problems = [];
+
+		// RFC 5280, Sec. 6.1.1 (d): a trust anchor that is a name and a key has nothing else to check.
+		if (node.Anchor is { IsBare: true })
+		{
+			CheckKey(node, problems);
+			node.Problems = problems;
+			return problems;
+		}
+
 		Certificate certificate = node.Certificate;
 		DecodedExtensions decoded = certificate.DecodedExtensions;
 
@@ -610,14 +773,16 @@ internal sealed class CertificatePathSearch : IDisposable
 		{
 			case PathRole.Leaf:
 			{
-				// RFC 5280, Sec. 4.2.1.12: the peer's certificate needs the usage itself if it has the extension; anyExtendedKeyUsage stands for it only in S/MIME (RFC 8550, Sec. 4.4.4).
-				if (decoded.ExtendedKeyUsage.Value is { } usage && !usage.Contains(_context.Usage.KeyPurpose.Id) && !(_context.Usage.AcceptsAnyExtendedKeyUsage && usage.Contains(ExtendedKeyUsage.AnyExtendedKeyUsage)))
+				// RFC 5280, Sec. 4.2.1.12: the peer's certificate needs the usage if it has the extension; anyExtendedKeyUsage does not stand for it in TLS.
+				bool acceptsAny = !_context.Usage.IsTls;
+
+				if (decoded.ExtendedKeyUsage.Value is { } usage && !usage.Contains(_context.KeyPurpose) && !(acceptsAny && usage.Contains(ExtendedKeyUsage.AnyExtendedKeyUsage)))
 				{
-					problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an extended key usage extension without {_context.Usage.KeyPurpose.Name}{(_context.Usage.AcceptsAnyExtendedKeyUsage ? " or anyExtendedKeyUsage" : "")}.", node));
+					problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an extended key usage extension without {_context.Purpose.Name}{(acceptsAny ? " or anyExtendedKeyUsage" : "")}.", node));
 				}
 
-				// RFC 5280, Sec. 4.2.1.10: only CAs constrain names, for the certificates that they issue.
-				if (decoded.NameConstraints.Value is not null || decoded.NameConstraints.Error is not null)
+				// RFC 5280, Sec. 4.2.1.10: only CAs constrain names, for the certificates that they issue, so the constraints of a CA that is the peer's certificate apply to nothing of the path.
+				if ((decoded.NameConstraints.Value is not null || decoded.NameConstraints.Error is not null) && decoded.BasicConstraints.Value is not { CertificateAuthority: true })
 				{
 					problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, "{0} has a name constraints extension, which only a CA certificate may have.", node));
 				}
@@ -783,23 +948,30 @@ internal sealed class CertificatePathSearch : IDisposable
 		}
 
 		// A CA's extended key usage extension, if any, restricts the certificates below it: it must have the usage or anyExtendedKeyUsage.
-		if (decoded.ExtendedKeyUsage.Value is { } usage && !usage.Contains(_context.Usage.KeyPurpose.Id) && !usage.Contains(ExtendedKeyUsage.AnyExtendedKeyUsage))
+		if (decoded.ExtendedKeyUsage.Value is { } usage && !usage.Contains(_context.KeyPurpose) && !usage.Contains(ExtendedKeyUsage.AnyExtendedKeyUsage))
 		{
-			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an extended key usage extension with neither {_context.Usage.KeyPurpose.Name} nor anyExtendedKeyUsage.", node));
+			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an extended key usage extension with neither {_context.Purpose.Name} nor anyExtendedKeyUsage.", node));
 		}
 	}
 
 	// The signature algorithm of a certificate other than a trust anchor, which an issuer must verify.
-	private static void CheckSignatureAlgorithm(PathNode node, List<PathProblem> problems)
+	private void CheckSignatureAlgorithm(PathNode node, List<PathProblem> problems)
 	{
-		if (CertificateAlgorithmPolicy.CheckSignatureAlgorithm(node.Certificate.SignatureAlgorithm) is not { } error)
+		AlgorithmIdentifier algorithm = node.Certificate.SignatureAlgorithm;
+
+		if (_validator.AlgorithmPolicy.CheckSignatureAlgorithm(algorithm) is not { } error)
 		{
 			return;
 		}
 
-		PathProblem problem = new(error, $"{{0}} is signed with {node.Certificate.SignatureAlgorithm.Oid}, which the {(error is CertificateValidationError.WeakAlgorithm ? "policy refuses" : "validator does not support")}.", node);
-		node.SignatureProblem = problem;
+		PathProblem problem = new(error, $"{{0}} is signed with {algorithm.Oid}, which the {(error is CertificateValidationError.WeakAlgorithm ? "policy refuses" : "validator does not support")}.", node);
 		problems.Add(problem);
+
+		// A signature that only the policy's SignatureAlgorithms refuse is verified all the same, so that the path reported tells a forged certificate from a refused one.
+		if (!algorithm.TryGetSignatureAlgorithm(out _))
+		{
+			node.SignatureProblem = problem;
+		}
 	}
 
 	// The key against the policy, and imported: an intermediate certificate's to verify the certificate below it, and the peer's, which the caller verifies with, to learn that it is supported.
@@ -807,7 +979,7 @@ internal sealed class CertificatePathSearch : IDisposable
 	{
 		SubjectPublicKeyInfo info = node.Certificate.PublicKeyInfo;
 
-		if (CertificateAlgorithmPolicy.CheckPublicKey(info, _validator.MinRsaKeySize, out string? reason) is { } policyError)
+		if (_validator.AlgorithmPolicy.CheckPublicKey(info, out string? reason) is { } policyError)
 		{
 			problems.Add(new PathProblem(policyError, "{0} " + reason + ".", node));
 			return;
@@ -819,11 +991,19 @@ internal sealed class CertificatePathSearch : IDisposable
 			return;
 		}
 
+		// IssuerKeyAlgorithms is for the keys that sign the certificates of the path, which the peer's does not.
+		// A key of another type is imported all the same, so that the path reported has its signatures verified.
+		if (node.Role is not PathRole.Leaf && !_validator.AlgorithmPolicy.AcceptsIssuerKey(info.KeyAlgorithm))
+		{
+			problems.Add(new PathProblem(CertificateValidationError.WeakAlgorithm, $"{{0}} issues another certificate of the path, but its key is of the type {info.KeyAlgorithm}, which the policy does not accept of an issuer.", node));
+		}
+
 		ISignatureKey? key;
 		CertificateValidationError error;
 		string? message;
 
-		if (node.Anchor is { } anchor)
+		// The certificate of a trust anchor as an intermediate one has the key that the validator imported, which the search does not own.
+		if ((node.Anchor ?? node.CopyOf) is { } anchor)
 		{
 			(key, error, message) = (anchor.Key, anchor.ImportError, anchor.ImportMessage);
 		}
@@ -870,9 +1050,9 @@ internal sealed class CertificatePathSearch : IDisposable
 			return;
 		}
 
-		if (!_context.Usage.AllowsKeysThatCannotSign)
+		if (_context.Usage.IsTls)
 		{
-			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an {name} key, which cannot sign, but {_context.Usage.KeyPurpose.Name} needs a key that signs.", node));
+			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} has an {name} key, which cannot sign, but {_context.Purpose.Name} needs a key that signs.", node));
 			return;
 		}
 
@@ -987,21 +1167,22 @@ internal sealed class CertificatePathSearch : IDisposable
 
 	// Whether a certificate is self-signed: self-issued, with a signature that its own key verifies.
 	// One whose signature cannot be verified, as its algorithm or key is not supported, is not.
-	// The check counts as a candidate, once for each certificate.
-	// Without a candidate left, it stops the search, and the certificate counts as not self-signed.
+	// The check counts as no candidate: Verify caches it, so that it costs at most one verification for each certificate.
 	private bool IsSelfSigned(PathNode node)
 	{
-		if (!node.SelfIssued || node.SignatureProblem is not null || node.Key is not { } key)
-		{
-			return false;
-		}
+		return node is { SelfIssued: true, SignatureProblem: null, Key: { } key } && Verify(node, node, key);
+	}
 
-		if (!_signatures.ContainsKey(node.PairWith(node)) && !TryCountCandidate())
-		{
-			return false;
-		}
+	// The certificates of the validation: the peer's, the others in the order of the pool, and those of the trust anchors.
+	private PathNode[] GetKnownNodes()
+	{
+		return [_leaf, .. _pool, .. _copies, .. _anchorNodes.Values];
+	}
 
-		return Verify(node, node, key);
+	// Whether the key of a CA of the path verifies a certificate, for the cache of issuers.
+	private bool IsSignedBy(PathNode node, PathNode ca)
+	{
+		return ca.Key is { } key && Verify(node, ca, key);
 	}
 
 	// Keeps the path if it is the best so far: one that ends at a trust anchor before one that ends at a self-signed certificate before a partial one, then the one with the fewest errors, then the first.
@@ -1047,6 +1228,28 @@ internal sealed class CertificatePathSearch : IDisposable
 		return System.Numerics.BitOperations.PopCount((uint)seen);
 	}
 
+	// The certificates of a path, as a result has them: without the carrier of a trust anchor that is a name and a key alone, which is no certificate of the path.
+	// anchor is the trust anchor that the path ends at, if it does.
+	private static Certificate[] GetCertificates(ReadOnlySpan<PathNode> path, out TrustAnchor? anchor)
+	{
+		TrustAnchorEntry? entry = path[^1].Anchor;
+		anchor = entry?.TrustAnchor;
+
+		if (entry is { IsBare: true })
+		{
+			path = path.Slice(0, path.Length - 1);
+		}
+
+		Certificate[] certificates = new Certificate[path.Length];
+
+		for (int i = 0; i < path.Length; ++i)
+		{
+			certificates[i] = path[i].Certificate;
+		}
+
+		return certificates;
+	}
+
 	private static CertificateValidationResult CreateResult(PathNode[] path, CertificatePathEnd end, ReadOnlySpan<PathProblem> problems)
 	{
 		List<CertificateValidationError> errors = new(problems.Length);
@@ -1063,7 +1266,8 @@ internal sealed class CertificatePathSearch : IDisposable
 			}
 		}
 
-		return CertificateValidationResult.Create(errors, Array.ConvertAll(path, static node => node.Certificate), end, messages.Count > 0 ? string.Join(" ", messages) : null);
+		Certificate[] certificates = GetCertificates(path, out TrustAnchor? anchor);
+		return CertificateValidationResult.CreateOwned(errors, certificates, end, messages.Count > 0 ? string.Join(" ", messages) : null, end is CertificatePathEnd.TrustAnchor ? anchor : null);
 	}
 
 	private sealed record Attempt(PathNode[] Path, CertificatePathEnd End, PathProblem[] Problems, int Rank, int Errors);
@@ -1081,6 +1285,7 @@ internal sealed class PathNode
 {
 	private bool _namesRead;
 	private ConstrainedNames? _names;
+	private GeneralName[]? _sortedAlternativeNames;
 
 	public PathNode(Certificate certificate, PathRole role, int index, TrustAnchorEntry? anchor = null)
 	{
@@ -1100,7 +1305,7 @@ internal sealed class PathNode
 
 	public PathRole Role { get; }
 
-	// Unique within the validation, for the caches of pairs.
+	// Unique within the validation, for the caches of pairs, but for the certificate of a trust anchor, whose two nodes share it.
 	public int Index { get; }
 
 	// The trust anchor that the certificate is, as the peer's certificate may be too, byte for byte.
@@ -1126,9 +1331,97 @@ internal sealed class PathNode
 
 	public PathNode[]? Candidates { get; set; }
 
+	// Of a trust anchor's node, the node of its certificate as an intermediate one, which CertificatePathSearch.AddCopy creates with the same index.
+	public PathNode? IntermediateCopy { get; set; }
+
+	// Of that intermediate node, or of the peer's certificate that is a trust anchor once it is no longer taken as one, the trust anchor whose certificate it is, whose key it borrows.
+	public TrustAnchorEntry? CopyOf { get; init; }
+
+	// Whether a search has pushed the node onto its path.
+	public bool Followed { get; set; }
+
 	public long PairWith(PathNode other)
 	{
 		return (long)Index << 32 | (uint)other.Index;
+	}
+
+	// The set of the subject alternative names, in the order of CompareNames and each once, for loop detection; empty if the extension is absent or does not decode.
+	public GeneralName[] GetSortedAlternativeNames()
+	{
+		if (_sortedAlternativeNames is null)
+		{
+			GeneralName[] names = [.. (Certificate.DecodedExtensions.SubjectAlternativeName.Value?.Names ?? []).Select(Normalize)];
+			Array.Sort(names, CompareNames);
+			int count = 0;
+
+			foreach (GeneralName name in names)
+			{
+				if (count is 0 || CompareNames(names[count - 1], name) is not 0)
+				{
+					names[count++] = name;
+				}
+			}
+
+			_sortedAlternativeNames = names[..count];
+		}
+
+		return _sortedAlternativeNames;
+	}
+
+	// A name in the form that the rules of RFC 5280, Secs. 7.2, 7.4 and 7.5, compare byte for byte: a dNSName, the domain of an rfc822Name, and the scheme and host of a URI ignore the case of ASCII letters.
+	private static GeneralName Normalize(GeneralName name)
+	{
+		ReadOnlySpan<byte> value = name.Value.Span;
+
+		return name.Type switch
+		{
+			GeneralNameType.DnsName => name with { Value = ToLower(value, 0) },
+			GeneralNameType.Rfc822Name => name with { Value = ToLower(value, value.LastIndexOf((byte)'@') + 1) },
+			GeneralNameType.UniformResourceIdentifier => name with { Value = NormalizeCase(value) },
+			_ => name
+		};
+
+		static byte[] ToLower(ReadOnlySpan<byte> value, int start)
+		{
+			byte[] lower = value.ToArray();
+			Ascii.ToLowerInPlace(lower.AsSpan(start), out _);
+			return lower;
+		}
+
+		// RFC 3986, Sec. 6.2.2.1: the scheme, the host and the hexadecimal digits of percent-encodings ignore case; nothing else is normalized, as what else is equivalent depends on the scheme.
+		static byte[] NormalizeCase(ReadOnlySpan<byte> value)
+		{
+			byte[] uri = value.ToArray();
+			int colon = uri.AsSpan().IndexOf((byte)':');
+
+			if (colon > 0)
+			{
+				Ascii.ToLowerInPlace(uri.AsSpan(0, colon), out _);
+
+				if (uri.AsSpan(colon + 1).StartsWith("//"u8))
+				{
+					Span<byte> authority = uri.AsSpan(colon + 3);
+					int end = authority.IndexOfAny("/?#"u8);
+					authority = end >= 0 ? authority[..end] : authority;
+					Ascii.ToLowerInPlace(authority[(authority.LastIndexOf((byte)'@') + 1)..], out _);
+				}
+			}
+
+			for (int i = 0; i < uri.Length - 2; ++i)
+			{
+				if (uri[i] is (byte)'%')
+				{
+					Ascii.ToUpperInPlace(uri.AsSpan(i + 1, 2), out _);
+				}
+			}
+
+			return uri;
+		}
+	}
+
+	public static int CompareNames(GeneralName first, GeneralName second)
+	{
+		return first.Type != second.Type ? first.Type.CompareTo(second.Type) : first.Value.Span.SequenceCompareTo(second.Value.Span);
 	}
 
 	// The names that name constraints apply to, or null if the subject alternative name extension does not decode.
@@ -1217,10 +1510,15 @@ internal readonly record struct PathProblem(CertificateValidationError Error, st
 	}
 }
 
-// A trust anchor of a validator, with its key, imported once, or why it was not.
-internal sealed class TrustAnchorEntry(Certificate certificate, ISignatureKey? key, CertificateValidationError importError, string? importMessage)
+// A trust anchor of a validator, with the certificate that carries its name and key, TrustAnchor.GetCarrier, and its key, imported once, or why it was not.
+internal sealed class TrustAnchorEntry(TrustAnchor trustAnchor, Certificate certificate, ISignatureKey? key, CertificateValidationError importError, string? importMessage)
 {
+	public TrustAnchor TrustAnchor { get; } = trustAnchor;
+
 	public Certificate Certificate { get; } = certificate;
+
+	// Whether the anchor is a name and a key alone, whose carrier is not a certificate of a path.
+	public bool IsBare => TrustAnchor.Certificate is null;
 
 	public ISignatureKey? Key { get; } = key;
 

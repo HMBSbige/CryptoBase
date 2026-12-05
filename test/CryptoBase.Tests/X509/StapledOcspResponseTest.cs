@@ -64,11 +64,11 @@ public class StapledOcspResponseTest
 		}.Encode();
 	}
 
-	// A good response that a delegated responder, which the issuer issues with the given extensions, signs.
-	private static byte[] SignedByDelegatedResponder(Certificate certificate, Authority issuer, CertificateExtension[] extensions, DateTimeOffset? notAfter = null)
+	// A good response that a delegated responder, which the issuer, or another CA in its place, issues with the given extensions, signs.
+	private static byte[] SignedByDelegatedResponder(Certificate certificate, Authority issuer, CertificateExtension[] extensions, DateTimeOffset? notAfter = null, Authority? responderIssuer = null)
 	{
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
-		Certificate responder = issuer.Issue
+		Certificate responder = (responderIssuer ?? issuer).Issue
 		(
 			new Template
 			{
@@ -302,6 +302,131 @@ public class StapledOcspResponseTest
 		}
 	}
 
+	// SignatureAlgorithms also holds the signatures of CRLs, of OCSP responses and of the certificates of delegated responders: a source with another algorithm is not used.
+	[Test]
+	public async Task ARevocationSourceSignedWithAnotherSignatureAlgorithmIsNotUsed()
+	{
+		// A CA that issues with SHA-384, whose CRL and OCSP response are signed with SHA-256.
+		using Authority root = Authority.CreateP384Root();
+		Certificate leaf = root.IssueLeaf();
+		byte[] stapled = Ocsp(leaf, root, TestOcsp.Good);
+		CertificateRevocationList crl = DecodeCrl(root);
+
+		// A CA that issues with SHA-256, but the certificate of its delegated responder, which signs with SHA-256, with SHA-384.
+		using Authority other = Authority.CreateRoot();
+		Certificate otherLeaf = other.IssueLeaf();
+		byte[] delegated = SignedByDelegatedResponder(otherLeaf, other.WithAlgorithm(SignatureAlgorithm.EcdsaSha384), [ExtendedKeyUsage(TestOcsp.OcspSigningOid)]);
+
+		using TrustAnchorCertificateValidator sha384 = Checking(root, [], SignatureAlgorithm.EcdsaSha384);
+		using TrustAnchorCertificateValidator sha384WithCrl = Checking(root, [crl], SignatureAlgorithm.EcdsaSha384);
+		using TrustAnchorCertificateValidator bothWithCrl = Checking(root, [crl], SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.EcdsaSha384);
+		using TrustAnchorCertificateValidator sha256 = Checking(other, [], SignatureAlgorithm.EcdsaSha256);
+		using TrustAnchorCertificateValidator both = Checking(other, [], SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.EcdsaSha384);
+
+		using (Assert.Multiple())
+		{
+			await AssertInvalid(await Validate(sha384, stapled, leaf), [CertificateValidationError.InvalidOcspResponse], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+			await AssertValid(await Validate(bothWithCrl, stapled, leaf), leaf, root.Certificate);
+			await AssertInvalid(await Validate(sha384WithCrl, default, leaf), [CertificateValidationError.RevocationUnknown], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+			await AssertValid(await Validate(bothWithCrl, default, leaf), leaf, root.Certificate);
+			await AssertInvalid(await Validate(sha256, delegated, otherLeaf), [CertificateValidationError.InvalidOcspResponse], CertificatePathEnd.TrustAnchor, otherLeaf, other.Certificate);
+			await AssertValid(await Validate(both, delegated, otherLeaf), otherLeaf, other.Certificate);
+		}
+
+		static TrustAnchorCertificateValidator Checking(Authority anchor, CertificateRevocationList[] lists, params SignatureAlgorithm[] algorithms)
+		{
+			return new TrustAnchorCertificateValidator([anchor.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+			{
+				RevocationMode = X509RevocationMode.Offline,
+				RevocationLists = lists,
+				AlgorithmPolicy = new CertificateAlgorithmPolicy { SignatureAlgorithms = algorithms }
+			};
+		}
+	}
+
+	// A trust anchor that is a name and a key alone issues CRLs and OCSP responses as one that is a certificate does.
+	[Test]
+	public async Task ATrustAnchorOfANameAndAKeyAnswersForRevocation()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority impostor = Authority.CreateRoot();
+		Certificate leaf = root.IssueLeaf();
+		TrustAnchor anchor = new(root.Name, root.Certificate.PublicKeyInfo);
+		using TrustAnchorCertificateValidator offline = Offline();
+		using TrustAnchorCertificateValidator withCrl = Offline(DecodeCrl(root));
+		using TrustAnchorCertificateValidator withRevokingCrl = Offline(DecodeCrl(root, leaf));
+
+		using (Assert.Multiple())
+		{
+			await AssertInvalid(await Validate(offline, default, leaf), [CertificateValidationError.RevocationUnknown], CertificatePathEnd.TrustAnchor, leaf);
+			await AssertValid(await Validate(offline, Ocsp(leaf, root, TestOcsp.Good), leaf), leaf);
+			await AssertInvalid(await Validate(offline, Ocsp(leaf, root, TestOcsp.Revoked(Now.AddHours(-1))), leaf), [CertificateValidationError.Revoked], CertificatePathEnd.TrustAnchor, leaf);
+			await AssertUnauthorized(await Validate(offline, SignedByDelegatedResponder(leaf, root, [ExtendedKeyUsage(TestOcsp.OcspSigningOid)], responderIssuer: impostor), leaf));
+			await AssertValid(await Validate(offline, SignedByDelegatedResponder(leaf, root, [ExtendedKeyUsage(TestOcsp.OcspSigningOid)]), leaf), leaf);
+			await AssertValid(await Validate(withCrl, default, leaf), leaf);
+			await AssertInvalid(await Validate(withRevokingCrl, default, leaf), [CertificateValidationError.Revoked], CertificatePathEnd.TrustAnchor, leaf);
+		}
+
+		TrustAnchorCertificateValidator Offline(params CertificateRevocationList[] lists)
+		{
+			return new TrustAnchorCertificateValidator([anchor], SignatureKey.ImportSubjectPublicKeyInfo) { RevocationMode = X509RevocationMode.Offline, RevocationLists = lists };
+		}
+
+		// The responder's certificate names the issuer, but the anchor's key does not verify it.
+		async Task AssertUnauthorized(CertificateValidationResult result)
+		{
+			await AssertInvalid(result, [CertificateValidationError.InvalidOcspResponse], CertificatePathEnd.TrustAnchor, leaf);
+			await Assert.That(result.Message).Contains("The responder's certificate's signature does not verify with the issuer's key.");
+		}
+	}
+
+	// A delegated responder issues no certificate, so IssuerKeyAlgorithms does not hold its key, here on P-256 under a CA on P-384.
+	[Test]
+	public async Task ADelegatedRespondersKeyIsNotHeldToTheIssuerKeyAlgorithms()
+	{
+		using Authority root = Authority.CreateP384Root();
+		Certificate leaf = root.IssueLeaf();
+		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			RevocationMode = X509RevocationMode.Offline,
+			AlgorithmPolicy = new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.EcP384] }
+		};
+
+		CertificateValidationResult result = await Validate(validator, SignedByDelegatedResponder(leaf, root, [ExtendedKeyUsage(TestOcsp.OcspSigningOid)]), leaf);
+
+		await AssertValid(result, leaf, root.Certificate);
+	}
+
+	// RFC 6960, Sec. 4.2.2.2.1, leaves the status of a delegated responder's certificate to local policy: a CRL that the caller gives is looked at, but not for a certificate with the id-pkix-ocsp-nocheck extension.
+	[Test]
+	[Arguments(false)]
+	[Arguments(true)]
+	public async Task ACrlThatTheCallerGivesRevokesADelegatedResponder(bool noCheck)
+	{
+		using Authority root = Authority.CreateRoot();
+		Certificate leaf = root.IssueLeaf();
+		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
+		CertificateExtension[] extensions = [ExtendedKeyUsage(TestOcsp.OcspSigningOid)];
+		Certificate responder = root.Issue(new Template { Subject = Name("CN=Responder"), SerialNumber = [0x03], SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey), Extensions = noCheck ? [.. extensions, NullExtension(TestOcsp.NoCheckOid)] : extensions });
+		byte[] response = new TestOcsp.Basic { ResponderId = TestOcsp.ResponderByKey(responder), Certificates = [responder.Encoded.ToArray()], Responses = [Entry(leaf, root, Now.AddMinutes(-1), Now.AddHours(1))] }.Encode(responderKey);
+		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			RevocationMode = X509RevocationMode.Offline,
+			RevocationLists = [DecodeCrl(root, responder)]
+		};
+
+		CertificateValidationResult result = await Validate(validator, response, leaf);
+
+		if (noCheck)
+		{
+			await AssertValid(result, leaf, root.Certificate);
+		}
+		else
+		{
+			await AssertInvalid(result, [CertificateValidationError.InvalidOcspResponse], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+		}
+	}
+
 	// A CRL that the caller gives and that revokes the certificate decides before a stapled response that is not acceptable, which is then not looked at.
 	[Test]
 	public async Task ACrlThatTheCallerGivesRevokesBeforeAStapledResponseThatIsNotAcceptable()
@@ -365,6 +490,7 @@ public class StapledOcspResponseTest
 	}
 
 	// The keys of the peer's certificates and of a delegated responder are disposed at the end of the validation, whatever the response says; only those of the trust anchors remain.
+	// Each validation imports the keys of the two certificates, and of a delegated responder, but not the issuer's again for the response.
 	[Test]
 	public async Task DisposesTheKeysOfAValidationWithAStapledResponse()
 	{
@@ -395,7 +521,7 @@ public class StapledOcspResponseTest
 			await AssertInvalid(revoked, [CertificateValidationError.Revoked], CertificatePathEnd.TrustAnchor, leaf, intermediate.Certificate, root.Certificate);
 			await AssertInvalid(garbage, [CertificateValidationError.InvalidOcspResponse], CertificatePathEnd.TrustAnchor, leaf, intermediate.Certificate, root.Certificate);
 			await Assert.That(anchorKeys).IsEqualTo(1);
-			await Assert.That(importsBeforeDisposal).IsGreaterThan(anchorKeys);
+			await Assert.That(importsBeforeDisposal).IsEqualTo(anchorKeys + 4 * 2 + 1);
 			await Assert.That(disposalsBeforeDisposal).IsEqualTo(importsBeforeDisposal - anchorKeys);
 			await Assert.That(log.Disposals).IsEqualTo(log.Imports);
 		}

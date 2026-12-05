@@ -1,5 +1,6 @@
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
+using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.X509;
 using System.Collections.Concurrent;
 using System.Formats.Asn1;
@@ -114,6 +115,19 @@ public class TrustAnchorRetrievalTest
 		return certificate.Encoded.ToArray();
 	}
 
+	// A retriever that answers each URI with as many certificates, which the root issues, as one retrieval may give.
+	private static FakeRetriever FullRetrievals(Authority root, params string[] uris)
+	{
+		FakeRetriever retriever = new();
+
+		foreach ((int index, string uri) in uris.Index())
+		{
+			retriever[uri] = CertsOnly([.. Enumerable.Range(0, RetrievalBudget.MaxCertificatesPerRetrieval).Select(j => Encoded(root.IssueLeaf($"CN=N{index}-{j}")))]);
+		}
+
+		return retriever;
+	}
+
 	private static async Task<CertificateValidationResult> Validate(TrustAnchorCertificateValidator validator, TimeProvider? clock = null, DateTimeOffset? deadline = null, string? hostName = null, CancellationToken cancellationToken = default, params Certificate[] presented)
 	{
 		return await validator.ValidateAsync
@@ -157,6 +171,78 @@ public class TrustAnchorRetrievalTest
 			await AssertValid(result, leaf, intermediate.Certificate, root.Certificate);
 			await Assert.That(retriever.Requests.Single().Uri.AbsoluteUri).IsEqualTo(IssuerUri);
 			await Assert.That(retriever.Requests.Single().MaxLength).IsEqualTo(RetrievalBudget.MaxCertificateLength);
+		}
+	}
+
+	// The certificate of a trust anchor that the path filter refuses leads to another through an issuer that its own URI gives.
+	[Test]
+	public async Task RetrievesTheIssuerOfATrustAnchorThatThePathFilterRefuses()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority upper = root.CreateIntermediate("CN=Upper");
+		using Authority anchor = upper.CreateIntermediate("CN=Anchor", more: [Aia(caIssuers: [IssuerUri])]);
+		Certificate leaf = anchor.IssueLeaf();
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(upper.Certificate) };
+		using TrustAnchorCertificateValidator validator = new([root.Certificate, anchor.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			Retriever = retriever,
+			PathFilter = (_, _, trustAnchor) => ReferenceEquals(trustAnchor.Certificate, root.Certificate) ? null : CertificateValidationError.UntrustedRoot
+		};
+
+		CertificateValidationResult result = await Validate(validator, presented: [leaf]);
+
+		await AssertValid(result, leaf, anchor.Certificate, upper.Certificate, root.Certificate);
+	}
+
+	// The same where the certificate of that trust anchor has an issuer already, which the filter refuses through its root, so that only a scan of every known certificate retrieves the other.
+	[Test]
+	public async Task RetrievesAnotherIssuerOfATrustAnchorThatThePathFilterRefuses()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority other = Authority.CreateRoot("CN=Other");
+		using Authority upper = CrossCertified(root, other, out Certificate ofRoot, out Certificate ofOther);
+		using Authority anchor = upper.CreateIntermediate("CN=Anchor", more: [Aia(caIssuers: [IssuerUri])]);
+		Certificate leaf = anchor.IssueLeaf();
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(ofRoot) };
+		using TrustAnchorCertificateValidator validator = new([root.Certificate, other.Certificate, anchor.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			Retriever = retriever,
+			PathFilter = (_, _, trustAnchor) => ReferenceEquals(trustAnchor.Certificate, root.Certificate) ? null : CertificateValidationError.UntrustedRoot
+		};
+
+		CertificateValidationResult result = await Validate(validator, presented: [leaf, ofOther]);
+
+		await AssertValid(result, leaf, anchor.Certificate, ofRoot, root.Certificate);
+	}
+
+	// The certificate of a trust anchor that the path filter refuses, here of a CA's new key that its old key issued, names a URI of a certificate of that name and key from the root.
+	// The next validation keeps what the URI gave, as the caller trusts the certificate that named it.
+	[Test]
+	public async Task KeepsACrossCertificateThatTheCertificateOfARefusedTrustAnchorNames()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority old = Authority.CreateRoot("CN=CA");
+		EcdsaP256 newKey = EcdsaP256.GenerateKey();
+		byte[] keyInfo = ExportSubjectPublicKeyInfo(newKey);
+		Certificate rolledOver = old.Issue(new Template { Subject = old.Name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), Aia(caIssuers: [IssuerUri])] });
+		using Authority current = new(old.Name, newKey, rolledOver);
+		Certificate cross = root.Issue(new Template { Subject = old.Name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) });
+		Certificate leaf = current.IssueLeaf();
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(cross) };
+		using TrustAnchorCertificateValidator validator = new([root.Certificate, rolledOver], SignatureKey.ImportSubjectPublicKeyInfo)
+		{
+			Retriever = retriever,
+			PathFilter = (_, _, trustAnchor) => ReferenceEquals(trustAnchor.Certificate, root.Certificate) ? null : CertificateValidationError.UntrustedRoot
+		};
+
+		CertificateValidationResult first = await Validate(validator, presented: [leaf]);
+		CertificateValidationResult second = await Validate(validator, presented: [leaf]);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(first, leaf, cross, root.Certificate);
+			await AssertValid(second, leaf, cross, root.Certificate);
+			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
 		}
 	}
 
@@ -530,40 +616,183 @@ public class TrustAnchorRetrievalTest
 		await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo((string[])[IssuerUri]);
 	}
 
+	// RFC 5280, Sec. 4.2.2.1: the URI of a self-signed certificate gives the certificates issued to its CA, here a certificate that an intermediate CA issued with that CA's own, which the next validation keeps.
+	// So does that of a trust anchor whose certificate has expired, though a certificate that the CA issued names the same URI before it.
 	[Test]
-	public async Task RetrievesNothingForASelfSignedCertificate()
+	[Arguments(false, false)]
+	[Arguments(true, false)]
+	[Arguments(true, true)]
+	public async Task RetrievesAndKeepsACrossCertificateThatASelfSignedCertificateNames(bool alsoTrusted, bool withSibling)
 	{
-		byte[] subjectPublicKeyInfo;
-		using CryptoBase.Signatures.Ecdsa.EcdsaP256 key = CryptoBase.Signatures.Ecdsa.EcdsaP256.GenerateKey();
-		subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key);
-		byte[] subject = Name("CN=Self");
-		Certificate selfSigned = Sign
-		(
-			new Template
-			{
-				Subject = subject,
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [Aia(caIssuers: [IssuerUri])]
-			}, subject, key, SignatureAlgorithm.EcdsaSha256
-		);
+		using Authority trusted = Authority.CreateRoot("CN=Trusted");
+		using Authority upper = trusted.CreateIntermediate("CN=Upper");
+		using Authority expired = Authority.CreateRoot("CN=Expired", notBefore: Now.AddDays(-2), notAfter: Now.AddDays(-1), more: [Aia(caIssuers: [IssuerUri])]);
+		byte[] keyInfo = expired.Certificate.PublicKeyInfo.Encoded.ToArray();
+		Certificate cross = upper.Issue(new Template { Subject = expired.Name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) });
+		Certificate leaf = expired.IssueLeaf();
+		Certificate sibling = expired.IssueLeaf("CN=Sibling", more: [Aia(caIssuers: [IssuerUri])]);
+		FakeRetriever retriever = new() { [IssuerUri] = CertsOnly(Encoded(cross), Encoded(upper.Certificate)) };
+		Certificate[] anchors = alsoTrusted ? [trusted.Certificate, expired.Certificate] : [trusted.Certificate];
+		Certificate[] presented = withSibling ? [leaf, sibling, expired.Certificate] : [leaf, expired.Certificate];
+		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, anchors);
+
+		CertificateValidationResult first = await Validate(validator, presented: presented);
+		CertificateValidationResult second = await Validate(validator, presented: presented);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(first, leaf, cross, upper.Certificate, trusted.Certificate);
+			await AssertValid(second, leaf, cross, upper.Certificate, trusted.Certificate);
+			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+		}
+	}
+
+	// A certificate of the path that names a URI vouches for what it gave, though the search requested it for another, here the certificate of a CA's new key that its old key issued, which is neither on the path nor self-signed.
+	// Each URI that gave the same certificate, here a mirror, keeps it, so that another certificate that names the mirror alone needs no retrieval either.
+	[Test]
+	public async Task KeepsWhatAUriGaveForEveryCertificateAndMirrorThatNamesIt()
+	{
 		using Authority root = Authority.CreateRoot();
-		FakeRetriever retriever = new();
+		using Authority old = Authority.CreateRoot("CN=CA");
+		EcdsaP256 newKey = EcdsaP256.GenerateKey();
+		byte[] keyInfo = ExportSubjectPublicKeyInfo(newKey);
+		const string mirror = "http://mirror.test/ca.cer";
+		Certificate rolledOver = old.Issue(new Template { Subject = old.Name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), Aia(caIssuers: [IssuerUri, mirror])] });
+		using Authority current = new(old.Name, newKey, rolledOver);
+		Certificate cross = root.Issue(new Template { Subject = old.Name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) });
+		Certificate leaf = current.IssueLeaf(more: [Aia(caIssuers: [IssuerUri, mirror])]);
+		Certificate other = current.IssueLeaf("CN=Other", more: [Aia(caIssuers: [mirror])]);
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(cross), [mirror] = Encoded(cross) };
 		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate);
 
-		// The same, with the issuer encoded in another string type and case, which RFC 5280, Sec. 7.1, takes for the same name.
-		Certificate reencoded = Sign
-		(
-			new Template
-			{
-				Subject = CommonName(PrintableStringTag, "Self"),
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [Aia(caIssuers: [IssuerUri])]
-			}, CommonName(Utf8StringTag, "SELF"), key, SignatureAlgorithm.EcdsaSha256
-		);
+		CertificateValidationResult first = await Validate(validator, presented: [leaf, rolledOver]);
+		int requests = retriever.Requests.Count;
+		CertificateValidationResult second = await Validate(validator, presented: [leaf, rolledOver]);
+		CertificateValidationResult mirrored = await Validate(validator, presented: [other]);
 
-		await AssertInvalid(await Validate(validator, presented: [selfSigned]), [CertificateValidationError.UntrustedRoot], CertificatePathEnd.UntrustedRoot, selfSigned);
-		await AssertInvalid(await Validate(validator, presented: [reencoded]), [CertificateValidationError.UntrustedRoot], CertificatePathEnd.UntrustedRoot, reencoded);
-		await Assert.That(retriever.Requests).IsEmpty();
+		using (Assert.Multiple())
+		{
+			await AssertValid(first, leaf, cross, root.Certificate);
+			await AssertValid(second, leaf, cross, root.Certificate);
+			await AssertValid(mirrored, other, cross, root.Certificate);
+			await Assert.That(retriever.Requests.Count).IsEqualTo(requests);
+		}
+	}
+
+	// A certificate that the search did not reach vouches for a URI too, here the CA's self-signed certificate of its new key, which has expired, though the search requested the URI for the certificate of that key that the old key issued.
+	[Test]
+	public async Task KeepsWhatAUriGaveForASelfSignedCertificateThatTheSearchDidNotReach()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority old = Authority.CreateRoot("CN=CA");
+		using Authority expired = Authority.CreateRoot("CN=CA", notBefore: Now.AddDays(-2), notAfter: Now.AddDays(-1), more: [Aia(caIssuers: [IssuerUri])]);
+		byte[] keyInfo = expired.Certificate.PublicKeyInfo.Encoded.ToArray();
+		Certificate rolledOver = old.Issue(new Template { Subject = old.Name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), Aia(caIssuers: [IssuerUri])] });
+		Certificate cross = root.Issue(new Template { Subject = old.Name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) });
+		Certificate leaf = expired.IssueLeaf();
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(cross) };
+		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate);
+
+		CertificateValidationResult first = await Validate(validator, presented: [leaf, rolledOver, expired.Certificate]);
+		CertificateValidationResult second = await Validate(validator, presented: [leaf, rolledOver, expired.Certificate]);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(first, leaf, cross, root.Certificate);
+			await AssertValid(second, leaf, cross, root.Certificate);
+			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+		}
+	}
+
+	// A retrieved certificate that is a trust anchor's is the trust anchor, whose URI the next round requests, here of the issuer of the peer's certificate, which another presented certificate leads to.
+	[Test]
+	public async Task RetrievesWhatARetrievedTrustAnchorNames()
+	{
+		const string upperUri = "http://ca.test/upper.cer";
+		using Authority root = Authority.CreateRoot();
+		using Authority upper = root.CreateIntermediate("CN=Upper");
+		using Authority lower = upper.CreateIntermediate("CN=Lower", more: [Aia(caIssuers: [upperUri])]);
+		Certificate other = lower.IssueLeaf("CN=Other", more: [Aia(caIssuers: [IssuerUri])]);
+		Certificate leaf = upper.IssueLeaf();
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(lower.Certificate), [upperUri] = Encoded(upper.Certificate) };
+		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate, lower.Certificate);
+
+		await AssertValid(await Validate(validator, presented: [leaf, other]), leaf, upper.Certificate, root.Certificate);
+	}
+
+	// The cache verifies the signatures of at most eight certificates off the path that name the URI, which the peer chooses the number of: beyond them, the CA's self-signed certificate does not vouch for it.
+	[Test]
+	[Arguments(6, 1)]
+	[Arguments(7, 2)]
+	public async Task BoundsTheSignaturesThatTheCacheVerifies(int others, int requests)
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority old = Authority.CreateRoot("CN=CA");
+		using Authority expired = Authority.CreateRoot("CN=CA", notBefore: Now.AddDays(-2), notAfter: Now.AddDays(-1), more: [Aia(caIssuers: [IssuerUri])]);
+		byte[] keyInfo = expired.Certificate.PublicKeyInfo.Encoded.ToArray();
+		Certificate rolledOver = old.Issue(new Template { Subject = old.Name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), Aia(caIssuers: [IssuerUri])] });
+		Certificate cross = root.Issue(new Template { Subject = old.Name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) });
+		Certificate leaf = expired.IssueLeaf();
+		Certificate[] naming = [.. Enumerable.Range(0, others).Select(i => old.IssueLeaf($"CN=Other {i}", more: [Aia(caIssuers: [IssuerUri])]))];
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(cross) };
+		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate);
+
+		await Validate(validator, presented: [leaf, rolledOver, .. naming, expired.Certificate]);
+		CertificateValidationResult second = await Validate(validator, presented: [leaf, rolledOver, .. naming, expired.Certificate]);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(second, leaf, cross, root.Certificate);
+			await Assert.That(retriever.Requests.Count).IsEqualTo(requests);
+		}
+	}
+
+	// A certificate of that name and key whose self-signature does not verify names a URI that the peer chose: what it gave serves the validation, but is not kept.
+	[Test]
+	public async Task DoesNotKeepWhatACertificateWithTheNameAndKeyOfACaNamesIfItIsNotSelfSigned()
+	{
+		using Authority trusted = Authority.CreateRoot("CN=Trusted");
+		using Authority ca = Authority.CreateRoot("CN=CA");
+		using EcdsaP256 otherKey = EcdsaP256.GenerateKey();
+		byte[] keyInfo = ca.Certificate.PublicKeyInfo.Encoded.ToArray();
+		Certificate forged = Sign(new Template { Subject = ca.Name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), Aia(caIssuers: [IssuerUri])] }, ca.Name, otherKey, SignatureAlgorithm.EcdsaSha256);
+		Certificate cross = trusted.Issue(new Template { Subject = ca.Name, SubjectPublicKeyInfo = keyInfo, Extensions = CaExtensions(keyInfo) });
+		Certificate leaf = ca.IssueLeaf();
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(cross) };
+		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, trusted.Certificate);
+
+		CertificateValidationResult first = await Validate(validator, presented: [leaf, forged]);
+		CertificateValidationResult second = await Validate(validator, presented: [leaf, forged]);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(first, leaf, cross, trusted.Certificate);
+			await AssertValid(second, leaf, cross, trusted.Certificate);
+			await Assert.That(retriever.Requests.Count).IsEqualTo(2);
+		}
+	}
+
+	// A presented certificate that is a trust anchor too names its URIs as any other presented certificate does, here that of the issuer of the peer's certificate.
+	// The next validation keeps what the URI gave, as the caller trusts the certificate that named it.
+	[Test]
+	public async Task RetrievesAndKeepsWhatAPresentedTrustAnchorNames()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority missing = root.CreateIntermediate("CN=Missing");
+		Certificate sibling = missing.IssueLeaf("CN=Sibling", more: [Aia(caIssuers: [IssuerUri])]);
+		Certificate leaf = missing.IssueLeaf();
+		FakeRetriever retriever = new() { [IssuerUri] = Encoded(missing.Certificate) };
+		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate, sibling);
+
+		CertificateValidationResult first = await Validate(validator, presented: [leaf, sibling]);
+		CertificateValidationResult second = await Validate(validator, presented: [leaf, sibling]);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(first, leaf, missing.Certificate, root.Certificate);
+			await AssertValid(second, leaf, missing.Certificate, root.Certificate);
+			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+		}
 	}
 
 	[Test]
@@ -603,6 +832,38 @@ public class TrustAnchorRetrievalTest
 		}
 	}
 
+	// A retrieved certificate of a trust anchor that the validation knows, here one that the peer presented, is nothing new and takes no round, so that a chain that takes every round is still found.
+	[Test]
+	public async Task ARetrievedCertificateOfAKnownTrustAnchorTakesNoRound()
+	{
+		using Authority root = Authority.CreateRoot();
+		List<Authority> chain = [root];
+		FakeRetriever retriever = new();
+
+		for (int i = RetrievalBudget.MaxIssuerRounds; i > 0; --i)
+		{
+			chain.Add(chain[^1].CreateIntermediate($"CN=M{i}", more: i == RetrievalBudget.MaxIssuerRounds ? [] : [Aia(caIssuers: [$"http://ca.test/{i + 1}.cer"])]));
+			retriever[$"http://ca.test/{i}.cer"] = Encoded(chain[^1].Certificate);
+		}
+
+		// A trust anchor of the name of the peer's issuer and another key, which the peer's URI gives.
+		using Authority old = Authority.CreateRoot("CN=M1");
+		retriever["http://ca.test/old.cer"] = Encoded(old.Certificate);
+		Certificate leaf = chain[^1].IssueLeaf(more: [Aia(caIssuers: ["http://ca.test/old.cer"])]);
+		Certificate sibling = chain[^1].IssueLeaf("CN=Sibling", more: [Aia(caIssuers: ["http://ca.test/1.cer"])]);
+		using TrustAnchorCertificateValidator validator = new([root.Certificate, old.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { Retriever = retriever, MaxPathLength = 20 };
+
+		CertificateValidationResult result = await Validate(validator, presented: [leaf, old.Certificate, sibling]);
+		Certificate[] path = [leaf, .. chain[1..].Select(static authority => authority.Certificate).Reverse(), root.Certificate];
+
+		foreach (Authority authority in chain[1..])
+		{
+			authority.Dispose();
+		}
+
+		await AssertValid(result, path);
+	}
+
 	[Test]
 	public async Task StopsRetrievingAtTheLimitOfRetrievals()
 	{
@@ -629,14 +890,7 @@ public class TrustAnchorRetrievalTest
 		using Authority intermediate = root.CreateIntermediate();
 		string[] uris = ["http://ca.test/1.p7c", "http://ca.test/2.p7c", "http://ca.test/3.p7c"];
 		Certificate leaf = intermediate.IssueLeaf(more: [Aia(caIssuers: uris)]);
-		FakeRetriever retriever = new();
-
-		for (int i = 0; i < uris.Length; ++i)
-		{
-			int index = i;
-			retriever[uris[i]] = CertsOnly([.. Enumerable.Range(0, RetrievalBudget.MaxCertificatesPerRetrieval).Select(j => Encoded(root.IssueLeaf($"CN=N{index}-{j}")))]);
-		}
-
+		FakeRetriever retriever = FullRetrievals(root, uris);
 		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate);
 
 		CertificateValidationResult result = await Validate(validator, presented: [leaf]);
@@ -645,6 +899,7 @@ public class TrustAnchorRetrievalTest
 		{
 			await Assert.That(result.Errors).Contains(CertificateValidationError.Unspecified);
 			await Assert.That(result.Message).Contains("retrieved certificates");
+			await Assert.That(retriever.Requests.Select(request => request.Uri.AbsoluteUri)).IsEquivalentTo(uris[..2]);
 		}
 	}
 
@@ -1606,7 +1861,7 @@ public class TrustAnchorRetrievalTest
 	{
 		using Authority root = Authority.CreateRoot();
 		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri])]);
-		using CryptoBase.Signatures.Ecdsa.EcdsaP256 responderKey = CryptoBase.Signatures.Ecdsa.EcdsaP256.GenerateKey();
+		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		Certificate responder = root.Issue
 		(
 			new Template

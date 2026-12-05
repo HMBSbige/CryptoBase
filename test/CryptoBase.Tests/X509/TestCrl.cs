@@ -140,7 +140,7 @@ internal static class TestCrl
 	// Checks the certificate against the CRL, with the CA's certificate and key as the issuer's.
 	public static RevocationResult Check(CertificateRevocationList crl, Certificate certificate, TestPki.Authority authority, DateTimeOffset? time = null)
 	{
-		return RevocationChecker.CheckCrl(crl, certificate, authority.Certificate, authority.Key, time ?? Now);
+		return RevocationChecker.CheckCrl(crl, certificate, authority.Certificate, authority.Key, time ?? Now, CertificateAlgorithmPolicy.Default);
 	}
 
 	public static byte[] SerialNumberOf(Certificate certificate)

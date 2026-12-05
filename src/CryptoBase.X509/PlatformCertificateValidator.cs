@@ -5,9 +5,9 @@ namespace CryptoBase.X509;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The platform builds the chain from the peer's first certificate, with the others as extra certificates, under a copy of the policy to whose <see cref="X509ChainPolicy.ApplicationPolicy" /> the extended key usage of <see cref="CertificateValidationContext.Usage" /> is added unless it is there already.
+/// The platform builds the chain from the peer's first certificate, with the others as extra certificates, under a copy of the policy to whose <see cref="X509ChainPolicy.ApplicationPolicy" /> the extended key usage of the context, <see cref="CertificateValidationContext.KeyPurpose" />, is added unless it is there already.
 /// The <see cref="X509ChainPolicy.VerificationFlags" /> of the policy apply to every check of the platform, that extended key usage included: <see cref="X509VerificationFlags.IgnoreWrongUsage" />, for example, accepts a certificate without it.
-/// Whether anyExtendedKeyUsage in the peer's certificate stands for the usage is left to the platform; Windows accepts it for <see cref="CertificateUsage.EmailProtection" />.
+/// Whether anyExtendedKeyUsage in the peer's certificate stands for the usage is left to the platform, also for <see cref="CertificateUsage.Other" />; Windows accepts it for <see cref="CertificateUsage.EmailProtection" />.
 /// A host name must be one that the subject alternative name extension identifies, as <see cref="Certificate.MatchHostName" /> specifies, so that every platform matches names alike;
 /// as RFC 9525 requires, the common name of the subject is not used.
 /// Likewise a mail address must be one that the certificate names, as <see cref="Certificate.MatchEmailAddress" /> specifies.
@@ -263,7 +263,7 @@ public sealed class PlatformCertificateValidator : ICertificateValidator
 				policy.ExtraStore.Add(certificates[i]);
 			}
 
-			Oid usage = context.Usage.KeyPurpose.Oid;
+			Oid usage = context.Purpose.Oid;
 
 			if (!Contains(policy.ApplicationPolicy, usage))
 			{
@@ -360,7 +360,7 @@ public sealed class PlatformCertificateValidator : ICertificateValidator
 
 			CheckNames(context.PresentedCertificates[0], context, errors, messages);
 			string message = string.Join(" ", messages.Where(static information => information.Length > 0).Distinct());
-			return CertificateValidationResult.Create(errors, path, pathEnd, message.Length > 0 ? message : null);
+			return CertificateValidationResult.CreateOwned(errors, path, pathEnd, message.Length > 0 ? message : null);
 		}
 		finally
 		{

@@ -88,7 +88,7 @@ public sealed class FingerprintCertificateValidator : ICertificateValidator
 		{
 			if (digest.SequenceEqual(expected))
 			{
-				return ValueTask.FromResult(CertificateValidationResult.Create([], [certificate], CertificatePathEnd.TrustAnchor));
+				return ValueTask.FromResult(CertificateValidationResult.CreateOwned([], [certificate], CertificatePathEnd.TrustAnchor));
 			}
 		}
 

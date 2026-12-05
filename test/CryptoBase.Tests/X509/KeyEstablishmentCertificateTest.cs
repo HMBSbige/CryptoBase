@@ -66,6 +66,23 @@ public class KeyEstablishmentCertificateTest
 		}
 	}
 
+	// A key purpose that CertificateUsage does not name takes the keys as S/MIME does, as RFC 5280 keeps no purpose to keys that sign.
+	[Test]
+	[MethodDataSource(nameof(Algorithms))]
+	public async Task AnotherKeyPurposeTakesTheKeys(PublicKeyAlgorithm algorithm, X509KeyUsageFlags keyUsage)
+	{
+		using Authority root = Authority.CreateRoot();
+		Certificate leaf = IssueLeaf(root, NewSubjectPublicKeyInfo(algorithm), KeyUsage(keyUsage));
+		Certificate withWrongKeyUsage = IssueLeaf(root, NewSubjectPublicKeyInfo(algorithm), KeyUsage(X509KeyUsageFlags.DigitalSignature));
+		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
+
+		using (Assert.Multiple())
+		{
+			await AssertValid(await validator.ValidateAsync(new CertificateValidationContext([leaf], CodeSigningOid)), leaf, root.Certificate);
+			await AssertInvalid(await validator.ValidateAsync(new CertificateValidationContext([withWrongKeyUsage], CodeSigningOid)), [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, withWrongKeyUsage, root.Certificate);
+		}
+	}
+
 	// RFC 9935, Appendix C.3: the certificate for each public key of Appendix C.2, which the ML-DSA key of RFC 9881 of the same security category issues, with a critical key usage extension that asserts keyEncipherment.
 	// OpenSSL 3.5.9 verifies each against its issuer for S/MIME encryption.
 	[Test]
@@ -172,6 +189,9 @@ public class KeyEstablishmentCertificateTest
 		{
 			await AssertInvalid(await Validate([root.Certificate], [leaf, intermediate]), [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, leaf, intermediate, root.Certificate);
 			await AssertInvalid(await Validate([anchor], [leaf]), [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, leaf, anchor);
+
+			// IssuerKeyAlgorithms, which cannot have such a type, adds no error of its own.
+			await AssertInvalid(await Validate([root.Certificate], [leaf, intermediate], algorithmPolicy: new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.EcP256] }), [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, leaf, intermediate, root.Certificate);
 			await Assert.That(anchors.TrustAnchorSubjects is [var subject] && subject.Span.SequenceEqual(root.Certificate.Subject.Span)).IsTrue();
 		}
 	}

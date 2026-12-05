@@ -4,7 +4,7 @@ namespace CryptoBase.X509;
 
 // The extensions that Certificate decodes on first use rather than when it decodes the certificate, so that an error in one appears only to the caller that asks for it.
 // The values are slices of the certificate's memory, and the instance is immutable to its users.
-// The authority information access and CRL distribution points extensions are decoded when they are first read, as only the validations that retrieve or check revocation read them.
+// The authority information access, CRL distribution points and signed certificate timestamps extensions are decoded when they are first read, as only the validations that retrieve or check revocation read the first two, and none reads the last.
 // Every validation reads the others.
 internal sealed class DecodedExtensions
 {
@@ -19,10 +19,12 @@ internal sealed class DecodedExtensions
 
 	private readonly CertificateExtension? _authorityInformationAccess;
 	private readonly CertificateExtension? _crlDistributionPoints;
+	private readonly CertificateExtension? _signedCertificateTimestamps;
 	private readonly bool _hasFreshestCrl;
 
 	private StrongBox<DecodedExtension<AuthorityInformationAccess>>? _decodedAuthorityInformationAccess;
 	private StrongBox<DecodedExtension<IReadOnlyList<CrlDistributionPoint>>>? _decodedCrlDistributionPoints;
+	private StrongBox<DecodedExtension<IReadOnlyList<SignedCertificateTimestamp>>>? _decodedSignedCertificateTimestamps;
 
 	// Certificate allows each extension once.
 	public DecodedExtensions(IReadOnlyList<CertificateExtension> extensions)
@@ -94,6 +96,11 @@ internal sealed class DecodedExtensions
 					_crlDistributionPoints = extension;
 					break;
 				}
+				case CertificateExtension.SignedCertificateTimestamps:
+				{
+					_signedCertificateTimestamps = extension;
+					break;
+				}
 				case FreshestCrlOid:
 				{
 					_hasFreshestCrl = true;
@@ -146,6 +153,8 @@ internal sealed class DecodedExtensions
 	public DecodedExtension<AuthorityInformationAccess> AuthorityInformationAccess => GetOrDecode(ref _decodedAuthorityInformationAccess, _authorityInformationAccess, X509.AuthorityInformationAccess.Read);
 
 	public DecodedExtension<IReadOnlyList<CrlDistributionPoint>> CrlDistributionPoints => GetOrDecode(ref _decodedCrlDistributionPoints, _crlDistributionPoints, CrlDistributionPoint.ReadList);
+
+	public DecodedExtension<IReadOnlyList<SignedCertificateTimestamp>> SignedCertificateTimestamps => GetOrDecode(ref _decodedSignedCertificateTimestamps, _signedCertificateTimestamps, SignedCertificateTimestamp.ReadExtension);
 
 	// RFC 9608, Sec. 3: how a certificate with the noRevAvail extension breaks the rules for it, which makes it invalid, worded to end a sentence about the certificate.
 	// Null if it does not, or has no such extension.

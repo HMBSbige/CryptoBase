@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 
 namespace CryptoBase.X509;
 
@@ -13,8 +14,8 @@ internal sealed class RetrievalCaches
 	public RetrievalCache<ReadOnlyMemory<byte>, OcspResponse> OcspResponses { get; } = new(4096, 32L << 20, ByteMemoryComparer.Instance);
 }
 
-// The retrieval that gave a certificate of a validation: its key, and the certificate whose URI caused it.
-internal readonly record struct IssuerSource(RetrievalKey Key, PathNode Requester);
+// The retrieval that gave a certificate of a validation: its key, of the issuer's name of the certificates that named the URI, and the URI.
+internal readonly record struct IssuerSource(RetrievalKey Key, ReadOnlyMemory<byte> Issuer, Uri Uri);
 
 // The issuers that paths verified, under the keys of the retrievals that gave them.
 // It takes paths rather than certificates, so what a URI gives besides the issuer, which anyone on the path of a plain http URI can add to, never enters it.
@@ -28,6 +29,8 @@ internal sealed class IssuerCache
 	// Certificates at a URI change rarely, and each is checked at every use.
 	private static readonly TimeSpan Lifetime = TimeSpan.FromHours(1);
 
+	private const int MaxSignatureChecks = 8;
+
 	private readonly RetrievalCache<RetrievalKey, Certificate[]> _entries = new(256, 16L << 20, EqualityComparer<RetrievalKey>.Default);
 
 	public bool TryGet(RetrievalKey key, DateTimeOffset time, [MaybeNullWhen(false)] out Certificate[] issuers)
@@ -35,34 +38,45 @@ internal sealed class IssuerCache
 		return _entries.TryGet(key, time, out issuers);
 	}
 
-	// Keeps each certificate of the path that a retrieval for a certificate below it on the path gave.
-	// As the strict search returned the path, every check accepted the certificate above the very certificate that named its URI.
-	// What a certificate off the path retrieved says nothing, as the peer chooses its URIs and its name, and neither does what a URI gave below the certificate that named it, as no issuer of the key's name is there.
-	// The certificates above the issuer count too, as a URI may give the whole chain, or a certificate of a new key of the name, which the old key issues, with the old key's own.
-	// A path that left them out would retrieve the URI at every validation.
-	// They make one entry, of at most the certificates of one retrieval, whose size is that of the certificates in it.
-	public void Keep(PathNode[] path, IReadOnlyDictionary<ReadOnlyMemory<byte>, IssuerSource> sources, DateTimeOffset time)
+	// Keeps each certificate of the path that a retrieval gave, from the CA that the URI is for up.
+	// A URI that certificates of an issuer's name name gives the certificates issued to that CA (RFC 5280, Sec. 4.2.2.1).
+	// They may be the whole chain above, or a certificate of a new key of the name, which the old key issues, with the old key's own.
+	// As the strict search returned the path, every check accepted those certificates, and a URI that one of them named would retrieve the same at every validation.
+	// A retrieval is kept only if a certificate that vouches for its URI names it under that issuer's name.
+	// One of the path vouches, as the path verified it, and so does one off the path that is the CA's: a trust anchor's certificate, which the caller trusts, or one that the CA's key on the path signed, as a self-signed certificate of the CA's name and key is.
+	// Those signatures, which the search does not need, are verified at most MaxSignatureChecks times for a path, as the peer may present any number of certificates that name the URI.
+	// What any other certificate named says nothing, as the peer chooses its URIs, and what a URI gave below the CA it is for is not of that CA.
+	// Each retrieval that gave a certificate, such as a mirror's, keeps it under its own key, in one entry of at most the certificates of one retrieval, whose size is that of the certificates in it.
+	public void Keep(PathNode[] path, IReadOnlyDictionary<ReadOnlyMemory<byte>, List<IssuerSource>> sources, ReadOnlySpan<PathNode> known, Func<PathNode, PathNode, bool> isSignedBy, DateTimeOffset time)
 	{
 		Dictionary<RetrievalKey, List<Certificate>>? verified = null;
+		Dictionary<RetrievalKey, int>? positions = null;
+		int signatureChecks = MaxSignatureChecks;
 
 		for (int i = 1; i < path.Length; ++i)
 		{
 			Certificate issuer = path[i].Certificate;
 
-			if (!sources.TryGetValue(issuer.Encoded, out IssuerSource source) || Array.IndexOf(path, source.Requester, 0, i) < 0)
+			// The carrier of a trust anchor that is a name and a key alone is no certificate of the path, even if a retrieval gave its encoding.
+			if (path[i].Anchor is { IsBare: true } || !sources.TryGetValue(issuer.Encoded, out List<IssuerSource>? retrievals))
 			{
 				continue;
 			}
 
-			verified ??= [];
-
-			if (!verified.TryGetValue(source.Key, out List<Certificate>? issuers))
+			foreach (IssuerSource source in retrievals)
 			{
-				issuers = [];
-				verified.Add(source.Key, issuers);
-			}
+				ref int position = ref CollectionsMarshal.GetValueRefOrAddDefault(positions ??= [], source.Key, out bool exists);
 
-			issuers.Add(issuer);
+				if (!exists)
+				{
+					position = GetPosition(path, source, known, isSignedBy, ref signatureChecks);
+				}
+
+				if (position <= i)
+				{
+					(CollectionsMarshal.GetValueRefOrAddDefault(verified ??= [], source.Key, out _) ??= []).Add(issuer);
+				}
+			}
 		}
 
 		if (verified is null)
@@ -80,6 +94,92 @@ internal sealed class IssuerCache
 			}
 
 			_entries.Add(key, [.. issuers], size, Lifetime, time);
+		}
+	}
+
+	// The index of the CA on the path that the URI of a retrieval is for, if a certificate vouches for the URI, as Keep describes; int.MaxValue otherwise.
+	// That of a certificate of the path is the next, its issuer; that of one signed by a CA of the path is that CA; and that of a trust anchor's certificate the first of the path of its issuer's name.
+	private static int GetPosition(PathNode[] path, IssuerSource source, ReadOnlySpan<PathNode> known, Func<PathNode, PathNode, bool> isSignedBy, ref int signatureChecks)
+	{
+		ReadOnlySpan<byte> issuer = source.Issuer.Span;
+
+		for (int i = 0; i < path.Length - 1; ++i)
+		{
+			if (path[i].Certificate.Issuer.Span.SequenceEqual(issuer) && Names(path[i], source.Uri))
+			{
+				return i + 1;
+			}
+		}
+
+		int first = 1;
+
+		while (first < path.Length && !path[first].Certificate.Subject.Span.SequenceEqual(issuer))
+		{
+			++first;
+		}
+
+		if (first == path.Length)
+		{
+			return int.MaxValue;
+		}
+
+		// Those that only a signature could vouch for are looked at once no trust anchor's certificate does.
+		List<PathNode>? signed = null;
+
+		foreach (PathNode node in known)
+		{
+			if (!node.Certificate.Issuer.Span.SequenceEqual(issuer) || Array.IndexOf(path, node) >= 0)
+			{
+				continue;
+			}
+
+			if (node.Anchor is not null || node.CopyOf is not null)
+			{
+				if (Names(node, source.Uri))
+				{
+					return first;
+				}
+			}
+			else if ((signed?.Count ?? 0) < signatureChecks && Names(node, source.Uri))
+			{
+				(signed ??= []).Add(node);
+			}
+		}
+
+		foreach (PathNode node in signed ?? [])
+		{
+			for (int ca = first; ca < path.Length; ++ca)
+			{
+				if (!path[ca].Certificate.Subject.Span.SequenceEqual(issuer))
+				{
+					continue;
+				}
+
+				if (signatureChecks-- <= 0)
+				{
+					return int.MaxValue;
+				}
+
+				if (isSignedBy(node, path[ca]))
+				{
+					return ca;
+				}
+			}
+		}
+
+		return int.MaxValue;
+
+		static bool Names(PathNode node, Uri uri)
+		{
+			foreach (string location in node.Certificate.DecodedExtensions.AuthorityInformationAccess.Value?.CAIssuersUris ?? [])
+			{
+				if (RetrievalBudget.ParseHttpUri(location)?.AbsoluteUri == uri.AbsoluteUri)
+				{
+					return true;
+				}
+			}
+
+			return false;
 		}
 	}
 }

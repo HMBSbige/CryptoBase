@@ -197,6 +197,25 @@ public class PlatformCertificateValidatorTest
 		await Assert.That(result.IsValid).IsTrue().Because($"{result.Error} {result.Message}");
 	}
 
+	// A key purpose that CertificateUsage does not name is added to the application policy as the others are.
+	[Test]
+	public async Task ValidatesForAnotherKeyPurpose()
+	{
+		using TestPki pki = new();
+		using X509Certificate2 code = pki.IssueLeaf(eku: CodeSigningOid);
+		using X509Certificate2 server = pki.IssueLeaf(eku: ServerAuthenticationOid);
+		PlatformCertificateValidator validator = pki.Validator();
+
+		CertificateValidationResult accepted = await validator.ValidateAsync(pki.Context(code, CodeSigningOid));
+		CertificateValidationResult refused = await validator.ValidateAsync(pki.Context(server, CodeSigningOid));
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(accepted.IsValid).IsTrue().Because($"{accepted.Error} {accepted.Message}");
+			await AssertError(refused, CertificateValidationError.NotValidForUsage);
+		}
+	}
+
 	// The flags of the policy apply to every check of the platform, the usage included, but not to the host name, which the validator checks itself.
 	[Test]
 	public async Task TheFlagsOfThePolicyRelaxOnlyThePlatformChecks()
@@ -273,12 +292,28 @@ public class PlatformCertificateValidatorTest
 			await Assert.That(() => new CertificateValidationContext([], CertificateUsage.ServerAuthentication)).Throws<ArgumentException>().WithParameterName("presentedCertificates");
 			await Assert.That(() => new CertificateValidationContext([certificate, null!], CertificateUsage.ServerAuthentication)).Throws<ArgumentException>().WithParameterName("presentedCertificates");
 			await Assert.That(() => new CertificateValidationContext([certificate], 0)).ThrowsExactly<ArgumentOutOfRangeException>();
-			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.EmailProtection + 1)).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.Other + 1)).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.Other)).ThrowsExactly<ArgumentException>().WithParameterName("usage");
 			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { HostName = "example.com" }).ThrowsExactly<ArgumentException>().WithParameterName("value");
 			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { HostName = null }.HostName).IsNull();
 			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.ClientAuthentication) { HostName = "example.com" }.HostName).IsEqualTo("example.com");
 			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication) { EmailAddress = "alice@example.com" }).ThrowsExactly<ArgumentException>().WithParameterName("value");
 			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.EmailProtection) { EmailAddress = "alice@example.com" }.EmailAddress).IsEqualTo("alice@example.com");
+			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.ClientAuthentication).KeyPurpose).IsEqualTo(ClientAuthenticationOid);
+			await Assert.That(new CertificateValidationContext([certificate], EmailProtectionOid).Usage).IsEqualTo(CertificateUsage.EmailProtection);
+			await Assert.That(new CertificateValidationContext([certificate], CodeSigningOid).Usage).IsEqualTo(CertificateUsage.Other);
+			await Assert.That(new CertificateValidationContext([certificate], CodeSigningOid).KeyPurpose).IsEqualTo(CodeSigningOid);
+			await Assert.That(() => new CertificateValidationContext(null!, CodeSigningOid)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => new CertificateValidationContext([], CodeSigningOid)).ThrowsExactly<ArgumentException>().WithParameterName("presentedCertificates");
+			await Assert.That(() => new CertificateValidationContext([certificate], null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => new CertificateValidationContext([certificate], "")).ThrowsExactly<ArgumentException>().WithParameterName("keyPurpose");
+			await Assert.That(() => new CertificateValidationContext([certificate], "code signing")).ThrowsExactly<ArgumentException>().WithParameterName("keyPurpose");
+			await Assert.That(() => new CertificateValidationContext([certificate], "1.3.6.1.5.5.7.3.03")).ThrowsExactly<ArgumentException>().WithParameterName("keyPurpose");
+			await Assert.That(() => new CertificateValidationContext([certificate], ExtendedKeyUsage.AnyExtendedKeyUsage)).ThrowsExactly<ArgumentException>().WithParameterName("keyPurpose");
+			await Assert.That(new CertificateValidationContext([certificate], CodeSigningOid) { HostName = "example.com" }.HostName).IsEqualTo("example.com");
+			await Assert.That(new CertificateValidationContext([certificate], CodeSigningOid) { EmailAddress = "alice@example.com" }.EmailAddress).IsEqualTo("alice@example.com");
+			await Assert.That(() => new CertificateValidationContext([certificate], CodeSigningOid) { HostName = "example.com", EmailAddress = "alice@example.com" }).ThrowsExactly<ArgumentException>().WithParameterName("value");
+			await Assert.That(() => new CertificateValidationContext([certificate], CodeSigningOid) { EmailAddress = "alice@example.com", HostName = "example.com" }).ThrowsExactly<ArgumentException>().WithParameterName("value");
 			await Assert.That(() => new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication) { TimeProvider = null! }).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication).TimeProvider).IsSameReferenceAs(TimeProvider.System);
 			await Assert.That(default(CertificateValidationResult).IsValid).IsFalse();
@@ -883,6 +918,11 @@ public class PlatformCertificateValidatorTest
 		{
 			Certificate[] certificates = withRoot ? [Certificate.Decode(leaf.RawData), Certificate.Decode(Intermediate.RawData), Certificate.Decode(Root.RawData)] : [Certificate.Decode(leaf.RawData), Certificate.Decode(Intermediate.RawData)];
 			return new CertificateValidationContext(certificates, usage) { HostName = hostName };
+		}
+
+		public CertificateValidationContext Context(X509Certificate2 leaf, string keyPurpose)
+		{
+			return new CertificateValidationContext([Certificate.Decode(leaf.RawData), Certificate.Decode(Intermediate.RawData)], keyPurpose);
 		}
 
 		public void Dispose()

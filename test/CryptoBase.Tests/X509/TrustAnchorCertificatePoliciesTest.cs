@@ -116,6 +116,75 @@ public class TrustAnchorCertificatePoliciesTest
 		}
 	}
 
+	// Two certificates of a CA's name and key that name the CA differently are no cycle (RFC 4158, Sec. 5.2): the path through a bridge CA that maps the policy holds both.
+	// A URI with an empty path is not the same as one with the path "/", as some schemes tell them apart.
+	[Test]
+	[Arguments("old.example", "new.example")]
+	[Arguments("amqp://mq.example", "amqp://mq.example/")]
+	public async Task APathMayHoldTwoCertificatesOfACaThatNameItDifferently(string oldName, string newName)
+	{
+		using Authority root = Authority.CreateRoot();
+		EcdsaP256 key = EcdsaP256.GenerateKey();
+		byte[] name = Name("CN=CA");
+		byte[] keyInfo = ExportSubjectPublicKeyInfo(key);
+		Certificate old = root.Issue(new Template { Subject = name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), CertificatePolicies(P1), AlternativeNames(oldName)] });
+		using Authority ca = new(name, key, old);
+		using Authority bridge = ca.CreateIntermediate("CN=Bridge", more: [CertificatePolicies(P1), PolicyMappings((P1, P2))]);
+		Certificate current = bridge.Issue(new Template { Subject = name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), CertificatePolicies(P2), AlternativeNames(newName)] });
+		Certificate leaf = ca.IssueLeaf(more: [CertificatePolicies(P2)]);
+
+		await AssertValid(await ValidateWith(root, [leaf, current, bridge.Certificate, old], [P1], explicitPolicy: true), leaf, current, bridge.Certificate, old, root.Certificate);
+	}
+
+	// The alternative names are a set, compared by the rules of RFC 5280, Sec. 7: a name given twice, or with ASCII letters in another case where those rules ignore it, changes nothing.
+	// So the self-signed certificate and the cross-certificate of the CA are still one, and the path holds one of them.
+	// A name with "@" is an rfc822Name, one with "://" a URI, and any other a dNSName.
+	[Test]
+	[Arguments(new[] { "a.test", "a.test" }, new[] { "a.test" })]
+	[Arguments(new[] { "CA.EXAMPLE" }, new[] { "ca.example" })]
+	[Arguments(new[] { "a@EXAMPLE.com" }, new[] { "a@example.com" })]
+	[Arguments(new[] { "HTTP://CA.example/a" }, new[] { "http://ca.example/a" })]
+	[Arguments(new[] { "http://ca.example/a%2fb" }, new[] { "http://ca.example/a%2Fb" })]
+	public async Task TheSameAlternativeNamesMakeNoOtherCertificateOfTheCa(string[] selfSignedNames, string[] crossNames)
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority ca = Authority.CreateRoot("CN=CA", more: [AlternativeNames(selfSignedNames)]);
+		byte[] keyInfo = ca.Certificate.PublicKeyInfo.Encoded.ToArray();
+		Certificate cross = root.Issue(new Template { Subject = ca.Name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), AlternativeNames(crossNames)] });
+		Certificate leaf = ca.IssueLeaf();
+
+		await AssertValid(await ValidateWith(root, [leaf, ca.Certificate, cross]), leaf, cross, root.Certificate);
+	}
+
+	// Alternative names, as TheSameAlternativeNamesMakeNoOtherCertificateOfTheCa writes them.
+	private static CertificateExtension AlternativeNames(params string[] names)
+	{
+		return SubjectAlternativeNames(false, [.. names.Select(static name => Tlv(name.Contains("://") ? (byte)0x86 : name.Contains('@') ? (byte)0x81 : (byte)0x82, Encoding.ASCII.GetBytes(name)))]);
+	}
+
+	// A trust anchor takes no part in policy processing, so an intermediate CA that is one too maps no policy of a path that ends at it; its certificate then leads to its root, under which it does.
+	[Test]
+	public async Task TheCertificateOfATrustAnchorMapsPoliciesUnderItsRoot()
+	{
+		using Authority root = Authority.CreateRoot();
+		using Authority mapping = root.CreateIntermediate(more: [CertificatePolicies(P1), PolicyMappings((P1, P2))]);
+		Certificate leaf = mapping.IssueLeaf(more: [CertificatePolicies(P2)]);
+		using TrustAnchorCertificateValidator both = new([root.Certificate, mapping.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { InitialPolicies = [P1], RequireExplicitPolicy = true };
+		using TrustAnchorCertificateValidator intermediateAlone = new([mapping.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { InitialPolicies = [P1], RequireExplicitPolicy = true };
+
+		// With that CA expired, the path reported is the longer one, which fails for that alone.
+		using Authority expired = root.CreateIntermediate("CN=Expired", notBefore: Now.AddDays(-30), notAfter: Now.AddDays(-1), more: [CertificatePolicies(P1), PolicyMappings((P1, P2))]);
+		Certificate leafOfExpired = expired.IssueLeaf(more: [CertificatePolicies(P2)]);
+		using TrustAnchorCertificateValidator withExpired = new([root.Certificate, expired.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { InitialPolicies = [P1], RequireExplicitPolicy = true };
+
+		using (Assert.Multiple())
+		{
+			await AssertInvalid(await withExpired.ValidateAsync(new CertificateValidationContext([leafOfExpired], CertificateUsage.ServerAuthentication)), [CertificateValidationError.Expired], CertificatePathEnd.TrustAnchor, leafOfExpired, expired.Certificate, root.Certificate);
+			await AssertValid(await both.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication)), leaf, mapping.Certificate, root.Certificate);
+			await Assert.That((await intermediateAlone.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication))).IsValid).IsFalse();
+		}
+	}
+
 	// RFC 5280, Sec. 6.1.4 (b)(2): a mapping of a policy that only anyPolicy stands for creates the policy, as a child of anyPolicy.
 	[Test]
 	public async Task MapsThePoliciesThatAnyPolicyStandsFor()
@@ -264,13 +333,13 @@ public class TrustAnchorCertificatePoliciesTest
 	{
 		using Authority root = Authority.CreateRoot();
 		using EcdsaP256 intermediateKey = EcdsaP256.GenerateKey();
-		byte[] subject = X509TestUtils.Name("CN=Cross");
+		byte[] subject = Name("CN=Cross");
 		byte[] spki = ExportSubjectPublicKeyInfo(intermediateKey);
 		Certificate failing = root.Issue(new Template { Subject = subject, SubjectPublicKeyInfo = spki, Extensions = [.. CaExtensions(spki), AuthorityKeyIdentifier(root.KeyIdentifier), CertificatePolicies(P2)] });
 		Certificate passing = root.Issue(new Template { Subject = subject, SubjectPublicKeyInfo = spki, Extensions = [.. CaExtensions(spki), AuthorityKeyIdentifier(root.KeyIdentifier), CertificatePolicies(P1)] });
 		Template leafTemplate = new()
 		{
-			Subject = X509TestUtils.Name("CN=Leaf"),
+			Subject = Name("CN=Leaf"),
 			SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(intermediateKey),
 			Extensions = [SubjectAlternativeNames("example.com"), CertificatePolicies(P1), PolicyConstraints(requireExplicitPolicy: 0)]
 		};

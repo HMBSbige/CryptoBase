@@ -27,14 +27,20 @@ public class OcspTest
 		return OcspResponse.Decode(Convert.FromBase64String(response)) as OcspResponse.Basic ?? throw new InvalidOperationException("The vector is not of the basic type.");
 	}
 
+	internal static RevocationResult CheckOcsp(OcspResponse response, Certificate certificate, Certificate issuer, DateTimeOffset time)
+	{
+		using ISignatureKey issuerKey = SignatureKey.ImportSubjectPublicKeyInfo(issuer.PublicKeyInfo.Encoded.Span);
+		return RevocationChecker.CheckOcsp(response, certificate, issuer, issuerKey, SignatureKey.ImportSubjectPublicKeyInfo, time, CertificateAlgorithmPolicy.Default, []);
+	}
+
 	private static RevocationResult CheckVector(string response, Certificate certificate, DateTimeOffset? time = null)
 	{
-		return RevocationChecker.CheckOcsp(Vector(response), certificate, CA, SignatureKey.ImportSubjectPublicKeyInfo, time ?? VectorTime);
+		return CheckOcsp(Vector(response), certificate, CA, time ?? VectorTime);
 	}
 
 	private static RevocationResult Check(OcspResponse response, Certificate certificate, TestPki.Authority authority, DateTimeOffset? time = null)
 	{
-		return RevocationChecker.CheckOcsp(response, certificate, authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, time ?? Now);
+		return CheckOcsp(response, certificate, authority.Certificate, time ?? Now);
 	}
 
 	private static async Task AssertStatusAsync(RevocationResult result, RevocationStatus expected)
@@ -244,7 +250,7 @@ public class OcspTest
 		{
 			await Assert.That(response).IsTypeOf<OcspResponse.Error>();
 			await Assert.That(response.Status).IsEqualTo(expected);
-			await AssertStatusAsync(RevocationChecker.CheckOcsp(response, GoodLeaf, CA, SignatureKey.ImportSubjectPublicKeyInfo, VectorTime), RevocationStatus.Invalid);
+			await AssertStatusAsync(CheckOcsp(response, GoodLeaf, CA, VectorTime), RevocationStatus.Invalid);
 		}
 	}
 
@@ -304,7 +310,7 @@ public class OcspTest
 		using (Assert.Multiple())
 		{
 			await Assert.That((response as OcspResponse.Other)?.ResponseType).IsEqualTo("1.3.6.1.5.5.7.48.1.99");
-			await AssertStatusAsync(RevocationChecker.CheckOcsp(response, GoodLeaf, CA, SignatureKey.ImportSubjectPublicKeyInfo, VectorTime), RevocationStatus.Invalid);
+			await AssertStatusAsync(CheckOcsp(response, GoodLeaf, CA, VectorTime), RevocationStatus.Invalid);
 		}
 	}
 
