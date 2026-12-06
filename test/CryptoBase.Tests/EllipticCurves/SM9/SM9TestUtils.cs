@@ -1,6 +1,7 @@
 using CryptoBase.EllipticCurves;
 using CryptoBase.EllipticCurves.SM9;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using static CryptoBase.Tests.EllipticCurves.SM9.SM9Reference;
 
 namespace CryptoBase.Tests.EllipticCurves.SM9;
@@ -39,7 +40,7 @@ internal static class SM9TestUtils
 
 	internal static BigInteger RawValue(in SM9Fp value)
 	{
-		return LimbsOf(value).Select((limb, i) => (BigInteger)limb << 52 * i).Aggregate(BigInteger.Add);
+		return LimbsOf(value).Select(static (limb, i) => (BigInteger)limb << 52 * i).Aggregate(BigInteger.Add);
 	}
 
 	// The Montgomery form of a plain value, canonical.
@@ -167,9 +168,7 @@ internal static class SM9TestUtils
 
 	internal static BigInteger RandomBelow(Random random, BigInteger bound)
 	{
-		byte[] bytes = new byte[(int)(bound.GetBitLength() + 7) / 8 + 8];
-		random.NextBytes(bytes);
-		return new BigInteger(bytes, isUnsigned: true) % bound;
+		return ECReference.RandomBelow(random, bound);
 	}
 
 	internal static Fp2Value RandomFp2(Random random)
@@ -206,4 +205,7 @@ internal static class SM9TestUtils
 	{
 		return $"[{string.Join(", ", LimbsOf(value).Select(static limb => limb.ToString("X")))}]";
 	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_lines")]
+	internal static extern ref SM9PrecomputedLine[] LinesOf(SM9PairingLines lines);
 }

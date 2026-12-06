@@ -44,8 +44,8 @@ public class Blake2bHashDataTest
 		}
 	}
 
-	private static int HashData<TAlgorithm>(ReadOnlySpan<byte> source, Span<byte> destination) where TAlgorithm : IOneShotHashAlgorithm
+	private static void HashData<TAlgorithm>(ReadOnlySpan<byte> source, Span<byte> destination) where TAlgorithm : IOneShotHashAlgorithm
 	{
-		return TAlgorithm.HashData(source, destination);
+		TAlgorithm.HashData(source, destination);
 	}
 }

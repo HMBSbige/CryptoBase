@@ -132,16 +132,10 @@ public class StructBlockCipherDisposeTest
 		public static extern ref TBlockCipher XtsTweak(XtsMode<TBlockCipher> mode);
 	}
 
-	[InlineArray(16)]
-	private struct InlineKey
-	{
-		private byte _element0;
-	}
-
 	// A value-type cipher whose key lives inside the struct, so only disposing the stored instance wipes it.
 	private struct InlineKeyBlockCipher : IBlockCipher<InlineKeyBlockCipher>
 	{
-		private InlineKey _key;
+		private InlineArray16<byte> _key;
 
 		public static int BlockSize => 16;
 

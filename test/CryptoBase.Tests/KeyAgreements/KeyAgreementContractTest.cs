@@ -442,6 +442,42 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 		}
 	}
 
+	// The all-zero public key is invalid for every type: no point for ECDH, and of small order for XDH.
+	[Test]
+	public async Task KeyOperationsDoNotAllocate()
+	{
+		// Without optimization, every read of a constant ReadOnlySpan<ulong>, such as a field constant, allocates a field handle.
+		SkipUnlessOptimized<T>();
+
+		using T key = T.GenerateKey();
+		using T peer = T.GenerateKey();
+		byte[] privateKey = new byte[T.PrivateKeyLength];
+		byte[] publicKey = new byte[T.PublicKeyLength];
+		byte[] peerPublicKey = ExportPublicKey(peer);
+		byte[] invalidPublicKey = new byte[T.PublicKeyLength];
+		byte[] sharedSecret = new byte[T.SharedSecretLength];
+
+		bool results = Exercise(key, privateKey, publicKey, peerPublicKey, invalidPublicKey, sharedSecret);
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		results &= Exercise(key, privateKey, publicKey, peerPublicKey, invalidPublicKey, sharedSecret);
+		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(allocated).IsZero();
+			await Assert.That(results).IsTrue();
+			await Assert.That(sharedSecret).IsEquivalentTo(DeriveSharedSecret(peer, publicKey), CollectionOrdering.Matching);
+		}
+	}
+
+	private static bool Exercise(T key, byte[] privateKey, byte[] publicKey, byte[] peerPublicKey, byte[] invalidPublicKey, byte[] sharedSecret)
+	{
+		key.ExportPrivateKey(privateKey);
+		key.ExportPublicKey(publicKey);
+		bool rejected = !key.TryDeriveSharedSecret(invalidPublicKey, sharedSecret);
+		return key.TryDeriveSharedSecret(peerPublicKey, sharedSecret) & rejected;
+	}
+
 	private static byte[][] PeerPublicKeys(byte[] valid)
 	{
 		return [valid, [], Resize(valid, -1), Resize(valid, 1), .. KeyAgreementChecks.Of<T>().InvalidPublicKeys];

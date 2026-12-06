@@ -75,7 +75,7 @@ public class TrialDivisionTest
 		foreach (int limbs in (int[])[128, 1, 16, 32, 2, 24, 128])
 		{
 			TrialDivision trial = new(limbs);
-			BigInteger[] candidates = [.. Enumerable.Range(0, 40).Select(_ => RandomBits(random, 64 * limbs) | BigInteger.One), .. Primes.Where((_, i) => i % 64 is 0).Select(prime => prime * (RandomBits(random, 64 * limbs - 14) | BigInteger.One))];
+			BigInteger[] candidates = [.. Enumerable.Range(0, 40).Select(_ => RandomBits(random, 64 * limbs) | BigInteger.One), .. Primes.Where(static (_, i) => i % 64 is 0).Select(prime => prime * (RandomBits(random, 64 * limbs - 14) | BigInteger.One))];
 
 			foreach (BigInteger candidate in candidates)
 			{

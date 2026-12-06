@@ -413,7 +413,7 @@ public class SM2QuadFormulasTest
 	// Joining limbs 2m and 2m + 1 into one ulong and splitting again adds at most 1 to limbs 1, 3, 5 and 7.
 	private static Bound Joined(Bound bound)
 	{
-		return new Bound(bound.Value, [.. bound.Limbs.Select(static (limb, i) => i % 2 is 1 ? limb + 1 : limb)]);
+		return bound with { Limbs = [.. bound.Limbs.Select(static (limb, i) => i % 2 is 1 ? limb + 1 : limb)] };
 	}
 
 	private static ulong[] Repeat(ulong limb)
@@ -609,12 +609,7 @@ public class SM2QuadFormulasTest
 	{
 		if (ValueOf(limbs) >= bound.Value || limbs.Zip(bound.Limbs).Any(static pair => pair.First >= pair.Second))
 		{
-			failures.Add($"{operation} is out of bounds: {string.Join(":", limbs.Select(static limb => limb.ToString("X")))}");
+			failures.Add($"{operation} is out of bounds: {string.Join(':', limbs.Select(static limb => limb.ToString("X")))}");
 		}
-	}
-
-	private static JacobianValue ToValue(in JacobianPoint<SM2Field52> point)
-	{
-		return new JacobianValue(FieldValue(in point.X), FieldValue(in point.Y), FieldValue(in point.Z));
 	}
 }

@@ -17,7 +17,7 @@ internal sealed class KeyLog
 	public int Disposals => Volatile.Read(ref _disposals);
 
 	// Runs on each verification, such as to cancel a validation.
-	public Action? OnVerify { get; set; }
+	public Action? OnVerify { get; init; }
 
 	public ISignatureKey Import(ReadOnlySpan<byte> subjectPublicKeyInfo)
 	{

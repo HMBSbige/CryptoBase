@@ -176,9 +176,9 @@ public class KemContractTest<T> where T : class, IKem<T>
 				await Assert.That(() => T.ImportEncapsulationKey(Resize(encapsulationKey, delta))).Throws<ArgumentException>().WithParameterName("source");
 			}
 
-			await Assert.That(() => T.ImportPrivateSeed([])).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => T.ImportDecapsulationKey([])).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => T.ImportEncapsulationKey([])).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => T.ImportPrivateSeed([])).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => T.ImportDecapsulationKey([])).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => T.ImportEncapsulationKey([])).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
 
@@ -209,13 +209,26 @@ public class KemContractTest<T> where T : class, IKem<T>
 		using T kem = T.GenerateKey();
 		int ciphertextLength = T.CiphertextLength;
 		int secretLength = T.SharedSecretLength;
-		byte[] buffer = CreateGuardedBuffer(0, ciphertextLength + secretLength);
+		byte[] buffer = CreateGuardedBuffer(0, 2 * secretLength + ciphertextLength);
+		List<int> failures = [];
+
+		for (int offset = 1 - secretLength; offset < ciphertextLength; ++offset)
+		{
+			try
+			{
+				kem.Encapsulate(buffer.AsSpan(secretLength, ciphertextLength), buffer.AsSpan(secretLength + offset, secretLength));
+			}
+			catch (ArgumentException e) when (e.ParamName is "sharedSecret")
+			{
+				continue;
+			}
+
+			failures.Add(offset);
+		}
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => kem.Encapsulate(buffer.AsSpan(0, ciphertextLength), buffer.AsSpan(ciphertextLength - 1, secretLength))).Throws<ArgumentException>().WithParameterName("sharedSecret");
-			await Assert.That(() => kem.Encapsulate(buffer.AsSpan(secretLength - 1, ciphertextLength), buffer.AsSpan(0, secretLength))).Throws<ArgumentException>().WithParameterName("sharedSecret");
-			await Assert.That(() => kem.Encapsulate(buffer.AsSpan(0, ciphertextLength), buffer.AsSpan(0, secretLength))).Throws<ArgumentException>().WithParameterName("sharedSecret");
+			await Assert.That(failures).IsEmpty();
 			await Assert.That(buffer).All(static value => value is DestinationSentinel);
 		}
 
@@ -232,23 +245,43 @@ public class KemContractTest<T> where T : class, IKem<T>
 		}
 	}
 
+	// The edges of the checked ranges split a hybrid ciphertext into its parts, so the secret overlaps each part from both sides.
+	// The offset CiphertextLength - SharedSecretLength puts the whole ciphertext inside a longer secret, as with DHKEM(X448).
 	[Test]
 	public async Task DecapsulationMayOverlapItsInput()
 	{
+		int ciphertextLength = T.CiphertextLength;
+		int secretLength = T.SharedSecretLength;
 		using T kem = T.GenerateKey();
 		(byte[] ciphertext, byte[] sharedSecret) = Encapsulate(kem);
+		List<int> offsets = [1 - secretLength, -1, 0, 1, ciphertextLength - secretLength, ciphertextLength - 1];
 
-		int difference = T.CiphertextLength - T.SharedSecretLength;
-
-		// The last case puts the whole ciphertext inside a longer secret, as with DHKEM(X448).
-		foreach ((int ciphertextOffset, int secretOffset) in ((int, int)[])[(0, 0), (0, 1), (1, 0), (0, T.CiphertextLength - 1), (Math.Max(0, -difference), Math.Max(0, difference))])
+		foreach ((int rangeOffset, int length) in KemCiphertextChecks.Of<T>().CheckedRanges)
 		{
-			byte[] buffer = new byte[T.CiphertextLength + T.SharedSecretLength];
-			ciphertext.CopyTo(buffer, ciphertextOffset);
-			bool result = kem.TryDecapsulate(buffer.AsSpan(ciphertextOffset, T.CiphertextLength), buffer.AsSpan(secretOffset, T.SharedSecretLength));
-			await Assert.That(result).IsTrue();
-			await Assert.That(buffer.AsSpan(secretOffset, T.SharedSecretLength).ToArray()).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+			foreach (int boundary in (int[])[rangeOffset, rangeOffset + length])
+			{
+				if (boundary > 0 && boundary < ciphertextLength)
+				{
+					offsets.AddRange([boundary - secretLength, boundary - secretLength + 1, boundary - 1, boundary]);
+				}
+			}
 		}
+
+		List<int> mismatches = [];
+
+		foreach (int offset in offsets)
+		{
+			byte[] buffer = new byte[2 * secretLength + ciphertextLength];
+			ciphertext.CopyTo(buffer, secretLength);
+			bool result = kem.TryDecapsulate(buffer.AsSpan(secretLength, ciphertextLength), buffer.AsSpan(secretLength + offset, secretLength));
+
+			if (!result || !buffer.AsSpan(secretLength + offset, secretLength).SequenceEqual(sharedSecret))
+			{
+				mismatches.Add(offset);
+			}
+		}
+
+		await Assert.That(mismatches).IsEmpty();
 	}
 
 	[Test]
@@ -313,6 +346,7 @@ public class KemContractTest<T> where T : class, IKem<T>
 	}
 
 	// Whether tampering checked bytes changes the value depends on the algorithm, so only tampering unchecked bytes must change it.
+	// Every checked byte is tampered, and of the unchecked ones a sample: MLKemTest checks the rejection value of every byte of an ML-KEM ciphertext.
 	[Test]
 	public async Task TamperedCiphertextsFailThePublicChecksOrYieldADeterministicValue()
 	{
@@ -327,9 +361,9 @@ public class KemContractTest<T> where T : class, IKem<T>
 		List<string> failures = [];
 		int index = 0;
 
-		await Assert.That(checks.CheckedRanges).All(range => range is { Offset: >= 0, Length: > 0 } && range.Offset + range.Length <= T.CiphertextLength);
+		await Assert.That(checks.CheckedRanges).All(static range => range is { Offset: >= 0, Length: > 0 } && range.Offset + range.Length <= T.CiphertextLength);
 
-		foreach (byte[] tampered in Tampered(ciphertext))
+		foreach (byte[] tampered in Tampered(ciphertext, TamperedPositions(checks.CheckedRanges)))
 		{
 			(bool Result, byte[] Output)[] outcomes = [.. holders.Select(kem => TryDecapsulate(kem, tampered))];
 			string? violation = FindViolation(outcomes, TryDecapsulate(unrelated, tampered), sharedSecret, checks.TouchesCheckedRange(ciphertext, tampered));
@@ -355,7 +389,6 @@ public class KemContractTest<T> where T : class, IKem<T>
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(index).IsEqualTo(T.CiphertextLength + 2);
 			await Assert.That(failures).IsEmpty();
 			await Assert.That(Decapsulate(generated, ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
 		}
@@ -402,6 +435,31 @@ public class KemContractTest<T> where T : class, IKem<T>
 			await Assert.That(seedBuffer.Span.ToArray()).IsEquivalentTo(seed, CollectionOrdering.Matching);
 			await Assert.That(decapsulationKeyBuffer.Span.ToArray()).IsEquivalentTo(decapsulationKey, CollectionOrdering.Matching);
 			await Assert.That(encapsulationKeyBuffer.Span.ToArray()).IsEquivalentTo(encapsulationKey, CollectionOrdering.Matching);
+		}
+	}
+
+	// Every byte of the checked ranges, and of each run of unchecked bytes its last byte and the first and last byte of every 32 bytes from its start.
+	// A run that is an ML-KEM ciphertext holds polynomials of 32·d bytes each, so the sample takes both ends of every polynomial.
+	private static IEnumerable<int> TamperedPositions((int Offset, int Length)[] checkedRanges)
+	{
+		int runStart = 0;
+
+		for (int i = 0; i < T.CiphertextLength; ++i)
+		{
+			if (IsChecked(i))
+			{
+				runStart = i + 1;
+				yield return i;
+			}
+			else if ((i - runStart) % 32 is 0 or 31 || i + 1 == T.CiphertextLength || IsChecked(i + 1))
+			{
+				yield return i;
+			}
+		}
+
+		bool IsChecked(int position)
+		{
+			return checkedRanges.Any(range => (uint)(position - range.Offset) < (uint)range.Length);
 		}
 	}
 

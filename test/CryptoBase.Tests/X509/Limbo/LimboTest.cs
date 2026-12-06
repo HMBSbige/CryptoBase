@@ -28,14 +28,14 @@ public class LimboTest
 	{
 		IReadOnlyList<LimboTestcase> testcases = LimboTestcases.All;
 		ConcurrentDictionary<string, Outcome> outcomes = new();
-		Stopwatch stopwatch = Stopwatch.StartNew();
+		long start = Stopwatch.GetTimestamp();
 
 		await Parallel.ForEachAsync(testcases.Where(static testcase => !IsDenialOfService(testcase)), async (testcase, _) => outcomes[testcase.Id] = await EvaluateAsync(testcase, SignatureKey.ImportSubjectPublicKeyInfo));
 
 		// One at a time, so that no other testcase slows them.
 		foreach (LimboTestcase testcase in testcases.Where(IsDenialOfService))
 		{
-			Stopwatch timer = Stopwatch.StartNew();
+			long testcaseStart = Stopwatch.GetTimestamp();
 
 			try
 			{
@@ -46,10 +46,10 @@ public class LimboTest
 				outcomes[testcase.Id] = new Outcome("TIMEOUT", $"The validation took more than {DenialOfServiceTimeout.TotalSeconds} seconds.");
 			}
 
-			Console.WriteLine($"{testcase.Id}: {outcomes[testcase.Id].Result} in {timer.Elapsed.TotalMilliseconds:F1} ms");
+			Console.WriteLine($"{testcase.Id}: {outcomes[testcase.Id].Result} in {Stopwatch.GetElapsedTime(testcaseStart).TotalMilliseconds:F1} ms");
 		}
 
-		stopwatch.Stop();
+		TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
 
 		int conformant = 0;
 		int skipped = 0;
@@ -93,7 +93,7 @@ public class LimboTest
 		}
 
 		int run = testcases.Count - skipped;
-		string summary = $"x509-limbo: {testcases.Count} testcases in {stopwatch.Elapsed.TotalSeconds:F1} s: {conformant} conformant, {tolerated.Count + nonconformant.Count} nonconformant ({tolerated.Count} tolerated), {skipped} skipped; {100.0 * conformant / run:F2}% of those run conform.";
+		string summary = $"x509-limbo: {testcases.Count} testcases in {elapsed.TotalSeconds:F1} s: {conformant} conformant, {tolerated.Count + nonconformant.Count} nonconformant ({tolerated.Count} tolerated), {skipped} skipped; {100.0 * conformant / run:F2}% of those run conform.";
 		Console.WriteLine(summary);
 
 		foreach (string line in tolerated)

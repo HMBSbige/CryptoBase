@@ -129,8 +129,8 @@ public class HotpTest
 	[Test]
 	public async Task RejectsInvalidArguments()
 	{
-		await Assert.That(() => Hotp<Sha1Core>.Create([], OtpCodeFormat.Decimal(6))).ThrowsExactly<ArgumentException>().WithParameterName("key");
-		await Assert.That(() => Hotp<Sha1Core>.Create(Rfc4226Secret, default)).ThrowsExactly<ArgumentException>().WithParameterName("format");
+		await Assert.That(static () => Hotp<Sha1Core>.Create([], OtpCodeFormat.Decimal(6))).ThrowsExactly<ArgumentException>().WithParameterName("key");
+		await Assert.That(static () => Hotp<Sha1Core>.Create(Rfc4226Secret, default)).ThrowsExactly<ArgumentException>().WithParameterName("format");
 
 		using Hotp<Sha1Core> hotp = Hotp<Sha1Core>.Create(Rfc4226Secret, OtpCodeFormat.Decimal(6));
 		char[] destination = "#####".ToCharArray();
@@ -144,8 +144,8 @@ public class HotpTest
 	[Test]
 	public async Task RejectsHashesShorterThan20Bytes()
 	{
-		await Assert.That(() => Hotp<MD5Core>.Create(Rfc4226Secret, OtpCodeFormat.Decimal(6))).ThrowsExactly<NotSupportedException>();
-		await Assert.That(() => Totp<MD5Core>.Create(Rfc4226Secret, TotpParameters.Rfc6238)).ThrowsExactly<NotSupportedException>();
+		await Assert.That(static () => Hotp<MD5Core>.Create(Rfc4226Secret, OtpCodeFormat.Decimal(6))).ThrowsExactly<NotSupportedException>();
+		await Assert.That(static () => Totp<MD5Core>.Create(Rfc4226Secret, TotpParameters.Rfc6238)).ThrowsExactly<NotSupportedException>();
 	}
 
 	[Test]

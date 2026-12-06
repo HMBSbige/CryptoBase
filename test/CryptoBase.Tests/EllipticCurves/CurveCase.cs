@@ -30,7 +30,7 @@ public abstract class CurveCase
 		Result = WycheproofResult.Valid
 	};
 
-	private protected CurveCase(ECCurveTestVector parameters)
+	private CurveCase(ECCurveTestVector parameters)
 	{
 		Name = parameters.Name;
 		Parameters = parameters;
@@ -39,12 +39,22 @@ public abstract class CurveCase
 
 	public static IEnumerable<CurveCase> All()
 	{
+		foreach (CurveCase curve in Curves())
+		{
+			yield return curve;
+		}
+
+		// The SM2 curve again with the windows of 8 bits that verification takes, so that the products of ECGroup cover that width too.
+		yield return new Case<SM2VerificationCurve, SM2Field52, SM2Order>(ParametersOf(SM2Name));
+	}
+
+	// Each curve once, for the tests of what does not depend on the windows or the kernels of the curve type: SM2VerificationCurve differs from SM2Curve in those alone.
+	public static IEnumerable<CurveCase> Curves()
+	{
 		yield return new Case<P256Curve, P256Field52, P256Order>(ParametersOf("secp256r1"));
 		yield return new Case<P384Curve, P384Field56, P384Order>(ParametersOf("secp384r1"));
 		yield return new Case<P521Curve, P521Field58, P521Order>(ParametersOf("secp521r1"));
 		yield return new Case<SM2Curve, SM2Field52, SM2Order>(ParametersOf(SM2Name));
-		// The SM2 curve again with the windows of 8 bits that verification takes, so that the products of ECGroup cover that width too.
-		yield return new Case<SM2VerificationCurve, SM2Field52, SM2Order>(ParametersOf(SM2Name));
 	}
 
 	// The prime-order curves of Wycheproof, and the SM2 curve.
@@ -53,10 +63,9 @@ public abstract class CurveCase
 		return name is SM2Name ? SM2Parameters : WycheproofVectors.Load<ECCurveTestVector>("ec_prime_order_curves_test.json").Single(curve => curve.Name == name);
 	}
 
-	// The first case of the curve, so that SM2 gives SM2Curve.
 	public static CurveCase Named(string name)
 	{
-		return All().First(curve => curve.Name == name);
+		return Curves().First(curve => curve.Name == name);
 	}
 
 	public abstract Type CurveType { get; }
@@ -84,7 +93,7 @@ public abstract class CurveCase
 	// The range of the 64-bit limbs of a scalar.
 	internal BigInteger ScalarLimbRange => BigInteger.One << 64 * ScalarLimbCount;
 
-	internal abstract int ScalarLimbCount { get; }
+	private protected abstract int ScalarLimbCount { get; }
 
 	// The constants as stored, plain.
 	internal abstract BigInteger StoredB { get; }
@@ -249,7 +258,7 @@ public abstract class CurveCase
 
 		internal override BigInteger OrderModulus => ModulusCase.FromLimbs(TOrder.Modulus);
 
-		internal override int ScalarLimbCount => TOrder.LimbCount;
+		private protected override int ScalarLimbCount => TOrder.LimbCount;
 
 		internal override BigInteger StoredB => ModulusCase.FromLimbs(TCurve.B);
 
@@ -265,8 +274,8 @@ public abstract class CurveCase
 
 		internal override JacobianValue Add(JacobianValue left, CurvePoint right, bool inPlace = false)
 		{
-			JacobianPoint<TField> x = ToPoint(left);
-			AffinePoint<TField> y = ToPoint(right);
+			JacobianPoint<TField> x = ToPoint<TField>(left);
+			AffinePoint<TField> y = ToPoint<TField>(right);
 
 			if (inPlace)
 			{
@@ -280,8 +289,8 @@ public abstract class CurveCase
 
 		internal override JacobianValue Add(JacobianValue left, JacobianValue right, ResultAliasing aliasing = ResultAliasing.None)
 		{
-			JacobianPoint<TField> x = ToPoint(left);
-			JacobianPoint<TField> y = ToPoint(right);
+			JacobianPoint<TField> x = ToPoint<TField>(left);
+			JacobianPoint<TField> y = ToPoint<TField>(right);
 
 			switch (aliasing)
 			{
@@ -299,8 +308,8 @@ public abstract class CurveCase
 
 		internal override (JacobianValue Sum, ulong Equal) AddDistinct(JacobianValue left, JacobianValue right, ResultAliasing aliasing = ResultAliasing.None)
 		{
-			JacobianPoint<TField> x = ToPoint(left);
-			JacobianPoint<TField> y = ToPoint(right);
+			JacobianPoint<TField> x = ToPoint<TField>(left);
+			JacobianPoint<TField> y = ToPoint<TField>(right);
 			ulong equal;
 
 			switch (aliasing)
@@ -319,8 +328,8 @@ public abstract class CurveCase
 
 		internal override (JacobianValue Sum, ulong Equal) AddDistinct(JacobianValue left, CurvePoint right, bool inPlace = false)
 		{
-			JacobianPoint<TField> x = ToPoint(left);
-			AffinePoint<TField> y = ToPoint(right);
+			JacobianPoint<TField> x = ToPoint<TField>(left);
+			AffinePoint<TField> y = ToPoint<TField>(right);
 			ulong equal;
 
 			if (inPlace)
@@ -335,7 +344,7 @@ public abstract class CurveCase
 
 		internal override JacobianValue Double(JacobianValue value, bool inPlace = false)
 		{
-			JacobianPoint<TField> x = ToPoint(value);
+			JacobianPoint<TField> x = ToPoint<TField>(value);
 
 			if (inPlace)
 			{
@@ -349,82 +358,82 @@ public abstract class CurveCase
 
 		internal override JacobianValue MultiplyBase(BigInteger scalar)
 		{
-			ECGroup<TCurve, TField, TOrder>.MultiplyBase(ToScalar(scalar), out JacobianPoint<TField> result);
+			ECGroup<TCurve, TField, TOrder>.MultiplyBase(ToScalar<TOrder>(scalar), out JacobianPoint<TField> result);
 			return ToValue(result);
 		}
 
 		internal override JacobianValue Multiply(CurvePoint point, BigInteger scalar)
 		{
-			ECGroup<TCurve, TField, TOrder>.Multiply(ToPoint(point), ToScalar(scalar), out JacobianPoint<TField> result);
+			ECGroup<TCurve, TField, TOrder>.Multiply(ToPoint<TField>(point), ToScalar<TOrder>(scalar), out JacobianPoint<TField> result);
 			return ToValue(result);
 		}
 
 		internal override CurvePoint MultiplyBaseToAffine(BigInteger scalar)
 		{
-			ECGroup<TCurve, TField, TOrder>.MultiplyBaseToAffine(ToScalar(scalar), out AffinePoint<TField> result);
+			ECGroup<TCurve, TField, TOrder>.MultiplyBaseToAffine(ToScalar<TOrder>(scalar), out AffinePoint<TField> result);
 			return ToValue(result);
 		}
 
 		internal override BigInteger MultiplyBaseReduceX(BigInteger scalar)
 		{
-			ECGroup<TCurve, TField, TOrder>.MultiplyBaseReduceX(ToScalar(scalar), out FieldElement<TOrder> result);
+			ECGroup<TCurve, TField, TOrder>.MultiplyBaseReduceX(ToScalar<TOrder>(scalar), out FieldElement<TOrder> result);
 			return ScalarValue(result);
 		}
 
 		internal override bool TryMultiplyExportX(CurvePoint point, BigInteger scalar, byte[] destination)
 		{
-			return ECGroup<TCurve, TField, TOrder>.TryMultiplyExportX(ToPoint(point), ToScalar(scalar), destination);
+			return ECGroup<TCurve, TField, TOrder>.TryMultiplyExportX(ToPoint<TField>(point), ToScalar<TOrder>(scalar), destination);
 		}
 
 		internal override (byte[] Encoded, byte[] X) MultiplyEncodeExportX(CurvePoint point, BigInteger scalar)
 		{
 			byte[] encoded = new byte[ECGroup<TCurve, TField, TOrder>.EncodedLength];
 			byte[] x = new byte[TField.ByteLength];
-			ECGroup<TCurve, TField, TOrder>.MultiplyEncodeExportX(ToPoint(point), ToScalar(scalar), encoded, x);
+			ECGroup<TCurve, TField, TOrder>.MultiplyEncodeExportX(ToPoint<TField>(point), ToScalar<TOrder>(scalar), encoded, x);
 			return (encoded, x);
 		}
 
 		internal override object PointWindows(CurvePoint point)
 		{
-			return new ECPointTable<TCurve, TField, TOrder>(ToPoint(point));
+			return new ECPointTable<TCurve, TField, TOrder>(ToPoint<TField>(point));
 		}
 
 		internal override (byte[] Base, byte[] Product) MultiplyEncode(object pointWindows, BigInteger scalar)
 		{
 			byte[] encodedBase = new byte[ECGroup<TCurve, TField, TOrder>.EncodedLength];
 			byte[] encodedProduct = new byte[ECGroup<TCurve, TField, TOrder>.EncodedLength];
-			ECGroup<TCurve, TField, TOrder>.MultiplyEncode((ECPointTable<TCurve, TField, TOrder>)pointWindows, ToScalar(scalar), encodedBase, encodedProduct);
+			ECGroup<TCurve, TField, TOrder>.MultiplyEncode((ECPointTable<TCurve, TField, TOrder>)pointWindows, ToScalar<TOrder>(scalar), encodedBase, encodedProduct);
 			return (encodedBase, encodedProduct);
 		}
 
 		internal override byte[]? MultiplyAddEncode(object pointWindows, BigInteger scalar, CurvePoint point, BigInteger otherScalar)
 		{
 			byte[] encoded = new byte[ECGroup<TCurve, TField, TOrder>.EncodedLength];
-			return ECGroup<TCurve, TField, TOrder>.TryMultiplyAddEncode((ECPointTable<TCurve, TField, TOrder>)pointWindows, ToScalar(scalar), ToPoint(point), ToScalar(otherScalar), encoded) ? encoded : null;
+			return ECGroup<TCurve, TField, TOrder>.TryMultiplyAddEncode((ECPointTable<TCurve, TField, TOrder>)pointWindows, ToScalar<TOrder>(scalar), ToPoint<TField>(point), ToScalar<TOrder>(otherScalar), encoded) ? encoded : null;
 		}
 
 		internal override byte[]? MultiplyAddEncode(CurvePoint point, BigInteger scalar, CurvePoint otherPoint, BigInteger otherScalar)
 		{
 			byte[] encoded = new byte[ECGroup<TCurve, TField, TOrder>.EncodedLength];
-			return ECGroup<TCurve, TField, TOrder>.TryMultiplyAddEncode(ToPoint(point), ToScalar(scalar), ToPoint(otherPoint), ToScalar(otherScalar), encoded) ? encoded : null;
+			return ECGroup<TCurve, TField, TOrder>.TryMultiplyAddEncode(ToPoint<TField>(point), ToScalar<TOrder>(scalar), ToPoint<TField>(otherPoint), ToScalar<TOrder>(otherScalar), encoded) ? encoded : null;
 		}
 
 		internal override CurvePoint ToAffine(JacobianValue value)
 		{
-			ECGroup<TCurve, TField, TOrder>.ToAffine(ToPoint(value), out AffinePoint<TField> result);
+			ECGroup<TCurve, TField, TOrder>.ToAffine(ToPoint<TField>(value), out AffinePoint<TField> result);
 			return ToValue(result);
 		}
 
 		internal override byte[] ExportX(JacobianValue value)
 		{
 			byte[] x = new byte[TField.ByteLength];
-			ECGroup<TCurve, TField, TOrder>.ExportX(ToPoint(value), x);
+			ECGroup<TCurve, TField, TOrder>.ExportX(ToPoint<TField>(value), x);
 			return x;
 		}
 
 		internal override BigInteger ReduceX(JacobianValue value)
 		{
-			ECGroup<TCurve, TField, TOrder>.ReduceX(ToPoint(value), out FieldElement<TOrder> result);
+			ECGroup<TCurve, TField, TOrder>.ReduceX(ToPoint<TField>(value), out FieldElement<TOrder> result);
 			return ScalarValue(result);
 		}
 
@@ -438,7 +447,7 @@ public abstract class CurveCase
 		internal override byte[] Encode(CurvePoint point)
 		{
 			byte[] encoding = new byte[ECGroup<TCurve, TField, TOrder>.EncodedLength];
-			ECGroup<TCurve, TField, TOrder>.Encode(ToPoint(point), encoding);
+			ECGroup<TCurve, TField, TOrder>.Encode(ToPoint<TField>(point), encoding);
 			return encoding;
 		}
 
@@ -470,7 +479,7 @@ public abstract class CurveCase
 
 		internal override CurvePoint SelectFromMultiples(CurvePoint[] multiples, int digit)
 		{
-			AffinePoint<TField>[] points = [.. multiples.Select(static multiple => ToPoint(multiple))];
+			AffinePoint<TField>[] points = [.. multiples.Select(static multiple => ToPoint<TField>(multiple))];
 			ECGroup<TCurve, TField, TOrder>.Select(points, digit, out AffinePoint<TField> result);
 			return ToValue(result);
 		}
@@ -478,14 +487,14 @@ public abstract class CurveCase
 		internal override CurvePoint[] Multiples(CurvePoint point, int count)
 		{
 			AffinePoint<TField>[] multiples = new AffinePoint<TField>[count];
-			ECGroup<TCurve, TField, TOrder>.BuildMultiples(ToPoint(point), multiples);
+			ECGroup<TCurve, TField, TOrder>.BuildMultiples(ToPoint<TField>(point), multiples);
 			return [.. multiples.Select(static multiple => ToValue(multiple))];
 		}
 
 		internal override CurvePoint[] OddMultiplesVariableTime(CurvePoint point, int count)
 		{
 			AffinePoint<TField>[] multiples = new AffinePoint<TField>[count];
-			ECVariableTimeGroup<TCurve, TField, TOrder>.BuildOddMultiples(ToPoint(point), multiples);
+			ECVariableTimeGroup<TCurve, TField, TOrder>.BuildOddMultiples(ToPoint<TField>(point), multiples);
 			return [.. multiples.Select(static multiple => ToValue(multiple))];
 		}
 
@@ -498,7 +507,7 @@ public abstract class CurveCase
 
 		internal override JacobianValue MultiplyAddVariableTime(BigInteger u1, CurvePoint point, BigInteger u2)
 		{
-			ECVariableTimeGroup<TCurve, TField, TOrder>.MultiplyAdd(ToScalar(u1), ToPoint(point), ToScalar(u2), out JacobianPoint<TField> result);
+			ECVariableTimeGroup<TCurve, TField, TOrder>.MultiplyAdd(ToScalar<TOrder>(u1), ToPoint<TField>(point), ToScalar<TOrder>(u2), out JacobianPoint<TField> result);
 			return ToValue(result);
 		}
 
@@ -510,25 +519,25 @@ public abstract class CurveCase
 
 		internal override CurvePoint[] VariableTimePointTable(CurvePoint point)
 		{
-			return [.. ECVariableTimePointTable<TCurve, TField, TOrder>.Build(ToPoint(point)).Select(static entry => ToValue(entry))];
+			return [.. ECVariableTimePointTable<TCurve, TField, TOrder>.Build(ToPoint<TField>(point)).Select(static entry => ToValue(entry))];
 		}
 
 		internal override JacobianValue MultiplyAddWithTableVariableTime(BigInteger u1, CurvePoint point, BigInteger u2)
 		{
-			AffinePoint<TField>[] table = ECVariableTimePointTable<TCurve, TField, TOrder>.Build(ToPoint(point));
-			ECVariableTimeGroup<TCurve, TField, TOrder>.MultiplyAdd(ToScalar(u1), table, ToScalar(u2), out JacobianPoint<TField> result);
+			AffinePoint<TField>[] table = ECVariableTimePointTable<TCurve, TField, TOrder>.Build(ToPoint<TField>(point));
+			ECVariableTimeGroup<TCurve, TField, TOrder>.MultiplyAdd(ToScalar<TOrder>(u1), table, ToScalar<TOrder>(u2), out JacobianPoint<TField> result);
 			return ToValue(result);
 		}
 
 		internal override bool XModOrderEqualsVariableTime(JacobianValue point, BigInteger r)
 		{
-			return ECVariableTimeGroup<TCurve, TField, TOrder>.XModOrderEquals(ToPoint(point), ToScalar(r));
+			return ECVariableTimeGroup<TCurve, TField, TOrder>.XModOrderEquals(ToPoint<TField>(point), ToScalar<TOrder>(r));
 		}
 
 		internal override JacobianValue AddVariableTime(JacobianValue left, CurvePoint right, bool inPlace = false)
 		{
-			JacobianPoint<TField> x = ToPoint(left);
-			AffinePoint<TField> y = ToPoint(right);
+			JacobianPoint<TField> x = ToPoint<TField>(left);
+			AffinePoint<TField> y = ToPoint<TField>(right);
 
 			if (inPlace)
 			{
@@ -543,7 +552,7 @@ public abstract class CurveCase
 		internal override int RecodeVariableTime(BigInteger scalar, int width, out int[] digits)
 		{
 			sbyte[] recoded = new sbyte[ECVariableTimeGroup<TCurve, TField, TOrder>.DigitCount];
-			int top = ECVariableTimeGroup<TCurve, TField, TOrder>.Recode(ToScalar(scalar), width, recoded);
+			int top = ECVariableTimeGroup<TCurve, TField, TOrder>.Recode(ToScalar<TOrder>(scalar), width, recoded);
 			digits = [.. recoded.Select(static digit => (int)digit)];
 			return top;
 		}
@@ -551,7 +560,7 @@ public abstract class CurveCase
 		internal override int RecodeVariableTime(BigInteger scalar, int start, int length, int width, out int[] digits)
 		{
 			sbyte[] recoded = new sbyte[length + 1];
-			int top = ECVariableTimeGroup<TCurve, TField, TOrder>.Recode(ToScalar(scalar), start, length, width, recoded);
+			int top = ECVariableTimeGroup<TCurve, TField, TOrder>.Recode(ToScalar<TOrder>(scalar), start, length, width, recoded);
 			digits = [.. recoded.Select(static digit => (int)digit)];
 			return top;
 		}
@@ -559,43 +568,6 @@ public abstract class CurveCase
 		internal override KeyCase NewKey()
 		{
 			return new Key();
-		}
-
-		private static FieldElement<TOrder> ToScalar(BigInteger value)
-		{
-			if (!FieldElement<TOrder>.TryImport(EncodeInteger(value, TOrder.ByteLength), out FieldElement<TOrder> scalar))
-			{
-				throw new ArgumentOutOfRangeException(nameof(value), value, "The scalar is not below n.");
-			}
-
-			return scalar;
-		}
-
-		private static BigInteger ScalarValue(in FieldElement<TOrder> scalar)
-		{
-			byte[] bytes = new byte[TOrder.ByteLength];
-			FieldElement<TOrder>.Export(in scalar, bytes);
-			return ModulusCase.Decode(bytes);
-		}
-
-		private static AffinePoint<TField> ToPoint(CurvePoint point)
-		{
-			return new AffinePoint<TField> { X = ToElement<TField>(point.X), Y = ToElement<TField>(point.Y) };
-		}
-
-		private static CurvePoint ToValue(in AffinePoint<TField> point)
-		{
-			return new CurvePoint(FieldValue(point.X), FieldValue(point.Y));
-		}
-
-		private static JacobianPoint<TField> ToPoint(JacobianValue value)
-		{
-			return new JacobianPoint<TField> { X = ToElement<TField>(value.X), Y = ToElement<TField>(value.Y), Z = ToElement<TField>(value.Z) };
-		}
-
-		private static JacobianValue ToValue(in JacobianPoint<TField> point)
-		{
-			return new JacobianValue(FieldValue(point.X), FieldValue(point.Y), FieldValue(point.Z));
 		}
 
 		private sealed class Key : KeyCase

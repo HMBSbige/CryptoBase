@@ -28,21 +28,10 @@ public class DhKemTest<TKem, TEcdh> where TKem : class, IHpkeAuthKem<TKem> where
 {
 	private const int Iterations = 4;
 
-	// kem_id and the hash of the KDF, from RFC 9180, Section 7.1.
-	private static (ushort KemId, HashAlgorithmName Hash) Suite => typeof(TKem).Name switch
-	{
-		nameof(DhKemP256) => (0x0010, HashAlgorithmName.SHA256),
-		nameof(DhKemP384) => (0x0011, HashAlgorithmName.SHA384),
-		nameof(DhKemP521) => (0x0012, HashAlgorithmName.SHA512),
-		nameof(DhKemX25519) => (0x0020, HashAlgorithmName.SHA256),
-		nameof(DhKemX448) => (0x0021, HashAlgorithmName.SHA512),
-		_ => throw new NotSupportedException(typeof(TKem).Name)
-	};
-
 	[Test]
 	public async Task KeysAreThoseOfTheCurve()
 	{
-		(ushort kemId, HashAlgorithmName hash) = Suite;
+		(ushort kemId, HashAlgorithmName hash) = DhKemSuite<TKem>();
 		using TKem kem = TKem.GenerateKey();
 		using TEcdh ecdh = TEcdh.ImportPrivateKey(ExportDecapsulationKey(kem));
 
@@ -71,9 +60,9 @@ public class DhKemTest<TKem, TEcdh> where TKem : class, IHpkeAuthKem<TKem> where
 
 			(byte[] enc, byte[] sharedSecret) = Encapsulate(recipient);
 			(byte[] authEnc, byte[] authSharedSecret) = AuthEncapsulate(recipient, sender);
-			byte[] expected = ExtractAndExpand(DeriveSharedSecret(recipientEcdh, enc), [.. enc, .. recipientPublicKey]);
+			byte[] expected = ExtractAndExpand<TKem>(DeriveSharedSecret(recipientEcdh, enc), [.. enc, .. recipientPublicKey]);
 			byte[] dh = [.. DeriveSharedSecret(recipientEcdh, authEnc), .. DeriveSharedSecret(recipientEcdh, senderPublicKey)];
-			byte[] expectedAuth = ExtractAndExpand(dh, [.. authEnc, .. recipientPublicKey, .. senderPublicKey]);
+			byte[] expectedAuth = ExtractAndExpand<TKem>(dh, [.. authEnc, .. recipientPublicKey, .. senderPublicKey]);
 
 			using (Assert.Multiple())
 			{
@@ -151,6 +140,36 @@ public class DhKemTest<TKem, TEcdh> where TKem : class, IHpkeAuthKem<TKem> where
 			{
 				using TKem kem = TKem.ImportDecapsulationKey(privateKey);
 				await Assert.That(ExportEncapsulationKey(kem)).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
+			}
+		}
+	}
+
+	// None of the invalid public keys, the points of small order for X25519 and X448 included, is a ciphertext in any mode.
+	[Test]
+	public async Task InvalidPublicKeysAreRejectedAsCiphertexts()
+	{
+		using TKem recipient = TKem.GenerateKey();
+		using TKem sender = TKem.GenerateKey();
+		byte[] info = "info"u8.ToArray();
+		byte[] psk = CreateDeterministicSource(32);
+		byte[] pskId = "psk_id"u8.ToArray();
+
+		using (Assert.Multiple())
+		{
+			foreach (byte[] publicKey in KeyAgreementChecks.Of<TEcdh>().InvalidPublicKeys)
+			{
+				string because = Convert.ToHexString(publicKey);
+				(bool result, byte[] output) = TryDecapsulate(recipient, publicKey);
+				(bool authResult, byte[] authOutput) = TryAuthDecapsulate(recipient, publicKey, sender);
+
+				await Assert.That((result, authResult)).IsEqualTo((false, false)).Because(because);
+				await Assert.That(output).All(static value => value is DestinationSentinel).Because(because);
+				await Assert.That(authOutput).All(static value => value is DestinationSentinel).Because(because);
+
+				foreach (HpkeTestMode mode in Enum.GetValues<HpkeTestMode>())
+				{
+					await Assert.That(TryCreateRecipient(mode, recipient, sender, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, publicKey, info, psk, pskId)).IsNull().Because($"{because} in {mode}");
+				}
 			}
 		}
 	}
@@ -249,15 +268,6 @@ public class DhKemTest<TKem, TEcdh> where TKem : class, IHpkeAuthKem<TKem> where
 		CurveCase curve = CurveOf<TEcdh>();
 		CurvePoint g = curve.Reference.Generator;
 		return [(curve.EncodeScalar(BigInteger.One), curve.EncodePoint(g)), (curve.EncodeScalar(curve.Order - 1), curve.EncodePoint(g with { Y = curve.Reference.P - g.Y }))];
-	}
-
-	private static byte[] ExtractAndExpand(byte[] dh, byte[] kemContext)
-	{
-		(ushort kemId, HashAlgorithmName hash) = Suite;
-		int length = TKem.SharedSecretLength;
-		byte[] suiteId = [.. "KEM"u8, (byte)(kemId >> 8), (byte)kemId];
-		byte[] prk = HKDF.Extract(hash, [.. "HPKE-v1"u8, .. suiteId, .. "eae_prk"u8, .. dh], []);
-		return HKDF.Expand(hash, prk, length, [(byte)(length >> 8), (byte)length, .. "HPKE-v1"u8, .. suiteId, .. "shared_secret"u8, .. kemContext]);
 	}
 
 	private static int HashLength(HashAlgorithmName hash)

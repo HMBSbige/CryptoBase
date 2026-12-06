@@ -96,7 +96,7 @@ public class ChunkedEncryptionStreamTest
 			await Assert.That(() => stream.Write([1])).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => stream.Write([])).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => stream.WriteAsync(new byte[1]).AsTask()).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => stream.FlushFinalChunk()).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(stream.FlushFinalChunk).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => stream.FlushFinalChunkAsync().AsTask()).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(inner.Length).IsEqualTo(length);
 		}
@@ -118,7 +118,7 @@ public class ChunkedEncryptionStreamTest
 		{
 			await Assert.That(() => stream.Write([1])).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => stream.WriteAsync(new byte[1]).AsTask()).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => stream.FlushFinalChunk()).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(stream.FlushFinalChunk).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => stream.FlushFinalChunkAsync().AsTask()).ThrowsExactly<InvalidOperationException>();
 		}
 
@@ -178,8 +178,8 @@ public class ChunkedEncryptionStreamTest
 			await Assert.That(stream.CanWrite).IsFalse();
 			await Assert.That(() => stream.Write([1])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => stream.WriteAsync(new byte[1]).AsTask()).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => stream.FlushFinalChunk()).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => stream.Flush()).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(stream.FlushFinalChunk).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(stream.Flush).ThrowsExactly<ObjectDisposedException>();
 		}
 	}
 

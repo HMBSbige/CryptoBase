@@ -106,7 +106,7 @@ internal static class ChunkedTestUtils
 		{
 			await Assert.That(() => stream.Read(buffer)).ThrowsExactly<AuthenticationTagMismatchException>();
 			await Assert.That(() => stream.ReadAsync(buffer).AsTask()).ThrowsExactly<AuthenticationTagMismatchException>();
-			await Assert.That(() => stream.ReadByte()).ThrowsExactly<AuthenticationTagMismatchException>();
+			await Assert.That(stream.ReadByte).ThrowsExactly<AuthenticationTagMismatchException>();
 			await Assert.That(() => stream.Read([])).ThrowsExactly<AuthenticationTagMismatchException>();
 		}
 	}

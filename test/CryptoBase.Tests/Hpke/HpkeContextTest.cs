@@ -23,9 +23,33 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 	// ReSharper disable once StaticMemberInGenericType
 	private static readonly byte[] PskId = "PSK ID"u8.ToArray();
 
+	// The KDF and the AEAD work alike after any KEM, so DHKEM(X25519) takes every pair in every mode and the other KEMs one pair in each mode.
+	public static IEnumerable<(HpkeTestMode Mode, HpkeKdfId Kdf, HpkeAeadId Aead)> Suites()
+	{
+		HpkeKdfId[] kdfs = Enum.GetValues<HpkeKdfId>();
+		HpkeAeadId[] aeads = [HpkeAeadId.Aes128Gcm, HpkeAeadId.Aes256Gcm, HpkeAeadId.ChaCha20Poly1305];
+
+		foreach (HpkeTestMode mode in Enum.GetValues<HpkeTestMode>())
+		{
+			if (typeof(TKem) != typeof(DhKemX25519))
+			{
+				yield return (mode, kdfs[(int)mode % kdfs.Length], aeads[(int)mode % aeads.Length]);
+				continue;
+			}
+
+			foreach (HpkeKdfId kdf in kdfs)
+			{
+				foreach (HpkeAeadId aead in aeads)
+				{
+					yield return (mode, kdf, aead);
+				}
+			}
+		}
+	}
+
 	[Test]
-	[MatrixDataSource]
-	public async Task MessagesOpenInOrderAndExportsAgree([Matrix] HpkeTestMode mode, [Matrix] HpkeKdfId kdf, [Matrix(HpkeAeadId.Aes128Gcm, HpkeAeadId.Aes256Gcm, HpkeAeadId.ChaCha20Poly1305)] HpkeAeadId aead)
+	[MethodDataSource(nameof(Suites))]
+	public async Task MessagesOpenInOrderAndExportsAgree(HpkeTestMode mode, HpkeKdfId kdf, HpkeAeadId aead)
 	{
 		using Session session = new(mode, kdf, aead);
 		byte[][] messages = [[], CreateDeterministicSource(1), CreateDeterministicSource(100), CreateDeterministicSource(1000)];
@@ -113,13 +137,13 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 			(TryCreateRecipient(mode, session.RecipientKey, session.SenderPublicKey, HpkeKdfId.HkdfSha512, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, Psk, PskId), "KDF")
 		];
 
-		if (mode.HasPsk())
+		if (mode.HasPsk)
 		{
 			others.Add((TryCreateRecipient(mode, session.RecipientKey, session.SenderPublicKey, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, otherPsk, PskId), "PSK"));
 			others.Add((TryCreateRecipient(mode, session.RecipientKey, session.SenderPublicKey, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, Psk, [.. PskId, 0]), "PSK ID"));
 		}
 
-		if (mode.IsAuthenticated())
+		if (mode.IsAuthenticated)
 		{
 			others.Add((TryCreateRecipient(mode, session.RecipientKey, otherSender, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, Psk, PskId), "sender"));
 		}

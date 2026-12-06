@@ -5,6 +5,7 @@ using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
 using CryptoBase.SM2;
+using CryptoBase.Tests.Rsa;
 using CryptoBase.Tests.Signatures.Ecdsa;
 using CryptoBase.X509;
 using System.Formats.Asn1;
@@ -22,7 +23,6 @@ internal sealed class CertificationRequestTest
 	private const string ExtensionRequestOid = "1.2.840.113549.1.9.14";
 	private const string ChallengePasswordOid = "1.2.840.113549.1.9.7";
 	private const string SubjectAlternativeNameOid = "2.5.29.17";
-	private const string BasicConstraintsOid = "2.5.29.19";
 	private const string KeyUsageOid = "2.5.29.15";
 
 	private static readonly Asn1Tag AttributesTag = new(TagClass.ContextSpecific, 0, true);
@@ -106,8 +106,8 @@ internal sealed class CertificationRequestTest
 	[MethodDataSource(nameof(RsaAlgorithmCases))]
 	public async Task DecodesBclRsaRequests(SignatureAlgorithm algorithm)
 	{
-		using RSA key = CreateRsa();
-		(HashAlgorithmName hash, RSASignaturePadding padding) = RsaParametersOf(algorithm);
+		using RSA key = RsaTestUtils.CreateBclKey();
+		(HashAlgorithmName hash, RSASignaturePadding padding, _) = RsaTestUtils.ParametersOf(algorithm);
 
 		await AssertDecodesBclRequest(new CertificateRequest("CN=Platform RSA", key, hash, padding), algorithm);
 	}
@@ -395,7 +395,7 @@ internal sealed class CertificationRequestTest
 
 	public static IEnumerable<Func<SignatureAlgorithm>> RsaAlgorithmCases()
 	{
-		foreach (SignatureAlgorithm algorithm in RsaAlgorithms)
+		foreach (SignatureAlgorithm algorithm in RsaTestUtils.Algorithms)
 		{
 			yield return () => algorithm;
 		}

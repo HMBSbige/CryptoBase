@@ -68,9 +68,9 @@ public class XtsModeTest
 		using TCipher tweakCipher = TCipher.Create(key.AsSpan(keyLength));
 		// Force carries across both 64-bit halves and the reduction boundary.
 		tweakCipher.DecryptBlock(initialTweak, tweak);
+		using TCipher dataCipher = TCipher.Create(key.AsSpan(0, keyLength));
 		byte[] expected = XtsReference.Transform(initialTweak, plaintext, false, block =>
 		{
-			using TCipher dataCipher = TCipher.Create(key.AsSpan(0, keyLength));
 			dataCipher.EncryptBlock(block, block);
 			return block;
 		});

@@ -1,4 +1,5 @@
 using CryptoBase.Hpke;
+using CryptoBase.Tests.Wycheproof;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -96,20 +97,7 @@ internal static partial class HpkeVectors
 		return JsonSerializer.Deserialize(stream, HpkeVectorsJsonContext.Default.HpkeVectorArray) ?? throw new JsonException($"{fileName} is empty.");
 	}
 
-	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, RespectNullableAnnotations = true, Converters = [typeof(HexConverter)])]
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, RespectNullableAnnotations = true, Converters = [typeof(WycheproofVectors.HexConverter)])]
 	[JsonSerializable(typeof(HpkeVector[]))]
 	private sealed partial class HpkeVectorsJsonContext : JsonSerializerContext;
-
-	private sealed class HexConverter : JsonConverter<byte[]>
-	{
-		public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-		{
-			return Convert.FromHexString(reader.GetString() ?? throw new JsonException("Expected a hexadecimal string."));
-		}
-
-		public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options)
-		{
-			throw new NotSupportedException();
-		}
-	}
 }

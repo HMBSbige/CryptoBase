@@ -39,7 +39,7 @@ public class AesXtsTest
 	[Test]
 	public async Task UnequalKeysAreRejected()
 	{
-		await Assert.That(() => XtsMode<AesCipher>.Create(new byte[16], new byte[32])).ThrowsExactly<ArgumentOutOfRangeException>();
+		await Assert.That(static () => XtsMode<AesCipher>.Create(new byte[16], new byte[32])).ThrowsExactly<ArgumentOutOfRangeException>();
 	}
 
 	[Test]
@@ -62,9 +62,9 @@ public class AesXtsTest
 	{
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => XtsMode<AesCipher>.Create([], [])).ThrowsExactly<ArgumentOutOfRangeException>();
-			await Assert.That(() => XtsMode<AesCipher>.Create(new byte[20], new byte[20])).ThrowsExactly<ArgumentOutOfRangeException>();
-			await Assert.That(() => XtsMode<AesCipher>.Create(new byte[40])).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(static () => XtsMode<AesCipher>.Create([], [])).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(static () => XtsMode<AesCipher>.Create(new byte[20], new byte[20])).ThrowsExactly<ArgumentOutOfRangeException>();
+			await Assert.That(static () => XtsMode<AesCipher>.Create(new byte[40])).ThrowsExactly<ArgumentOutOfRangeException>();
 		}
 	}
 

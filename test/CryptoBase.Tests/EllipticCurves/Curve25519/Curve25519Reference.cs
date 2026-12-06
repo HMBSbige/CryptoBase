@@ -33,7 +33,7 @@ internal static class Curve25519Reference
 	}
 
 	// A square root of value, or null if it has none: for p ≡ 5 (mod 8), value^((p + 3)/8) or that times sqrt(−1).
-	internal static BigInteger? SquareRoot(BigInteger value)
+	private static BigInteger? SquareRoot(BigInteger value)
 	{
 		BigInteger root = BigInteger.ModPow(Mod(value), (P + 3) / 8, P);
 
@@ -69,13 +69,13 @@ internal static class Curve25519Reference
 	}
 
 	// decodeUCoordinate of RFC 7748 §5: little-endian with bit 255 masked, and not reduced.
-	internal static BigInteger DecodeU(ReadOnlySpan<byte> bytes)
+	private static BigInteger DecodeU(ReadOnlySpan<byte> bytes)
 	{
 		return DecodeInteger(bytes) & (BigInteger.One << 255) - 1;
 	}
 
 	// decodeScalar25519 of RFC 7748 §5.
-	internal static BigInteger DecodeScalar(ReadOnlySpan<byte> bytes)
+	private static BigInteger DecodeScalar(ReadOnlySpan<byte> bytes)
 	{
 		byte[] clamped = bytes.ToArray();
 		clamped[0] &= 248;
@@ -146,7 +146,9 @@ internal static class Curve25519Reference
 		(BigInteger x1, BigInteger y1) = left;
 		(BigInteger x2, BigInteger y2) = right;
 		BigInteger t = Mod(D * x1 * x2 * y1 * y2);
-		return new EdwardsValue(Mod((x1 * y2 + y1 * x2) * Inverse(1 + t)), Mod((y1 * y2 + x1 * x2) * Inverse(1 - t)));
+		// 1/(1 ± t) = (1 ∓ t)/(1 − t²), with one inversion for both.
+		BigInteger inverse = Inverse(1 - t * t);
+		return new EdwardsValue(Mod((x1 * y2 + y1 * x2) * (1 - t) * inverse), Mod((y1 * y2 + x1 * x2) * (1 + t) * inverse));
 	}
 
 	internal static EdwardsValue Negate(EdwardsValue point)
@@ -241,7 +243,7 @@ internal static class Curve25519Reference
 	}
 
 	// [L]Q for the first point Q, by y, whose [4L]Q is not the identity.
-	internal static EdwardsValue OrderEightPoint()
+	private static EdwardsValue OrderEightPoint()
 	{
 		for (BigInteger y = 2; ; ++y)
 		{
@@ -261,19 +263,7 @@ internal static class Curve25519Reference
 
 	internal static BigInteger RandomBelow(Random random, BigInteger bound)
 	{
-		byte[] bytes = new byte[bound.GetByteCount(isUnsigned: true)];
-		BigInteger mask = (BigInteger.One << (int)bound.GetBitLength()) - 1;
-
-		while (true)
-		{
-			random.NextBytes(bytes);
-			BigInteger value = new BigInteger(bytes, isUnsigned: true) & mask;
-
-			if (value < bound)
-			{
-				return value;
-			}
-		}
+		return ECReference.RandomBelow(random, bound);
 	}
 
 	// A random point of the whole group, of any order.

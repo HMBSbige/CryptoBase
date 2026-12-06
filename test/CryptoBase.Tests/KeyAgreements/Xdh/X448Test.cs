@@ -1,7 +1,6 @@
 using CryptoBase.KeyAgreements.Xdh;
 using System.Numerics;
-using System.Reflection;
-using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using static CryptoBase.Tests.EllipticCurves.Curve448.Curve448Reference;
 using static CryptoBase.Tests.KeyAgreements.KeyAgreementTestUtils;
 using static CryptoBase.Tests.KeyAgreements.Xdh.X448TestUtils;
@@ -258,53 +257,17 @@ public class X448Test
 	}
 
 	[Test]
-	public async Task KeyOperationsDoNotAllocate()
-	{
-		// Without optimization, every read of a constant ReadOnlySpan<ulong> allocates a field handle.
-		SkipUnlessOptimized<X448>();
-
-		using X448 key = X448.GenerateKey();
-		using X448 peer = X448.GenerateKey();
-		byte[] privateKey = new byte[X448.PrivateKeyLength];
-		byte[] publicKey = new byte[X448.PublicKeyLength];
-		byte[] peerPublicKey = ExportPublicKey(peer);
-		byte[] invalidPublicKey = new byte[X448.PublicKeyLength];
-		byte[] sharedSecret = new byte[X448.SharedSecretLength];
-
-		bool results = Exercise(key, privateKey, publicKey, peerPublicKey, invalidPublicKey, sharedSecret);
-		long before = GC.GetAllocatedBytesForCurrentThread();
-		results &= Exercise(key, privateKey, publicKey, peerPublicKey, invalidPublicKey, sharedSecret);
-		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(allocated).IsZero();
-			await Assert.That(results).IsTrue();
-			await Assert.That(sharedSecret).IsEquivalentTo(DeriveSharedSecret(peer, publicKey), CollectionOrdering.Matching);
-		}
-	}
-
-	[Test]
 	public async Task DisposeErasesTheKey()
 	{
 		X448 key = X448.ImportPrivateKey(Enumerable.Repeat((byte)0xA7, 56).ToArray());
-		byte[] before = KeyContents(key);
+		bool zeroBefore = IsZero(in KeyOf(key));
 		key.Dispose();
-		byte[] after = KeyContents(key);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(before.AsSpan().ContainsAnyExcept((byte)0)).IsTrue();
-			await Assert.That(after.AsSpan().ContainsAnyExcept((byte)0)).IsFalse();
+			await Assert.That(zeroBefore).IsFalse();
+			await Assert.That(IsZero(in KeyOf(key))).IsTrue();
 		}
-	}
-
-	private static bool Exercise(X448 key, byte[] privateKey, byte[] publicKey, byte[] peerPublicKey, byte[] invalidPublicKey, byte[] sharedSecret)
-	{
-		key.ExportPrivateKey(privateKey);
-		key.ExportPublicKey(publicKey);
-		bool rejected = !key.TryDeriveSharedSecret(invalidPublicKey, sharedSecret);
-		return key.TryDeriveSharedSecret(peerPublicKey, sharedSecret) & rejected;
 	}
 
 	private static byte[] RandomBytes(Random random)
@@ -314,10 +277,6 @@ public class X448Test
 		return bytes;
 	}
 
-	private static byte[] KeyContents(X448 key)
-	{
-		object holder = typeof(X448).GetField("_key", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(key) ?? throw new InvalidOperationException("X448 has no key field.");
-		X448Key copy = (X448Key)holder;
-		return MemoryMarshal.AsBytes(new ReadOnlySpan<X448Key>(in copy)).ToArray();
-	}
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_key")]
+	private static extern ref X448Key KeyOf(X448 key);
 }

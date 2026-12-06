@@ -1,5 +1,6 @@
 using System.Numerics;
 using static CryptoBase.Tests.EllipticCurves.ECTestUtils;
+using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
@@ -8,7 +9,7 @@ public class ECKeyTest
 	private const int Iterations = 4;
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ImportPrivateKeyTakesOneToNMinusOne(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -38,7 +39,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ImportPrivateKeyRejectsEverythingElse(CurveCase curve)
 	{
 		BigInteger n = curve.Order;
@@ -73,7 +74,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task GenerateKeyDrawsAgainOutsideTheRange(CurveCase curve)
 	{
 		BigInteger n = curve.Order;
@@ -100,7 +101,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task GenerateKeyKeepsTheKeyWhenFillThrows(CurveCase curve)
 	{
 		KeyCase generated = curve.NewKey();
@@ -129,7 +130,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task GenerateKeyGivesAKeyPair(CurveCase curve)
 	{
 		HashSet<BigInteger> privateKeys = [];
@@ -144,7 +145,7 @@ public class ECKeyTest
 			{
 				await Assert.That(key.HasPrivateKey).IsTrue();
 				await Assert.That(key.HasPublicKey).IsTrue();
-				await Assert.That(d > 0 && d < curve.Order).IsTrue();
+				await Assert.That(d).IsGreaterThan(0).And.IsLessThan(curve.Order);
 				await Assert.That(key.PublicPoint).IsEqualTo(curve.Reference.PublicKey(d));
 				await Assert.That(privateKeys.Add(d)).IsTrue();
 			}
@@ -152,7 +153,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ExportedKeysImportAgain(CurveCase curve)
 	{
 		KeyCase key = curve.NewKey();
@@ -174,7 +175,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ImportPublicKeyRejectsPointsOffTheCurve(CurveCase curve)
 	{
 		List<string> failures = [];
@@ -194,7 +195,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task MissingKeysThrow(CurveCase curve)
 	{
 		byte[] g = curve.EncodePoint(curve.Reference.Generator);
@@ -204,31 +205,29 @@ public class ECKeyTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => empty.ExportPublicKey()).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => publicOnly.ExportPrivateKey()).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(empty.ExportPublicKey).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(publicOnly.ExportPrivateKey).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => publicOnly.DeriveSharedSecret(g)).ThrowsExactly<InvalidOperationException>();
 		}
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task DestinationsMayBeLonger(CurveCase curve)
 	{
 		KeyCase key = curve.NewKey();
 		key.GenerateKey();
 		byte[] peer = curve.EncodePoint(curve.Reference.Generator);
-		byte[] privateKey = [.. new byte[key.PrivateKeyLength], 0xA5];
-		byte[] publicKey = [.. new byte[key.PublicKeyLength], 0xA5];
-		byte[] sharedSecret = [.. new byte[key.SharedSecretLength], 0xA5];
+		byte[] privateKey = CreateGuardedBuffer(0, key.PrivateKeyLength, 1);
+		byte[] publicKey = CreateGuardedBuffer(0, key.PublicKeyLength, 1);
+		byte[] sharedSecret = CreateGuardedBuffer(0, key.SharedSecretLength, 1);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(key.ExportPrivateKey(privateKey)).IsEqualTo(key.PrivateKeyLength);
-			await Assert.That(privateKey).IsEquivalentTo((byte[])[.. curve.EncodeScalar(key.PrivateScalar), 0xA5], CollectionOrdering.Matching);
-			await Assert.That(key.ExportPublicKey(publicKey)).IsEqualTo(key.PublicKeyLength);
-			await Assert.That(publicKey).IsEquivalentTo((byte[])[.. curve.EncodePoint(key.PublicPoint), 0xA5], CollectionOrdering.Matching);
+			await AssertOutput(privateKey, curve.EncodeScalar(key.PrivateScalar), key.ExportPrivateKey(privateKey));
+			await AssertOutput(publicKey, curve.EncodePoint(key.PublicPoint), key.ExportPublicKey(publicKey));
 			await Assert.That(key.TryDeriveSharedSecret(peer, sharedSecret)).IsTrue();
-			await Assert.That(sharedSecret).IsEquivalentTo((byte[])[.. curve.EncodeCoordinate(key.PublicPoint.X), 0xA5], CollectionOrdering.Matching);
+			await AssertOutput(sharedSecret, curve.EncodeCoordinate(key.PublicPoint.X));
 			await Assert.That(() => key.ExportPrivateKey(new byte[key.PrivateKeyLength - 1])).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
 			await Assert.That(() => key.ExportPublicKey(new byte[key.PublicKeyLength - 1])).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
 			await Assert.That(() => key.TryDeriveSharedSecret(peer, new byte[key.SharedSecretLength - 1])).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("sharedSecret");
@@ -236,7 +235,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task SharedSecretIsTheXOfTheProduct(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -269,19 +268,19 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task SharedSecretRejectsPointsOffTheCurve(CurveCase curve)
 	{
 		KeyCase key = curve.NewKey();
 		key.GenerateKey();
-		byte[] untouched = [.. Enumerable.Repeat((byte)0xA5, key.SharedSecretLength)];
+		byte[] destination = new byte[key.SharedSecretLength];
 		List<string> failures = [];
 
 		foreach ((string name, byte[] peer) in InvalidPeerKeys(curve))
 		{
-			byte[] destination = [.. untouched];
+			PrepareDestination(destination);
 
-			if (key.TryDeriveSharedSecret(peer, destination) || !destination.AsSpan().SequenceEqual(untouched))
+			if (key.TryDeriveSharedSecret(peer, destination) || destination.AsSpan().ContainsAnyExcept(DestinationSentinel))
 			{
 				failures.Add(name);
 			}
@@ -291,7 +290,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ClearErasesTheKey(CurveCase curve)
 	{
 		KeyCase key = curve.NewKey();

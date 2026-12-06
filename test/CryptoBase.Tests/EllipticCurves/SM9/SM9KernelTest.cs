@@ -249,8 +249,7 @@ public class SM9KernelTest
 	{
 		SkipUnlessSupported(kernel);
 
-		PowerCases cases = Powers.Value;
-		SM9AffinePoint<SM9Fp> point = cases.Point;
+		(SM9AffinePoint<SM9Fp> point, Fp12Value pairing, (BigInteger K, Fp12Value Power)[] products) = Powers.Value;
 		SM9Fp12 value = Pair(kernel, in point, Element(P2));
 		SM9Fp12[] table = new SM9Fp12[SM9GTPower.FixedTableLength];
 		SM9GTPower.BuildFixedTable(in value, table, out SM9Fp12 inverse);
@@ -258,7 +257,7 @@ public class SM9KernelTest
 		kernel.BuildPowerTable(in value, kernelTable, out SM9Fp12 kernelInverse);
 		List<string> failures = [];
 
-		if (ValueOf(value) != cases.Pairing)
+		if (ValueOf(value) != pairing)
 		{
 			failures.Add("pairing");
 		}
@@ -277,7 +276,7 @@ public class SM9KernelTest
 			failures.Add("inverse");
 		}
 
-		foreach ((BigInteger k, Fp12Value expected) in cases.Products)
+		foreach ((BigInteger k, Fp12Value expected) in products)
 		{
 			FieldElement<SM9Order> exponent = Scalar(k);
 			kernel.Power(in value, in exponent, out SM9Fp12 power);

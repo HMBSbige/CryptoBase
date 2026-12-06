@@ -16,7 +16,7 @@ public enum Ed448Variant
 // Verification follows the policy of the library: S below L, A decoded strictly, and R compared as bytes.
 internal static class Ed448Reference
 {
-	internal const int PreHashLength = 64;
+	private const int PreHashLength = 64;
 
 	// dom4(phflag, C) of RFC 8032 §2, which Ed448 has even for an empty context.
 	internal static byte[] Domain(Ed448Variant variant, ReadOnlySpan<byte> context)
@@ -29,7 +29,7 @@ internal static class Ed448Reference
 		return variant is Ed448Variant.PreHash ? Shake256(message, PreHashLength) : message;
 	}
 
-	internal static byte[] Shake256(ReadOnlySpan<byte> source, int length)
+	private static byte[] Shake256(ReadOnlySpan<byte> source, int length)
 	{
 		byte[] output = new byte[length];
 		Xof<Shake256Core>.HashData(source, output);

@@ -1,12 +1,12 @@
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
+using CryptoBase.Tests.Rsa;
 using CryptoBase.X509;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.TestUtils;
 using static CryptoBase.Tests.X509.TestPki;
-using static CryptoBase.Tests.X509.X509TestUtils;
 
 namespace CryptoBase.Tests.X509;
 
@@ -77,8 +77,8 @@ public class SignedCertificateTimestampTest
 			await Assert.That(wrapped.Encoded.Span.Overlaps(timestamps[1].Signature.Span)).IsTrue();
 			await Assert.That(wrapped.GetSignedCertificateTimestamps()).IsSameReferenceAs(timestamps);
 			await Assert.That(root.Certificate.GetSignedCertificateTimestamps()).IsNull();
-			await Assert.That(() => unwrapped.GetSignedCertificateTimestamps()).ThrowsExactly<CryptographicException>();
-			await Assert.That(() => withMore.GetSignedCertificateTimestamps()).ThrowsExactly<CryptographicException>();
+			await Assert.That(unwrapped.GetSignedCertificateTimestamps).ThrowsExactly<CryptographicException>();
+			await Assert.That(withMore.GetSignedCertificateTimestamps).ThrowsExactly<CryptographicException>();
 			await Assert.That(SignedCertificateTimestamp.DecodeExtension(Tlv(0x04, list)).Count).IsEqualTo(2);
 			await Assert.That(() => SignedCertificateTimestamp.DecodeExtension(list)).ThrowsExactly<ArgumentException>().WithParameterName("value");
 			await Assert.That(() => SignedCertificateTimestamp.DecodeExtension([.. Tlv(0x04, list), 0x05, 0x00])).ThrowsExactly<ArgumentException>().WithParameterName("value");
@@ -99,8 +99,8 @@ public class SignedCertificateTimestampTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(Convert.ToHexString(leaf.Extensions.Single(static extension => extension.Oid is CertificateExtension.SignedCertificateTimestamps).Value.Span)).IsEqualTo("0481FB" + RealList);
-			await Assert.That(timestamps[0].LogId.Span.SequenceEqual(SHA256.HashData(Convert.FromBase64String(NimbusKey)))).IsTrue();
-			await Assert.That(timestamps[1].LogId.Span.SequenceEqual(SHA256.HashData(Convert.FromBase64String(TuscoloKey)))).IsTrue();
+			await Assert.That(timestamps[0].LogId).IsEquivalentTo(SHA256.HashData(Convert.FromBase64String(NimbusKey)), CollectionOrdering.Matching);
+			await Assert.That(timestamps[1].LogId).IsEquivalentTo(SHA256.HashData(Convert.FromBase64String(TuscoloKey)), CollectionOrdering.Matching);
 			await Assert.That(timestamps[0].VerifyPrecertificateSignature(nimbus, leaf, issuer.PublicKeyInfo)).IsTrue();
 			await Assert.That(timestamps[1].VerifyPrecertificateSignature(tuscolo, leaf, issuer.PublicKeyInfo)).IsTrue();
 			await Assert.That(timestamps[0].VerifyPrecertificateSignature(tuscolo, leaf, issuer.PublicKeyInfo)).IsFalse();
@@ -117,13 +117,13 @@ public class SignedCertificateTimestampTest
 		Certificate certificate = Certificate.Decode(Convert.FromBase64String(DeliveredCertificate));
 		Certificate ca = Certificate.Decode(Convert.FromBase64String(DeliveredIssuer));
 		using ISignatureKey log = SignatureKey.ImportSubjectPublicKeyInfo(Convert.FromBase64String(DeliveredLogKey));
-		using RSA rsa = CreateRsa();
+		using RSA rsa = RsaTestUtils.CreateBclKey();
 		using PlatformRsaKey other = new(rsa);
 		SignedCertificateTimestamp delivered = SignedCertificateTimestamp.DecodeList(List(Convert.FromHexString(DeliveredTimestamp)))[0];
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(delivered.LogId.Span.SequenceEqual(SHA256.HashData(Convert.FromBase64String(DeliveredLogKey)))).IsTrue();
+			await Assert.That(delivered.LogId).IsEquivalentTo(SHA256.HashData(Convert.FromBase64String(DeliveredLogKey)), CollectionOrdering.Matching);
 			await Assert.That(delivered.VerifySignature(log, certificate)).IsTrue();
 			await Assert.That(delivered.VerifySignature(log, ca)).IsFalse();
 			await Assert.That(delivered.VerifySignature(other, certificate)).IsFalse();
@@ -159,7 +159,7 @@ public class SignedCertificateTimestampTest
 	[Test]
 	public async Task NamesTheSignatureAlgorithmsOfALogAndLeavesOutOtherVersions()
 	{
-		byte[] list = List(Sct(algorithm: 0x0403), [1, 0xFF], Sct(algorithm: 0x0401, extensions: [7]), Sct(milliseconds: 253402300799999, algorithm: 0x0501));
+		byte[] list = List(Sct(algorithm: 0x0403), [1, 0xFF], Sct(extensions: [7], algorithm: 0x0401), Sct(milliseconds: 253402300799999, algorithm: 0x0501));
 
 		IReadOnlyList<SignedCertificateTimestamp> timestamps = SignedCertificateTimestamp.DecodeList(list);
 
@@ -183,7 +183,7 @@ public class SignedCertificateTimestampTest
 	public async Task VerifiesTheTimestampOfALogThatSignsWith(ushort code, SignatureAlgorithm algorithm)
 	{
 		using Authority root = Authority.CreateRoot();
-		using RSA rsa = CreateRsa();
+		using RSA rsa = RsaTestUtils.CreateBclKey();
 		using ISignatureKey log = algorithm is SignatureAlgorithm.RsaPkcs1Sha256 ? new PlatformRsaKey(rsa) : EcdsaP256.GenerateKey();
 		byte[] certificate = root.Certificate.Encoded.ToArray();
 		byte[] signed = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, (byte)(certificate.Length >> 16), (byte)(certificate.Length >> 8), (byte)certificate.Length, .. certificate, 0, 1, 7];
@@ -203,18 +203,18 @@ public class SignedCertificateTimestampTest
 	{
 		byte[] sct = Sct();
 
-		yield return () => ("nothing", []);
-		yield return () => ("one byte", [0]);
-		yield return () => ("no timestamp", [0, 0]);
-		yield return () => ("a length beyond the list", [0, 2, 0]);
+		yield return static () => ("nothing", []);
+		yield return static () => ("one byte", [0]);
+		yield return static () => ("no timestamp", [0, 0]);
+		yield return static () => ("a length beyond the list", [0, 2, 0]);
 		yield return () => ("a byte after the list", [.. List(sct), 0]);
-		yield return () => ("a timestamp without a version", [0, 2, 0, 0]);
+		yield return static () => ("a timestamp without a version", [0, 2, 0, 0]);
 		yield return () => ("a timestamp cut short", List(sct[..^1]));
 		yield return () => ("a timestamp cut in the log's identifier", List(sct[..20]));
 		yield return () => ("a timestamp without a signature", List(sct[..43]));
 		yield return () => ("a byte after the signature", List([.. sct, 0]));
-		yield return () => ("extensions beyond the timestamp", List(Sct(extensionsLength: 100)));
-		yield return () => ("a time after the year 9999", List(Sct(milliseconds: 253402300800000)));
+		yield return static () => ("extensions beyond the timestamp", List(Sct(extensionsLength: 100)));
+		yield return static () => ("a time after the year 9999", List(Sct(milliseconds: 253402300800000)));
 	}
 
 	[Test]

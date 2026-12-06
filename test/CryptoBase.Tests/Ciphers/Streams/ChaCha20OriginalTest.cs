@@ -18,8 +18,8 @@ public class ChaCha20OriginalTest
 		"1F86ED54BB2289F0",
 		"6C0962D7BD66E54FCA23C27E0F2EE84475817264DFE9EB845FA9BB1FD6FD8EE4BEFE109A878DD118506BCA4B7A32BA7811E326AFB953DC20FB3962FF6270C95E"
 	)]
-	public async Task VerifiedFirstBlockForBothKeySizes(string keyHex, string nonceHex, string expectedHex)
+	public Task VerifiedFirstBlockForBothKeySizes(string keyHex, string nonceHex, string expectedHex)
 	{
-		await VerifyStreamVector(new ChaCha20OriginalCipher(Convert.FromHexString(keyHex), Convert.FromHexString(nonceHex)), new byte[64], Convert.FromHexString(expectedHex));
+		return VerifyStreamVector(new ChaCha20OriginalCipher(Convert.FromHexString(keyHex), Convert.FromHexString(nonceHex)), new byte[64], Convert.FromHexString(expectedHex));
 	}
 }

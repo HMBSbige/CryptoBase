@@ -2,6 +2,7 @@ using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
+using CryptoBase.Tests.Rsa;
 using CryptoBase.Tests.Signatures.Ecdsa;
 using CryptoBase.X509;
 using System.Security.Cryptography;
@@ -106,8 +107,8 @@ public class CertificateTest
 			await Assert.That(Certificate.DecodePemAll("no blocks")).IsEmpty();
 			await Assert.That(() => Certificate.DecodePem(PemEncoding.WriteString("PUBLIC KEY", first.PublicKeyInfo.Encoded.Span))).Throws<ArgumentException>().WithParameterName("source");
 			await Assert.That(() => Certificate.DecodePem(PemEncoding.WriteString("PUBLIC KEY", first.PublicKeyInfo.Encoded.Span))).Throws<ArgumentException>().WithMessageContaining("The text holds no CERTIFICATE block.");
-			await Assert.That(() => Certificate.DecodePem(PemEncoding.WriteString("CERTIFICATE", [0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => Certificate.DecodePemAll(PemEncoding.WriteString("CERTIFICATE", [0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => Certificate.DecodePem(PemEncoding.WriteString("CERTIFICATE", [0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => Certificate.DecodePemAll(PemEncoding.WriteString("CERTIFICATE", [0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
 
@@ -205,7 +206,7 @@ public class CertificateTest
 	[Test]
 	public async Task OtherAlgorithmsDecodeButDoNotVerify()
 	{
-		using RSA key = RSA.Create(2048);
+		using RSA key = RsaTestUtils.CreateBclKey();
 		CertificateRequest request = new("CN=RSA", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 		using X509Certificate2 rsa = request.CreateSelfSigned(Now.AddDays(-1), Now.AddDays(1));
 		using EcdsaP256 ecdsa = EcdsaP256.GenerateKey();
@@ -269,7 +270,7 @@ public class CertificateTest
 		CertificateParts parts = new();
 		byte[] valid = parts.Encode();
 
-		yield return () => ("empty", []);
+		yield return static () => ("empty", []);
 		yield return () => ("trailing byte", [.. valid, 0]);
 		yield return () => ("truncated", valid.AsSpan(0, valid.Length - 1).ToArray());
 		yield return () => ("length in more bytes than DER allows", WithRedundantLengthByte(valid));

@@ -77,7 +77,7 @@ public class SM2KernelTest
 				}
 			}
 
-			return (new ECPointTable<TCurve, SM2Field52, SM2Order>(ToPoint(point)), entries);
+			return (new ECPointTable<TCurve, SM2Field52, SM2Order>(ToPoint<SM2Field52>(point)), entries);
 		}
 	}
 
@@ -98,9 +98,9 @@ public class SM2KernelTest
 
 		foreach ((BigInteger scalar, CurvePoint? expected) in BaseProducts.Value)
 		{
-			kernel.MultiplyBase(ToScalar(scalar), out JacobianPoint<SM2Field52> product);
+			kernel.MultiplyBase(ToScalar<SM2Order>(scalar), out JacobianPoint<SM2Field52> product);
 
-			if (!IsOfFormE(in product.X) || !IsOfFormE(in product.Y) || !IsOfFormE(in product.Z))
+			if (!IsOfFormE(in product))
 			{
 				failures.Add($"{scalar:X} · G gave limbs outside the form E");
 				continue;
@@ -145,11 +145,11 @@ public class SM2KernelTest
 		foreach ((CurvePoint point, CurvePoint?[] expected) in TableMultiples<TCurve>.Bases.Value)
 		{
 			JacobianPoint<SM2Field52>[] bases = new JacobianPoint<SM2Field52>[windowCount];
-			kernel.FillBases<TCurve>(ToPoint(point), bases);
+			kernel.FillBases<TCurve>(ToPoint<SM2Field52>(point), bases);
 
 			for (int i = 0; i < windowCount; ++i)
 			{
-				if (!IsOfFormE(in bases[i].X) || !IsOfFormE(in bases[i].Y) || !IsOfFormE(in bases[i].Z))
+				if (!IsOfFormE(in bases[i]))
 				{
 					failures.Add($"base {i} of ({point.X:X}, …) for {typeof(TCurve).Name} has limbs outside the form E");
 				}
@@ -197,14 +197,14 @@ public class SM2KernelTest
 
 		foreach ((CurvePoint point, ECPointTable<SM2Curve, SM2Field52, SM2Order> table, (BigInteger Scalar, CurvePoint? Product)[] products) in FixedProducts.Value)
 		{
-			AffinePoint<SM2Field52> affine = ToPoint(point);
+			AffinePoint<SM2Field52> affine = ToPoint<SM2Field52>(point);
 
 			foreach (((BigInteger scalar, CurvePoint? expected), (_, CurvePoint? expectedBase)) in products.Zip(BaseProducts.Value))
 			{
-				kernel.MultiplyBaseAndFixed(table.Windows, ToScalar(scalar), out JacobianPoint<SM2Field52> baseProduct, out JacobianPoint<SM2Field52> product);
-				kernel.Multiply(in affine, ToScalar(scalar), out JacobianPoint<SM2Field52> withoutTable);
+				kernel.MultiplyBaseAndFixed(table.Windows, ToScalar<SM2Order>(scalar), out JacobianPoint<SM2Field52> baseProduct, out JacobianPoint<SM2Field52> product);
+				kernel.Multiply(in affine, ToScalar<SM2Order>(scalar), out JacobianPoint<SM2Field52> withoutTable);
 
-				if (!IsOfFormE(in product.X) || !IsOfFormE(in product.Y) || !IsOfFormE(in product.Z) || !IsOfFormE(in baseProduct.X) || !IsOfFormE(in baseProduct.Y) || !IsOfFormE(in baseProduct.Z))
+				if (!IsOfFormE(in product) || !IsOfFormE(in baseProduct))
 				{
 					failures.Add($"{scalar:X} gave limbs outside the form E");
 					continue;
@@ -236,9 +236,9 @@ public class SM2KernelTest
 		{
 			foreach ((BigInteger scalar, CurvePoint? expected) in products)
 			{
-				kernel.MultiplyFixed(table.Windows, ToScalar(scalar), out JacobianPoint<SM2Field52> product);
+				kernel.MultiplyFixed(table.Windows, ToScalar<SM2Order>(scalar), out JacobianPoint<SM2Field52> product);
 
-				if (!IsOfFormE(in product.X) || !IsOfFormE(in product.Y) || !IsOfFormE(in product.Z))
+				if (!IsOfFormE(in product))
 				{
 					failures.Add($"{scalar:X} · ({point.X:X}, …) gave limbs outside the form E");
 					continue;
@@ -264,7 +264,7 @@ public class SM2KernelTest
 
 		foreach ((BigInteger u1, BigInteger u2, CurvePoint? expected) in sums)
 		{
-			kernel.MultiplyAdd(ToScalar(u1), table, ToScalar(u2), out JacobianPoint<SM2Field52> result);
+			kernel.MultiplyAdd(ToScalar<SM2Order>(u1), table, ToScalar<SM2Order>(u2), out JacobianPoint<SM2Field52> result);
 			CheckPoint(failures, Curve.Reference, $"{u1:X} · G + {u2:X} · Q", ToValue(in result), expected);
 		}
 
@@ -284,9 +284,9 @@ public class SM2KernelTest
 
 		foreach ((BigInteger u1, BigInteger u2, CurvePoint? expected) in sums)
 		{
-			kernel.MultiplyAddFixed(table.Windows, ToScalar(u1), ToScalar(u2), out JacobianPoint<SM2Field52> result);
+			kernel.MultiplyAddFixed(table.Windows, ToScalar<SM2Order>(u1), ToScalar<SM2Order>(u2), out JacobianPoint<SM2Field52> result);
 
-			if (!IsOfFormE(in result.X) || !IsOfFormE(in result.Y) || !IsOfFormE(in result.Z))
+			if (!IsOfFormE(in result))
 			{
 				failures.Add($"{u1:X} · G + {u2:X} · Q gave limbs outside the form E");
 				continue;
@@ -309,13 +309,13 @@ public class SM2KernelTest
 
 		foreach ((CurvePoint point, (BigInteger Scalar, CurvePoint? Product)[] products) in PointProducts.Value)
 		{
-			AffinePoint<SM2Field52> affine = ToPoint(point);
+			AffinePoint<SM2Field52> affine = ToPoint<SM2Field52>(point);
 
 			foreach ((BigInteger scalar, CurvePoint? expected) in products)
 			{
-				kernel.Multiply(in affine, ToScalar(scalar), out JacobianPoint<SM2Field52> product);
+				kernel.Multiply(in affine, ToScalar<SM2Order>(scalar), out JacobianPoint<SM2Field52> product);
 
-				if (!IsOfFormE(in product.X) || !IsOfFormE(in product.Y) || !IsOfFormE(in product.Z))
+				if (!IsOfFormE(in product))
 				{
 					failures.Add($"{scalar:X} · ({point.X:X}, …) gave limbs outside the form E");
 					continue;
@@ -344,13 +344,13 @@ public class SM2KernelTest
 
 		foreach ((CurvePoint point, (BigInteger Scalar, CurvePoint? Product)[] products) in PointProducts.Value)
 		{
-			AffinePoint<SM2Field52> affine = ToPoint(point);
+			AffinePoint<SM2Field52> affine = ToPoint<SM2Field52>(point);
 
 			foreach ((BigInteger scalar, CurvePoint? expected) in products)
 			{
-				SM2OctoFormulas.MultiplyVariableTime(in affine, ToScalar(scalar), out JacobianPoint<SM2Field52> product);
+				SM2OctoFormulas.MultiplyVariableTime(in affine, ToScalar<SM2Order>(scalar), out JacobianPoint<SM2Field52> product);
 
-				if (!IsOfFormE(in product.X) || !IsOfFormE(in product.Y) || !IsOfFormE(in product.Z) || scalar.IsZero && ToValue(in product) != new JacobianValue(0, 0, 0))
+				if (!IsOfFormE(in product) || scalar.IsZero && ToValue(in product) != new JacobianValue(0, 0, 0))
 				{
 					failures.Add($"{scalar:X} · ({point.X:X}, …) gave limbs outside the form E or not (0, 0, 0)");
 					continue;
@@ -407,16 +407,16 @@ public class SM2KernelTest
 		}
 
 		CurvePoint?[] expected = Curve.Reference.Multiply(point, [.. pairs.Select(pair => (pair.K + pair.L * c) % n)]);
-		AffinePoint<SM2Field52> affine = ToPoint(point);
-		AffinePoint<SM2Field52> otherAffine = ToPoint(other);
+		AffinePoint<SM2Field52> affine = ToPoint<SM2Field52>(point);
+		AffinePoint<SM2Field52> otherAffine = ToPoint<SM2Field52>(other);
 		List<string> failures = [];
 
 		for (int i = 0; i < pairs.Count; ++i)
 		{
 			(BigInteger k, BigInteger l) = pairs[i];
-			SM2OctoFormulas.MultiplyAdd(in affine, ToScalar(k), in otherAffine, ToScalar(l), out JacobianPoint<SM2Field52> sum);
+			SM2OctoFormulas.MultiplyAdd(in affine, ToScalar<SM2Order>(k), in otherAffine, ToScalar<SM2Order>(l), out JacobianPoint<SM2Field52> sum);
 
-			if (!IsOfFormE(in sum.X) || !IsOfFormE(in sum.Y) || !IsOfFormE(in sum.Z))
+			if (!IsOfFormE(in sum))
 			{
 				failures.Add($"{k:X} · P + {l:X} · Q gave limbs outside the form E");
 				continue;
@@ -442,7 +442,7 @@ public class SM2KernelTest
 		foreach (BigInteger scalar in OddHalfScalars())
 		{
 			SM2OddWindows.RecodeHalf((UInt128)scalar, digits);
-			BigInteger sum = SumOfWindows([.. digits.Select(static digit => (int)digit)], OddWidth, 0, digits.Length);
+			BigInteger sum = SumOfWindows(digits, OddWidth, 0, digits.Length);
 
 			if (digits.Any(static digit => (digit & 1) is 0 || digit is < -31 or > 31) || sum != scalar)
 			{
@@ -466,8 +466,8 @@ public class SM2KernelTest
 
 		foreach (BigInteger scalar in VerificationScalars.Value)
 		{
-			ECGroup<SM2VerificationCurve, SM2Field52, SM2Order>.RecodeSpanning(ToScalar(scalar), width, digits);
-			BigInteger sum = SumOfWindows([.. digits.Select(static digit => (int)digit)], width, 0, digits.Length);
+			ECGroup<SM2VerificationCurve, SM2Field52, SM2Order>.RecodeSpanning(ToScalar<SM2Order>(scalar), width, digits);
+			BigInteger sum = SumOfWindows(digits, width, 0, digits.Length);
 
 			if (sum != (scalar <= largest ? scalar : scalar - n))
 			{
@@ -503,8 +503,8 @@ public class SM2KernelTest
 
 		CurvePoint?[] expectedFirst = Curve.Reference.Multiply(point, [.. pairs.Select(static pair => pair.K)]);
 		CurvePoint?[] expectedSecond = Curve.Reference.Multiply(other, [.. pairs.Select(static pair => pair.L)]);
-		AffinePoint<SM2Field52> affine = ToPoint(point);
-		AffinePoint<SM2Field52> otherAffine = ToPoint(other);
+		AffinePoint<SM2Field52> affine = ToPoint<SM2Field52>(point);
+		AffinePoint<SM2Field52> otherAffine = ToPoint<SM2Field52>(other);
 		sbyte[] digits = new sbyte[SM2OddWindows.HalfCount];
 		sbyte[] otherDigits = new sbyte[SM2OddWindows.HalfCount];
 		List<string> failures = [];
@@ -516,7 +516,7 @@ public class SM2KernelTest
 			SM2OddWindows.RecodeHalf((UInt128)l, otherDigits);
 			SM2OctoFormulas.MultiplyVariableTime(in affine, digits, in otherAffine, otherDigits, out JacobianPoint<SM2Field52> first, out JacobianPoint<SM2Field52> second);
 
-			if (!IsOfFormE(in first.X) || !IsOfFormE(in first.Y) || !IsOfFormE(in first.Z) || !IsOfFormE(in second.X) || !IsOfFormE(in second.Y) || !IsOfFormE(in second.Z))
+			if (!IsOfFormE(in first) || !IsOfFormE(in second))
 			{
 				failures.Add($"{k:X} · P and {l:X} · Q gave limbs outside the form E");
 				continue;
@@ -551,7 +551,7 @@ public class SM2KernelTest
 		List<(BigInteger U1, CurvePoint Q, BigInteger U2, BigInteger R)> cases = [];
 		CurvePoint[] sums = [Curve.Reference.PointWithXFrom(1), Curve.Reference.PointWithXFrom(p - n - 3), Curve.Reference.PointWithXFrom(p - n), Curve.Reference.PointWithXFrom(n), Curve.Reference.PointWithXFrom(n - 5), Curve.Reference.RandomPoint(random)];
 		(BigInteger U1, BigInteger U2, CurvePoint Sum)[] chosen = [.. sums.SelectMany(sum => Enumerable.Range(0, 4).Select(i => (i is 0 ? 0 : ECReference.RandomBelow(random, n), ECReference.RandomBelow(random, n - 1) + 1, sum)))];
-		CurvePoint?[] differences = Curve.Reference.Add([.. chosen.Select(static c => (CurvePoint?)c.Sum)], [.. Curve.Reference.Multiply(Curve.Reference.Generator, [.. chosen.Select(static c => c.U1)]).Select(Curve.Reference.Negate)]);
+		CurvePoint?[] differences = Curve.Reference.Add([.. chosen.Select(static CurvePoint? (c) => c.Sum)], [.. Curve.Reference.Multiply(Curve.Reference.Generator, [.. chosen.Select(static c => c.U1)]).Select(Curve.Reference.Negate)]);
 		CurvePoint?[] chosenQ = Curve.Reference.Multiply(differences, [.. chosen.Select(c => ECReference.Inverse(c.U2, n))]);
 
 		for (int i = 0; i < chosen.Length; ++i)
@@ -588,7 +588,7 @@ public class SM2KernelTest
 		cases.Add((n - 5, infinityQ, 1, 0));
 		cases.Add((n - 5, infinityQ, 1, n - 1));
 		cases.Add((0, infinityQ, 0, 0));
-		CurvePoint?[] caseSums = LinearSums([.. cases.Select(static c => c.U1)], [.. cases.Select(static c => (CurvePoint?)c.Q)], [.. cases.Select(static c => c.U2)]);
+		CurvePoint?[] caseSums = LinearSums([.. cases.Select(static c => c.U1)], [.. cases.Select(static CurvePoint? (c) => c.Q)], [.. cases.Select(static c => c.U2)]);
 		List<string> failures = [];
 		int matches = 0;
 
@@ -596,7 +596,7 @@ public class SM2KernelTest
 		{
 			(BigInteger u1, CurvePoint q, BigInteger u2, BigInteger r) = cases[i];
 			bool expected = caseSums[i] is { } sum && sum.X % n == r;
-			bool actual = SM2Avx512.MultiplyAddXModOrderEquals(ToScalar(u1), ToPoint(q), ToScalar(u2), ToScalar(r));
+			bool actual = SM2Avx512.MultiplyAddXModOrderEquals(ToScalar<SM2Order>(u1), ToPoint<SM2Field52>(q), ToScalar<SM2Order>(u2), ToScalar<SM2Order>(r));
 			matches += expected ? 1 : 0;
 
 			if (actual != expected)
@@ -624,7 +624,7 @@ public class SM2KernelTest
 
 		foreach ((BigInteger u1, BigInteger u2, CurvePoint? expected) in sums)
 		{
-			kernel.MultiplyAdd(ToScalar(u1), in affine, ToScalar(u2), out JacobianPoint<SM2Field52> result);
+			kernel.MultiplyAdd(ToScalar<SM2Order>(u1), in affine, ToScalar<SM2Order>(u2), out JacobianPoint<SM2Field52> result);
 			CheckPoint(failures, Curve.Reference, $"{u1:X} · G + {u2:X} · Q", ToValue(in result), expected);
 		}
 
@@ -676,13 +676,12 @@ public class SM2KernelTest
 
 		foreach (BigInteger scalar in VerificationScalars.Value)
 		{
-			ECGroup<SM2VerificationCurve, SM2Field52, SM2Order>.RecodeSpanning(ToScalar(scalar), width, digits);
-			int[] windows = [.. digits.Select(static digit => (int)digit)];
-			BigInteger sum = SumOfWindows(windows, width, 0, count);
+			ECGroup<SM2VerificationCurve, SM2Field52, SM2Order>.RecodeSpanning(ToScalar<SM2Order>(scalar), width, digits);
+			BigInteger sum = SumOfWindows(digits, width, 0, count);
 
 			for (int b = 1; b < count; ++b)
 			{
-				BigInteger lowSum = SumOfWindows(windows, width, 0, b);
+				BigInteger lowSum = SumOfWindows(digits, width, 0, b);
 				BigInteger highSum = sum - lowSum;
 
 				if ((lowSum - highSum) % n == 0 && lowSum % n != 0)
@@ -694,7 +693,7 @@ public class SM2KernelTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(bound < n).IsTrue();
+			await Assert.That(bound).IsLessThan(n);
 			await Assert.That(failures).IsEmpty();
 		}
 	}
@@ -708,8 +707,8 @@ public class SM2KernelTest
 
 		foreach (BigInteger scalar in PointScalars())
 		{
-			SM2OddWindows.Recode(ToScalar(scalar), digits);
-			BigInteger sum = SumOfWindows([.. digits.Select(static digit => (int)digit)], OddWidth, 0, digits.Length);
+			SM2OddWindows.Recode(ToScalar<SM2Order>(scalar), digits);
+			BigInteger sum = SumOfWindows(digits, OddWidth, 0, digits.Length);
 			BigInteger expected = 2 * OddS(scalar) - ((BigInteger.One << OddWidth * SM2OddWindows.Count) - 1);
 
 			if (digits.Any(static digit => (digit & 1) is 0 || digit is < -31 or > 31) || sum != expected)
@@ -734,8 +733,9 @@ public class SM2KernelTest
 
 		await Assert.That(below).IsEquivalentTo((BigInteger[])[SplitException]);
 		await Assert.That(above).HasSingleItem().And.DoesNotContain(SplitException);
-		await Assert.That(OddS(SplitException) >= n && OddS(above[0]) < n).IsTrue();
-		await Assert.That(n >> 130 >= (BigInteger.One << 126) - (BigInteger.One << 95)).IsTrue();
+		await Assert.That(OddS(SplitException)).IsGreaterThanOrEqualTo(n);
+		await Assert.That(OddS(above[0])).IsLessThan(n);
+		await Assert.That(n >> 130).IsGreaterThanOrEqualTo((BigInteger.One << 126) - (BigInteger.One << 95));
 	}
 
 	// u1·G + u2·Q for each triple, at once.
@@ -823,7 +823,7 @@ public class SM2KernelTest
 			}
 		}
 
-		return (ECVariableTimePointTable<SM2Curve, SM2Field52, SM2Order>.Build(ToPoint(point)), WithSums(q, pairs));
+		return (ECVariableTimePointTable<SM2Curve, SM2Field52, SM2Order>.Build(ToPoint<SM2Field52>(point)), WithSums(q, pairs));
 	}
 
 	private static (ECPointTable<SM2VerificationCurve, SM2Field52, SM2Order>, Sum[]) ComputeFixedSums()
@@ -844,7 +844,7 @@ public class SM2KernelTest
 			pairs.Add((ECReference.RandomBelow(random, n), scalar));
 		}
 
-		return (new ECPointTable<SM2VerificationCurve, SM2Field52, SM2Order>(ToPoint(point)), WithSums(q, pairs));
+		return (new ECPointTable<SM2VerificationCurve, SM2Field52, SM2Order>(ToPoint<SM2Field52>(point)), WithSums(q, pairs));
 	}
 
 	private static (AffinePoint<SM2Field52>, Sum[]) ComputePointSums()
@@ -864,7 +864,7 @@ public class SM2KernelTest
 			}
 		}
 
-		return (ToPoint(point), WithSums(q, pairs));
+		return (ToPoint<SM2Field52>(point), WithSums(q, pairs));
 	}
 
 	private static (BigInteger Q, CurvePoint Point) RandomMultiple(Random random)
@@ -900,7 +900,7 @@ public class SM2KernelTest
 		BigInteger[] scalars = [.. Scalars(WindowWidth)];
 		Random random = new(16);
 		CurvePoint[] points = [.. Enumerable.Range(0, 2).Select(_ => Curve.Reference.Multiply(Curve.Reference.Generator, ECReference.RandomBelow(random, Curve.Order - 1) + 1) ?? throw new InvalidOperationException("The point is the point at infinity."))];
-		return [.. points.Select(point => (point, new ECPointTable<SM2Curve, SM2Field52, SM2Order>(ToPoint(point)), ((BigInteger, CurvePoint?)[])[.. scalars.Zip(Curve.Reference.Multiply(point, scalars))]))];
+		return [.. points.Select(point => (point, new ECPointTable<SM2Curve, SM2Field52, SM2Order>(ToPoint<SM2Field52>(point)), ((BigInteger, CurvePoint?)[])[.. scalars.Zip(Curve.Reference.Multiply(point, scalars))]))];
 	}
 
 	private static (CurvePoint, (BigInteger, CurvePoint?)[])[] ComputePointProducts()
@@ -921,15 +921,8 @@ public class SM2KernelTest
 
 		foreach (int window in (int[])[0, 15, 16, 31])
 		{
-			BigInteger repeated = 0;
-
-			for (int i = 0; i < SM2OddWindows.HalfCount - 1; ++i)
-			{
-				repeated |= (BigInteger)window << OddWidth * i;
-			}
-
 			// The digits come from (k − 1)/2, whose windows these are.
-			scalars.Add(2 * repeated + 1);
+			scalars.Add(2 * Repeat(window, OddWidth, SM2OddWindows.HalfCount - 1) + 1);
 		}
 
 		Random random = new(18);
@@ -997,21 +990,7 @@ public class SM2KernelTest
 
 		foreach (int window in (int[])[16, 17, 31])
 		{
-			BigInteger repeated = 0;
-
-			for (int i = 0; i * width < 256; ++i)
-			{
-				BigInteger next = repeated | (BigInteger)window << width * i;
-
-				if (next >= n)
-				{
-					break;
-				}
-
-				repeated = next;
-			}
-
-			scalars.Add(repeated);
+			scalars.Add(RepeatBelow(window, width, n, out _));
 		}
 
 		Random random = new(15);
@@ -1054,21 +1033,7 @@ public class SM2KernelTest
 
 		foreach (int window in (int[])[half, half + 1, 2 * half - 1])
 		{
-			BigInteger repeated = 0;
-
-			for (int i = 0; i < windowCount; ++i)
-			{
-				BigInteger next = repeated | (BigInteger)window << width * i;
-
-				if (next >= n)
-				{
-					break;
-				}
-
-				repeated = next;
-			}
-
-			scalars.Add(repeated);
+			scalars.Add(RepeatBelow(window, width, n, out _));
 		}
 
 		if (256 % width is 0)
@@ -1096,66 +1061,9 @@ public class SM2KernelTest
 		return scalars;
 	}
 
-	// count windows of width bits, each of value window.
-	private static BigInteger Repeat(int window, int width, int count)
+	private static bool IsOfFormE(in JacobianPoint<SM2Field52> point)
 	{
-		BigInteger result = 0;
-
-		for (int i = 0; i < count; ++i)
-		{
-			result |= (BigInteger)window << width * i;
-		}
-
-		return result;
-	}
-
-	// The digits of ECGroup.Recode for windows of width bits, from [1 − 2^(width − 1), 2^(width − 1)].
-	private static int[] Recode(BigInteger scalar, int width, int count)
-	{
-		int half = 1 << width - 1;
-		int[] digits = new int[count];
-		int carry = 0;
-
-		for (int i = 0; i < digits.Length; ++i)
-		{
-			int value = (int)(scalar >> width * i & (1 << width) - 1) + carry;
-			carry = value > half ? 1 : 0;
-			digits[i] = value - (carry << width);
-		}
-
-		return digits;
-	}
-
-	private static BigInteger SumOfWindows(int[] digits, int width, int start, int end)
-	{
-		BigInteger sum = 0;
-
-		for (int i = start; i < end; ++i)
-		{
-			sum += (BigInteger)digits[i] << width * i;
-		}
-
-		return sum;
-	}
-
-	private static FieldElement<SM2Order> ToScalar(BigInteger value)
-	{
-		if (!FieldElement<SM2Order>.TryImport(CurveCase.EncodeInteger(value, SM2Order.ByteLength), out FieldElement<SM2Order> scalar))
-		{
-			throw new ArgumentOutOfRangeException(nameof(value), value, "The scalar is not below n.");
-		}
-
-		return scalar;
-	}
-
-	private static AffinePoint<SM2Field52> ToPoint(CurvePoint point)
-	{
-		return new AffinePoint<SM2Field52> { X = ToElement<SM2Field52>(point.X), Y = ToElement<SM2Field52>(point.Y) };
-	}
-
-	private static JacobianValue ToValue(in JacobianPoint<SM2Field52> point)
-	{
-		return new JacobianValue(FieldValue(in point.X), FieldValue(in point.Y), FieldValue(in point.Z));
+		return IsOfFormE(in point.X) && IsOfFormE(in point.Y) && IsOfFormE(in point.Z);
 	}
 
 	private static bool IsOfFormE(in SM2Field52 element)

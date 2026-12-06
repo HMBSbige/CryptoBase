@@ -248,7 +248,7 @@ public class HashStreamTest
 			await Assert.That(hashing.CanWrite).IsTrue();
 			await Assert.That(() => hashing.Length).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => hashing.Position).ThrowsExactly<NotSupportedException>();
-			await Assert.That(() => { hashing.Position = 0; }).ThrowsExactly<NotSupportedException>();
+			await Assert.That(() => hashing.Position = 0).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => hashing.Seek(0, SeekOrigin.Begin)).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => hashing.SetLength(0)).ThrowsExactly<NotSupportedException>();
 		}

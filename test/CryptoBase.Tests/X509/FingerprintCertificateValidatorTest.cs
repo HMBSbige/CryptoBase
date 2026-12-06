@@ -101,9 +101,9 @@ public class FingerprintCertificateValidatorTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => new FingerprintCertificateValidator(null!)).ThrowsExactly<ArgumentNullException>();
-			await Assert.That(() => new FingerprintCertificateValidator([])).ThrowsExactly<ArgumentException>().WithParameterName("fingerprints");
-			await Assert.That(() => new FingerprintCertificateValidator([null!])).ThrowsExactly<ArgumentException>().WithParameterName("fingerprints");
+			await Assert.That(static () => new FingerprintCertificateValidator(null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => new FingerprintCertificateValidator([])).ThrowsExactly<ArgumentException>().WithParameterName("fingerprints");
+			await Assert.That(static () => new FingerprintCertificateValidator([null!])).ThrowsExactly<ArgumentException>().WithParameterName("fingerprints");
 			await Assert.That(async () => await validator.ValidateAsync(null!)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(async () => await validator.ValidateAsync(new CertificateValidationContext([certificate], CertificateUsage.ServerAuthentication), token)).Throws<OperationCanceledException>();
 		}
@@ -179,15 +179,15 @@ public class FingerprintCertificateValidatorTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(fingerprint.Digest.Span[0]).IsEqualTo((byte)0);
-			await Assert.That(() => new CertificateFingerprint(HashAlgorithmName.SHA256, new byte[31])).ThrowsExactly<ArgumentException>().WithParameterName("digest");
-			await Assert.That(() => new CertificateFingerprint(HashAlgorithmName.SHA3_256, [])).ThrowsExactly<ArgumentException>().WithParameterName("digest");
-			await Assert.That(() => new CertificateFingerprint(default, new byte[32])).ThrowsExactly<ArgumentException>().WithParameterName("hashAlgorithm");
-			await Assert.That(() => new CertificateFingerprint(new HashAlgorithmName(""), new byte[32])).ThrowsExactly<ArgumentException>().WithParameterName("hashAlgorithm");
-			await Assert.That(() => new CertificateFingerprint(new HashAlgorithmName("SHA 256"), new byte[32])).ThrowsExactly<ArgumentException>().WithParameterName("hashAlgorithm");
+			await Assert.That(static () => new CertificateFingerprint(HashAlgorithmName.SHA256, new byte[31])).ThrowsExactly<ArgumentException>().WithParameterName("digest");
+			await Assert.That(static () => new CertificateFingerprint(HashAlgorithmName.SHA3_256, [])).ThrowsExactly<ArgumentException>().WithParameterName("digest");
+			await Assert.That(static () => new CertificateFingerprint(default, new byte[32])).ThrowsExactly<ArgumentException>().WithParameterName("hashAlgorithm");
+			await Assert.That(static () => new CertificateFingerprint(new HashAlgorithmName(""), new byte[32])).ThrowsExactly<ArgumentException>().WithParameterName("hashAlgorithm");
+			await Assert.That(static () => new CertificateFingerprint(new HashAlgorithmName("SHA 256"), new byte[32])).ThrowsExactly<ArgumentException>().WithParameterName("hashAlgorithm");
 
 			// A registered name in either case or the HashAlgorithmName of .NET is the registered hash function, with its digest length.
-			await Assert.That(() => new CertificateFingerprint(new HashAlgorithmName("SHA-256"), new byte[1])).ThrowsExactly<ArgumentException>().WithParameterName("digest");
-			await Assert.That(() => new CertificateFingerprint(new HashAlgorithmName("SHA1"), new byte[1])).ThrowsExactly<ArgumentException>().WithParameterName("digest");
+			await Assert.That(static () => new CertificateFingerprint(new HashAlgorithmName("SHA-256"), new byte[1])).ThrowsExactly<ArgumentException>().WithParameterName("digest");
+			await Assert.That(static () => new CertificateFingerprint(new HashAlgorithmName("SHA1"), new byte[1])).ThrowsExactly<ArgumentException>().WithParameterName("digest");
 			await Assert.That(new CertificateFingerprint(new HashAlgorithmName("SHA-256"), digest).HashAlgorithm).IsEqualTo(HashAlgorithmName.SHA256);
 			await Assert.That(new CertificateFingerprint(new HashAlgorithmName("Md5"), new byte[16]).HashAlgorithm).IsEqualTo(HashAlgorithmName.MD5);
 

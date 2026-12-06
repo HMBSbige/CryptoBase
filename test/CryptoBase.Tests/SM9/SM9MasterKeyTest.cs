@@ -3,7 +3,7 @@ using CryptoBase.EllipticCurves.SM9;
 using CryptoBase.SM9;
 using CryptoBase.Tests.EllipticCurves.SM9;
 using System.Numerics;
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.EllipticCurves.SM9.SM9Reference;
 using static CryptoBase.Tests.SM9.SM9TestUtils;
@@ -111,6 +111,7 @@ public class SM9MasterKeyTest
 	}
 
 	// The master keys take every hid, which they report, and 0x01 for signatures and 0x03 for encryption by default.
+	// They only store the hid, so the defaults, their neighbors and the extremes stand for the rest.
 	// The hid changes neither master public key.
 	[Test]
 	public async Task MasterKeysKeepTheirHid()
@@ -126,12 +127,12 @@ public class SM9MasterKeyTest
 		using SM9EncryptionMasterKey chosenEncrypt = SM9EncryptionMasterKey.GenerateKey(0xFF);
 		List<string> failures = [];
 
-		for (int hid = 0; hid <= 0xFF; ++hid)
+		foreach (byte hid in (ReadOnlySpan<byte>)[0x00, 0x01, 0x02, 0x03, 0x7F, 0x80, 0xFF])
 		{
-			using SM9SignatureMasterKey signWith = SM9SignatureMasterKey.ImportPrivateKey(privateKey, (byte)hid);
-			using SM9EncryptionMasterKey encryptWith = SM9EncryptionMasterKey.ImportPrivateKey(privateKey, (byte)hid);
-			using SM9SignatureMasterKey signPublic = SM9SignatureMasterKey.ImportPublicKey(ExportPublicKey(sign), (byte)hid);
-			using SM9EncryptionMasterKey encryptPublic = SM9EncryptionMasterKey.ImportPublicKey(ExportPublicKey(encrypt), (byte)hid);
+			using SM9SignatureMasterKey signWith = SM9SignatureMasterKey.ImportPrivateKey(privateKey, hid);
+			using SM9EncryptionMasterKey encryptWith = SM9EncryptionMasterKey.ImportPrivateKey(privateKey, hid);
+			using SM9SignatureMasterKey signPublic = SM9SignatureMasterKey.ImportPublicKey(ExportPublicKey(sign), hid);
+			using SM9EncryptionMasterKey encryptPublic = SM9EncryptionMasterKey.ImportPublicKey(ExportPublicKey(encrypt), hid);
 
 			if (signWith.Hid != hid || encryptWith.Hid != hid || signPublic.Hid != hid || encryptPublic.Hid != hid
 				|| !ExportPublicKey(signWith).AsSpan().SequenceEqual(ExportPublicKey(sign)) || !ExportPublicKey(encryptWith).AsSpan().SequenceEqual(ExportPublicKey(encrypt)))
@@ -245,8 +246,8 @@ public class SM9MasterKeyTest
 		sign.Dispose();
 		encrypt.Dispose();
 		encrypt.Dispose();
-		FieldElement<SM9Order> storedSign = (FieldElement<SM9Order>)typeof(SM9SignatureMasterKey).GetField("_privateKey", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(sign)!;
-		FieldElement<SM9Order> storedEncrypt = (FieldElement<SM9Order>)typeof(SM9EncryptionMasterKey).GetField("_privateKey", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(encrypt)!;
+		FieldElement<SM9Order> storedSign = PrivateKeyOf(sign);
+		FieldElement<SM9Order> storedEncrypt = PrivateKeyOf(encrypt);
 
 		using (Assert.Multiple())
 		{
@@ -281,4 +282,10 @@ public class SM9MasterKeyTest
 			return true;
 		}
 	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_privateKey")]
+	private static extern ref FieldElement<SM9Order> PrivateKeyOf(SM9SignatureMasterKey key);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_privateKey")]
+	private static extern ref FieldElement<SM9Order> PrivateKeyOf(SM9EncryptionMasterKey key);
 }

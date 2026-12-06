@@ -151,7 +151,7 @@ internal sealed class RsaKeyEncodingTest
 		yield return () => ("exponent as OCTET STRING", Sequence(Integer(n), Tlv(0x04, [0x01, 0x00, 0x01])));
 		yield return () => ("negative modulus", Sequence(Integer(-n), Integer(65537)));
 		yield return () => ("negative exponent", Sequence(Integer(n), Integer(-65537)));
-		yield return () => ("zero modulus", RsaPublicKey(0, 65537));
+		yield return static () => ("zero modulus", RsaPublicKey(0, 65537));
 		yield return () => ("even modulus", RsaPublicKey(n - 1, 65537));
 		yield return () => ("zero exponent", RsaPublicKey(n, 0));
 		yield return () => ("exponent 1", RsaPublicKey(n, 1));
@@ -299,8 +299,8 @@ internal sealed class RsaKeyEncodingTest
 		yield return () => ("rsaEncryption with a long-form length", SubjectPublicKeyInfo(WithRedundantLengthByte(RsaEncryption), rsaPublicKey));
 		yield return () => ("an RSAPrivateKey", SubjectPublicKeyInfo(RsaEncryption, RsaPrivateKey(parameters)));
 		yield return () => ("a byte after the SubjectPublicKeyInfo", [.. SubjectPublicKeyInfo(RsaEncryption, rsaPublicKey), 0x00]);
-		yield return () => ("an AlgorithmIdentifier alone", RsaEncryption);
-		yield return () => ("a PrivateKeyInfo", Pkcs8PrivateKey());
+		yield return static () => ("an AlgorithmIdentifier alone", RsaEncryption);
+		yield return static () => ("a PrivateKeyInfo", Pkcs8PrivateKey());
 	}
 
 	[Test]

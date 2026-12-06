@@ -7,24 +7,24 @@ public abstract class Argon2DeriveKeyTest(Argon2Type type)
 {
 	public static IEnumerable<Func<Argon2Case>> Cases()
 	{
-		yield return () => new Argon2Case(8, 1, 1, 32, 0, 0, 0, 0);
-		yield return () => new Argon2Case(9, 1, 1, 4, 1, 8, 0, 0);
-		yield return () => new Argon2Case(16, 2, 2, 64, 13, 16, 0, 0);
-		yield return () => new Argon2Case(37, 3, 3, 65, 5, 16, 32, 7);
-		yield return () => new Argon2Case(64, 1, 4, 97, 32, 16, 8, 12);
-		yield return () => new Argon2Case(100, 2, 5, 128, 7, 9, 1, 1);
-		yield return () => new Argon2Case(520, 1, 1, 33, 16, 16, 0, 0);
-		yield return () => new Argon2Case(300, 3, 1, 48, 12, 16, 0, 0);
-		yield return () => new Argon2Case(1040, 2, 2, 1500, 8, 16, 16, 16);
-		yield return () => new Argon2Case(840, 2, 3, 31, 24, 16, 0, 40);
-		yield return () => new Argon2Case(1024, 2, 4, 32, 64, 32, 0, 0);
+		yield return static () => new Argon2Case(8, 1, 1, 32, 0, 0, 0, 0);
+		yield return static () => new Argon2Case(9, 1, 1, 4, 1, 8, 0, 0);
+		yield return static () => new Argon2Case(16, 2, 2, 64, 13, 16, 0, 0);
+		yield return static () => new Argon2Case(37, 3, 3, 65, 5, 16, 32, 7);
+		yield return static () => new Argon2Case(64, 1, 4, 97, 32, 16, 8, 12);
+		yield return static () => new Argon2Case(100, 2, 5, 128, 7, 9, 1, 1);
+		yield return static () => new Argon2Case(520, 1, 1, 33, 16, 16, 0, 0);
+		yield return static () => new Argon2Case(300, 3, 1, 48, 12, 16, 0, 0);
+		yield return static () => new Argon2Case(1040, 2, 2, 1500, 8, 16, 16, 16);
+		yield return static () => new Argon2Case(840, 2, 3, 31, 24, 16, 0, 40);
+		yield return static () => new Argon2Case(1024, 2, 4, 32, 64, 32, 0, 0);
 	}
 
 	public static IEnumerable<Func<Argon2Case>> ParallelismCases()
 	{
-		yield return () => new Argon2Case(32, 3, 4, 32, 8, 16, 8, 12);
-		yield return () => new Argon2Case(240, 2, 3, 32, 10, 16, 0, 0);
-		yield return () => new Argon2Case(100, 2, 5, 64, 7, 9, 1, 1);
+		yield return static () => new Argon2Case(32, 3, 4, 32, 8, 16, 8, 12);
+		yield return static () => new Argon2Case(240, 2, 3, 32, 10, 16, 0, 0);
+		yield return static () => new Argon2Case(100, 2, 5, 64, 7, 9, 1, 1);
 	}
 
 	protected abstract void DeriveKey(ReadOnlySpan<byte> password, ReadOnlySpan<byte> salt, Span<byte> destination, Argon2Parameters parameters, ReadOnlySpan<byte> secret, ReadOnlySpan<byte> associatedData, int maxDegreeOfParallelism);
@@ -35,9 +35,9 @@ public abstract class Argon2DeriveKeyTest(Argon2Type type)
 	{
 		string expected = type switch
 		{
-			Argon2Type.Argon2d => @"512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb",
-			Argon2Type.Argon2i => @"c814d9d1dc7f37aa13f0d77f2494bda1c8de6b016dd388d29952a4c4672b6ce8",
-			Argon2Type.Argon2id => @"0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659",
+			Argon2Type.Argon2d => "512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb",
+			Argon2Type.Argon2i => "c814d9d1dc7f37aa13f0d77f2494bda1c8de6b016dd388d29952a4c4672b6ce8",
+			Argon2Type.Argon2id => "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659",
 			_ => throw new ArgumentOutOfRangeException(nameof(type))
 		};
 		byte[] tag = new byte[32];

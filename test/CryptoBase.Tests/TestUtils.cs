@@ -39,9 +39,10 @@ public static class TestUtils
 		return flipped;
 	}
 
-	public static bool IsZero<T>(in T value) where T : unmanaged
+	// A reference counts as zero when it is null; MemoryMarshal.AsBytes would refuse a struct that holds one.
+	public static bool IsZero<T>(in T value) where T : struct
 	{
-		return MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)).IndexOfAnyExcept((byte)0) < 0;
+		return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref Unsafe.AsRef(in value)), Unsafe.SizeOf<T>()).IndexOfAnyExcept((byte)0) < 0;
 	}
 
 	public static void PrepareDestination(Span<byte> destination)
@@ -81,9 +82,10 @@ public static class TestUtils
 		}
 	}
 
+	// A generic type definition stands for every construction of it.
 	public static Type[] ImplementationsOf(Type interfaceType)
 	{
-		return interfaceType.Assembly.GetTypes().Where(type => type is { IsInterface: false, IsAbstract: false } && type.IsAssignableTo(interfaceType)).ToArray();
+		return interfaceType.Assembly.GetTypes().Where(type => type is { IsInterface: false, IsAbstract: false } && (interfaceType.IsGenericTypeDefinition ? type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == interfaceType) : type.IsAssignableTo(interfaceType))).ToArray();
 	}
 
 	public static byte[] CreateGuardedBuffer(int offset, int length, int tailLength = 11)
@@ -215,6 +217,17 @@ public static class TestUtils
 			byte[] actual = new byte[source.Length];
 			crypto.Xor(source, actual);
 			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		}
+	}
+
+	public static async Task AssertBytesEqual(byte[] actual, byte[] expected)
+	{
+		int matching = actual.AsSpan().CommonPrefixLength(expected);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(actual.Length).IsEqualTo(expected.Length);
+			await Assert.That(matching).IsEqualTo(Math.Min(actual.Length, expected.Length));
 		}
 	}
 }

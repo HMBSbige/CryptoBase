@@ -79,29 +79,35 @@ public class HashFinalBlockTest
 	public async Task OneShotHmacMatchesReferenceAtEveryLength()
 	{
 		byte[] source = CreateDeterministicSource(MaxLength);
+		byte[] key = CreateKey(32);
+		List<string> failures = [];
+
+		for (int length = 0; length <= MaxLength; ++length)
+		{
+			CheckHmac(key, source.AsSpan(0, length), failures);
+		}
+
+		await Assert.That(failures).IsEmpty();
+	}
+
+	// The key only sets the inner and outer initial states, so every key length needs only the message lengths around the final block boundaries.
+	[Test]
+	public async Task OneShotHmacMatchesReferenceAtEveryKeyLength()
+	{
+		byte[] source = CreateDeterministicSource(129);
+		List<string> failures = [];
 
 		foreach (int keyLength in KeyLengths)
 		{
-			byte[] key = CreateDeterministicSource(keyLength + 1).AsSpan(1).ToArray();
+			byte[] key = CreateKey(keyLength);
 
-			for (int length = 0; length <= MaxLength; ++length)
+			foreach (int length in (ReadOnlySpan<int>)[0, 1, 55, 56, 63, 64, 65, 111, 112, 127, 128, 129])
 			{
-				ReadOnlyMemory<byte> message = source.AsMemory(0, length);
-				await Assert.That(Mac<MD5Core>(key, message.Span)).IsEquivalentTo(Bcl.HMACMD5.HashData(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha1Core>(key, message.Span)).IsEquivalentTo(Bcl.HMACSHA1.HashData(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha256Core>(key, message.Span)).IsEquivalentTo(Bcl.HMACSHA256.HashData(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha384Core>(key, message.Span)).IsEquivalentTo(Bcl.HMACSHA384.HashData(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha512Core>(key, message.Span)).IsEquivalentTo(Bcl.HMACSHA512.HashData(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha3_224Core>(key, message.Span)).IsEquivalentTo(MacIncrementally<Sha3_224Core>(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha3_256Core>(key, message.Span)).IsEquivalentTo(Bcl.HMACSHA3_256.IsSupported ? Bcl.HMACSHA3_256.HashData(key, message.Span) : MacIncrementally<Sha3_256Core>(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha3_384Core>(key, message.Span)).IsEquivalentTo(Bcl.HMACSHA3_384.IsSupported ? Bcl.HMACSHA3_384.HashData(key, message.Span) : MacIncrementally<Sha3_384Core>(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha3_512Core>(key, message.Span)).IsEquivalentTo(Bcl.HMACSHA3_512.IsSupported ? Bcl.HMACSHA3_512.HashData(key, message.Span) : MacIncrementally<Sha3_512Core>(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Sha224Core>(key, message.Span)).IsEquivalentTo(MacIncrementally<Sha224Core>(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<SM3Core>(key, message.Span)).IsEquivalentTo(MacIncrementally<SM3Core>(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Blake2b256Core>(key, message.Span)).IsEquivalentTo(MacIncrementally<Blake2b256Core>(key, message.Span), CollectionOrdering.Matching);
-				await Assert.That(Mac<Blake2b512Core>(key, message.Span)).IsEquivalentTo(MacIncrementally<Blake2b512Core>(key, message.Span), CollectionOrdering.Matching);
+				CheckHmac(key, source.AsSpan(0, length), failures);
 			}
 		}
+
+		await Assert.That(failures).IsEmpty();
 	}
 
 	private static byte[] Hash<T>(ReadOnlySpan<byte> message) where T : class, IHashAlgorithm<T>
@@ -126,11 +132,37 @@ public class HashFinalBlockTest
 		return digest;
 	}
 
-	private static byte[] Mac<T>(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message) where T : unmanaged, IHmacHashCore<T>
+	private static byte[] CreateKey(int length)
 	{
-		byte[] mac = new byte[HmacAlgorithm<T>.MacLength];
+		return CreateDeterministicSource(length + 1).AsSpan(1).ToArray();
+	}
+
+	private static void CheckHmac(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message, List<string> failures)
+	{
+		CheckHmac<MD5Core>(key, message, Bcl.HMACMD5.HashData(key, message), failures);
+		CheckHmac<Sha1Core>(key, message, Bcl.HMACSHA1.HashData(key, message), failures);
+		CheckHmac<Sha256Core>(key, message, Bcl.HMACSHA256.HashData(key, message), failures);
+		CheckHmac<Sha384Core>(key, message, Bcl.HMACSHA384.HashData(key, message), failures);
+		CheckHmac<Sha512Core>(key, message, Bcl.HMACSHA512.HashData(key, message), failures);
+		CheckHmac<Sha3_224Core>(key, message, MacIncrementally<Sha3_224Core>(key, message), failures);
+		CheckHmac<Sha3_256Core>(key, message, Bcl.HMACSHA3_256.IsSupported ? Bcl.HMACSHA3_256.HashData(key, message) : MacIncrementally<Sha3_256Core>(key, message), failures);
+		CheckHmac<Sha3_384Core>(key, message, Bcl.HMACSHA3_384.IsSupported ? Bcl.HMACSHA3_384.HashData(key, message) : MacIncrementally<Sha3_384Core>(key, message), failures);
+		CheckHmac<Sha3_512Core>(key, message, Bcl.HMACSHA3_512.IsSupported ? Bcl.HMACSHA3_512.HashData(key, message) : MacIncrementally<Sha3_512Core>(key, message), failures);
+		CheckHmac<Sha224Core>(key, message, MacIncrementally<Sha224Core>(key, message), failures);
+		CheckHmac<SM3Core>(key, message, MacIncrementally<SM3Core>(key, message), failures);
+		CheckHmac<Blake2b256Core>(key, message, MacIncrementally<Blake2b256Core>(key, message), failures);
+		CheckHmac<Blake2b512Core>(key, message, MacIncrementally<Blake2b512Core>(key, message), failures);
+	}
+
+	private static void CheckHmac<T>(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message, ReadOnlySpan<byte> expected, List<string> failures) where T : unmanaged, IHmacHashCore<T>
+	{
+		Span<byte> mac = stackalloc byte[HmacAlgorithm<T>.MacLength];
 		HmacAlgorithm<T>.Mac(key, message, mac);
-		return mac;
+
+		if (!mac.SequenceEqual(expected))
+		{
+			failures.Add($"{typeof(T).Name}, {key.Length}-byte key, {message.Length} bytes");
+		}
 	}
 
 	private static byte[] MacIncrementally<T>(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message) where T : unmanaged, IHmacHashCore<T>

@@ -166,6 +166,7 @@ public class WycheproofKeyAgreementTest
 
 	// The private keys, all in [1, n − 1], come in various lengths.
 	// The one acceptable vector has a compressed point, which is rejected like the invalid ones.
+	// ImportPublicKey takes exactly the public keys that TryDeriveSharedSecret takes.
 	private static async Task VerifyEcdh<T>(EcdhEcpointTestVector vector) where T : class, IKeyAgreement<T>
 	{
 		using T key = T.ImportPrivateKey(CurveCase.EncodeInteger(ModulusCase.Decode(vector.Private), T.PrivateKeyLength));
@@ -173,10 +174,13 @@ public class WycheproofKeyAgreementTest
 
 		if (vector.Result is WycheproofResult.Valid)
 		{
+			using T peer = T.ImportPublicKey(vector.Public);
+
 			using (Assert.Multiple())
 			{
 				await Assert.That(result).IsTrue();
 				await Assert.That(output).IsEquivalentTo(vector.Shared, CollectionOrdering.Matching);
+				await Assert.That(ExportPublicKey(peer)).IsEquivalentTo(vector.Public, CollectionOrdering.Matching);
 			}
 
 			return;
@@ -191,6 +195,7 @@ public class WycheproofKeyAgreementTest
 
 			await Assert.That(result).IsFalse();
 			await Assert.That(output).All(static value => value is DestinationSentinel);
+			await Assert.That(() => T.ImportPublicKey(vector.Public)).Throws<ArgumentException>();
 		}
 	}
 }

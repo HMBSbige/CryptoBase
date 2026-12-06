@@ -63,6 +63,8 @@ public class Edwards448Test
 			points.Add(RandomPoint(random));
 		}
 
+		EdwardsAffinePoint[] affine = new EdwardsAffinePoint[1];
+
 		foreach (EdwardsValue left in points)
 		{
 			EdwardsPoint p = ToPoint(left, 1 + RandomBelow(random, P - 1));
@@ -73,23 +75,24 @@ public class Edwards448Test
 
 			foreach (EdwardsValue right in points)
 			{
+				EdwardsValue expectedSum = Add(left, right);
+				EdwardsValue expectedDifference = Add(left, Negate(right));
 				EdwardsPoint q = ToPoint(right, 1 + RandomBelow(random, P - 1));
 				Edwards448.ToCached(in q, out EdwardsCachedPoint cached);
 				Edwards448.Add(in p, in cached, out EdwardsCompletedPoint completed);
 				Edwards448.ToExtended(in completed, out EdwardsPoint sum);
 				Edwards448.Subtract(in p, in cached, out completed);
 				Edwards448.ToExtended(in completed, out EdwardsPoint difference);
-				Check(failures, $"Add {Show(left)}, {Show(right)}", sum, Add(left, right));
-				Check(failures, $"Subtract {Show(left)}, {Show(right)}", difference, Add(left, Negate(right)));
+				Check(failures, "Add", left, right, sum, expectedSum);
+				Check(failures, "Subtract", left, right, difference, expectedDifference);
 
-				EdwardsAffinePoint[] affine = new EdwardsAffinePoint[1];
 				Edwards448.ToAffineVariableTime([q], affine);
 				Edwards448.AddAffine(in p, in affine[0], out completed);
 				Edwards448.ToExtended(in completed, out sum);
 				Edwards448.SubtractAffine(in p, in affine[0], out completed);
 				Edwards448.ToExtended(in completed, out difference);
-				Check(failures, $"AddAffine {Show(left)}, {Show(right)}", sum, Add(left, right));
-				Check(failures, $"SubtractAffine {Show(left)}, {Show(right)}", difference, Add(left, Negate(right)));
+				Check(failures, "AddAffine", left, right, sum, expectedSum);
+				Check(failures, "SubtractAffine", left, right, difference, expectedDifference);
 			}
 		}
 
@@ -153,14 +156,15 @@ public class Edwards448Test
 			for (int j = 0; j < points.Count; ++j)
 			{
 				EdwardsValue right = points[j];
+				EdwardsValue expected = TwistedAdd(left, right);
 				TwistedEdwards448.AddNiels(in p, in niels[j], out completed);
 				Edwards448.ToExtended(in completed, out EdwardsPoint sum);
-				Check(failures, $"AddNiels {Show(left)}, {Show(right)}", sum, TwistedAdd(left, right));
+				Check(failures, "AddNiels", left, right, sum, expected);
 				EdwardsPoint q = ToPoint(right, 1 + RandomBelow(random, P - 1));
 				TwistedEdwards448.ToCached(in q, out TwistedCachedPoint cached);
 				TwistedEdwards448.Add(in p, in cached, out completed);
 				Edwards448.ToExtended(in completed, out sum);
-				Check(failures, $"Add {Show(left)}, {Show(right)}", sum, TwistedAdd(left, right));
+				Check(failures, "Add", left, right, sum, expected);
 			}
 		}
 
@@ -392,11 +396,18 @@ public class Edwards448Test
 
 	private static void Check(List<string> failures, string operation, in EdwardsPoint actual, EdwardsValue expected)
 	{
-		EdwardsValue? value = ToValue(actual);
-
-		if (value != expected)
+		if (!Represents(actual, expected))
 		{
-			failures.Add($"{operation} gave {Show(value)}, expected {Show(expected)}");
+			failures.Add($"{operation} gave {Show(ToValue(actual))}, expected {Show(expected)}");
+		}
+	}
+
+	// As above for an operation of left and right, named only on failure.
+	private static void Check(List<string> failures, string operation, EdwardsValue left, EdwardsValue right, in EdwardsPoint actual, EdwardsValue expected)
+	{
+		if (!Represents(actual, expected))
+		{
+			failures.Add($"{operation} {Show(left)}, {Show(right)} gave {Show(ToValue(actual))}, expected {Show(expected)}");
 		}
 	}
 }

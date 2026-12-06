@@ -12,9 +12,7 @@ public class MaskedSelectTest
 	public async Task EveryWidthIsListed()
 	{
 		SkipUnlessJit();
-		Type[] widths = [.. typeof(ILimbVector<>).Assembly.GetTypes().Where(static type => type.GetInterfaces().Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ILimbVector<>)))];
-
-		await Assert.That(LookupCase.WidthTypes()).IsEquivalentTo(widths);
+		await Assert.That(LookupCase.WidthTypes()).IsEquivalentTo(ImplementationsOf(typeof(ILimbVector<>)));
 	}
 
 	[Test]

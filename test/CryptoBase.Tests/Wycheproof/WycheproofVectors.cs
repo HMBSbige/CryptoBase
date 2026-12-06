@@ -7,7 +7,7 @@ namespace CryptoBase.Tests.Wycheproof;
 
 internal static partial class WycheproofVectors
 {
-	private static readonly string VectorsDirectory = typeof(WycheproofVectors).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static attribute => attribute.Key is "WycheproofTestVectors").Value ?? throw new InvalidOperationException("The Wycheproof test vector directory is not set.");
+	public static readonly string VectorsDirectory =typeof(WycheproofVectors).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static attribute => attribute.Key is "WycheproofTestVectors").Value ?? throw new InvalidOperationException("The Wycheproof test vector directory is not set.");
 
 	public static IEnumerable<T> Load<T>(string fileName) where T : WycheproofTestVector
 	{
@@ -82,7 +82,7 @@ internal static partial class WycheproofVectors
 	[JsonSerializable(typeof(GroupFile<MLDsaSignNoSeedTestGroup>))]
 	private sealed partial class VectorsJsonContext : JsonSerializerContext;
 
-	private sealed class HexConverter : JsonConverter<byte[]>
+	internal sealed class HexConverter : JsonConverter<byte[]>
 	{
 		public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{

@@ -12,7 +12,7 @@ public class ChunkedCipherContractTest<T> where T : class, IChunkedCipher<T>
 {
 	private static byte[] Key => CreateDeterministicSource(T.KeySize);
 
-	private static byte[] Context => "context"u8.ToArray();
+	private static ReadOnlySpan<byte> Context => "context"u8;
 
 	[Test]
 	public async Task ChunksDecryptOnlyAtTheirIndex()

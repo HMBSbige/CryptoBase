@@ -2,6 +2,7 @@
 
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
+using CryptoBase.Tests.Rsa;
 using CryptoBase.X509;
 using System.Numerics;
 using System.Security.Cryptography;
@@ -68,7 +69,7 @@ public class X509Certificate2ExtensionsTest
 	[Test]
 	public async Task RsaPrivateKeysSignThroughThePlatform()
 	{
-		using RSA platform = CreateRsa();
+		using RSA platform = RsaTestUtils.CreateBclKey();
 		ISignatureKey key;
 		byte[] subjectPublicKeyInfo;
 
@@ -146,18 +147,18 @@ public class X509Certificate2ExtensionsTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => withoutKey.GetSignaturePrivateKey()).Throws<ArgumentException>().WithParameterName("certificate");
-			await Assert.That(() => X509Certificate2Extensions.GetSignaturePrivateKey(null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(withoutKey.GetSignaturePrivateKey).Throws<ArgumentException>().WithParameterName("certificate");
+			await Assert.That(static () => X509Certificate2Extensions.GetSignaturePrivateKey(null!)).ThrowsExactly<ArgumentNullException>();
 
 			// RSA whose public exponent has more than 33 bits.
-			await Assert.That(() => largeExponentCertificate.GetSignaturePrivateKey()).ThrowsExactly<NotSupportedException>();
+			await Assert.That(largeExponentCertificate.GetSignaturePrivateKey).ThrowsExactly<NotSupportedException>();
 
 #if !NET11_0_OR_GREATER
 			if (BclMLDsa.IsSupported)
 			{
 				using BclMLDsa mlDsa = BclMLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
 				using X509Certificate2 mlDsaCertificate = new CertificateRequest("CN=ML-DSA", mlDsa).CreateSelfSigned(Now.AddDays(-1), Now.AddDays(1));
-				await Assert.That(() => mlDsaCertificate.GetSignaturePrivateKey()).ThrowsExactly<NotSupportedException>();
+				await Assert.That(mlDsaCertificate.GetSignaturePrivateKey).ThrowsExactly<NotSupportedException>();
 			}
 #endif
 		}
@@ -192,9 +193,9 @@ public class X509Certificate2ExtensionsTest
 			await Assert.That(key.HasPrivateKey).IsTrue();
 			await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
 
-			foreach (SignatureAlgorithm algorithm in RsaAlgorithms)
+			foreach (SignatureAlgorithm algorithm in RsaTestUtils.Algorithms)
 			{
-				(HashAlgorithmName hash, RSASignaturePadding padding) = RsaParametersOf(algorithm);
+				(HashAlgorithmName hash, RSASignaturePadding padding, _) = RsaTestUtils.ParametersOf(algorithm);
 				byte[] signature = Sign(key, algorithm, message);
 
 				await Assert.That(publicKey.VerifyData(message, signature, hash, padding)).IsTrue().Because(algorithm.ToString());
@@ -203,10 +204,10 @@ public class X509Certificate2ExtensionsTest
 		}
 	}
 
-	// The key of RsaPrivateParameters with a public exponent of 40 bits instead, which the platform takes.
+	// The key of RsaTestUtils.PrivateParameters with a public exponent of 40 bits instead, which the platform takes.
 	private static RSA RsaWithLargeExponent()
 	{
-		RSAParameters parameters = RsaPrivateParameters();
+		RSAParameters parameters = RsaTestUtils.PrivateParameters();
 		BigInteger p = new(parameters.P, true, true);
 		BigInteger q = new(parameters.Q, true, true);
 		BigInteger lambda = (p - 1) * (q - 1) / BigInteger.GreatestCommonDivisor(p - 1, q - 1);
@@ -224,20 +225,14 @@ public class X509Certificate2ExtensionsTest
 		{
 			Modulus = parameters.Modulus,
 			Exponent = e.ToByteArray(true, true),
-			D = Pad(d, parameters.D!.Length),
+			D = RsaTestUtils.I2Osp(d, parameters.D!.Length),
 			P = parameters.P,
 			Q = parameters.Q,
-			DP = Pad(d % (p - 1), halfLength),
-			DQ = Pad(d % (q - 1), halfLength),
-			InverseQ = Pad(Inverse(q, p), halfLength)
+			DP = RsaTestUtils.I2Osp(d % (p - 1), halfLength),
+			DQ = RsaTestUtils.I2Osp(d % (q - 1), halfLength),
+			InverseQ = RsaTestUtils.I2Osp(Inverse(q, p), halfLength)
 		});
 		return key;
-
-		static byte[] Pad(BigInteger value, int length)
-		{
-			byte[] bytes = value.ToByteArray(true, true);
-			return [.. new byte[length - bytes.Length], .. bytes];
-		}
 
 		static BigInteger Inverse(BigInteger value, BigInteger modulus)
 		{

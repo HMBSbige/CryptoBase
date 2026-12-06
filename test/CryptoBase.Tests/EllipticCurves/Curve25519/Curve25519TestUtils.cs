@@ -41,6 +41,16 @@ internal static class Curve25519TestUtils
 		return new EdwardsValue(Mod(x * inverse), Mod(y * inverse));
 	}
 
+	// Whether ToValue gives value, without its inversion: X = xZ and Y = yZ.
+	internal static bool Represents(in EdwardsPoint point, EdwardsValue value)
+	{
+		BigInteger x = ValueOf(point.X);
+		BigInteger y = ValueOf(point.Y);
+		BigInteger z = Mod(ValueOf(point.Z));
+		BigInteger t = ValueOf(point.T);
+		return IsTight(point.X) && IsTight(point.Y) && IsTight(point.Z) && IsTight(point.T) && !z.IsZero && Mod(x * y - z * t).IsZero && Mod(x - value.X * z).IsZero && Mod(y - value.Y * z).IsZero;
+	}
+
 	internal static byte[] Scalar(BigInteger value)
 	{
 		return EncodeInteger(value);

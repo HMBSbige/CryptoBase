@@ -7,7 +7,6 @@ using CryptoBase.Signatures.MLDsa;
 using CryptoBase.SM2;
 using CryptoBase.Tests.Rsa;
 using CryptoBase.X509;
-using System.Formats.Asn1;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -43,9 +42,9 @@ public class TrustAnchorCertificateValidatorTest
 	{
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
 		Certificate pinned = SelfSigned(key, SignatureAlgorithm.EcdsaSha256, "CN=Pinned", new CertificateExtension("2.5.29.17", false, SubjectAlternativeName("example.com").RawData), BasicConstraints(true), KeyUsage(X509KeyUsageFlags.DigitalSignature));
-		Certificate broken = WithBrokenSignature(pinned);
+		Certificate broken = Tampered(pinned);
 		using Authority root = Authority.CreateRoot();
-		Certificate brokenRoot = WithBrokenSignature(root.Certificate);
+		Certificate brokenRoot = Tampered(root.Certificate);
 		Certificate leaf = root.IssueLeaf();
 
 		using (Assert.Multiple())
@@ -98,7 +97,7 @@ public class TrustAnchorCertificateValidatorTest
 		Certificate withMisleadingIdentifiers = Sign(ca with { Extensions = [.. CaExtensions(newKeyInfo), AuthorityKeyIdentifier(KeyIdentifierOf(newKeyInfo))] }, name, oldKey, SignatureAlgorithm.EcdsaSha256);
 		Certificate unsupported = Sign(ca, name, Sequence(Oid("1.3.101.113"), [0x05, 0x00]), static _ => new byte[114]);
 		Certificate selfSigned = Sign(ca, name, newKey, SignatureAlgorithm.EcdsaSha256);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames("example.com")] }, name, newKey, SignatureAlgorithm.EcdsaSha256);
+		Certificate leaf = Sign(LeafTemplate(), name, newKey, SignatureAlgorithm.EcdsaSha256);
 
 		using (Assert.Multiple())
 		{
@@ -250,7 +249,7 @@ public class TrustAnchorCertificateValidatorTest
 		byte[] secondName = Name("CN=Second");
 		Certificate first = Sign(new Template { Subject = firstName, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(firstKey), Extensions = CaExtensions(ExportSubjectPublicKeyInfo(firstKey)) }, secondName, secondKey, SignatureAlgorithm.EcdsaSha256);
 		Certificate second = Sign(new Template { Subject = secondName, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(secondKey), Extensions = CaExtensions(ExportSubjectPublicKeyInfo(secondKey)) }, firstName, firstKey, SignatureAlgorithm.EcdsaSha256);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames("example.com")] }, firstName, firstKey, SignatureAlgorithm.EcdsaSha256);
+		Certificate leaf = Sign(LeafTemplate(), firstName, firstKey, SignatureAlgorithm.EcdsaSha256);
 		KeyLog log = new();
 
 		CertificateValidationResult result = await Validate([root.Certificate], [leaf, first, second], log: log);
@@ -278,7 +277,7 @@ public class TrustAnchorCertificateValidatorTest
 			using EcdsaP256 key = EcdsaP256.GenerateKey();
 			byte[] subject = Name("CN=Intermediate");
 			Certificate intermediate = root.Issue(new Template { Version = version, Subject = subject, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = extensions });
-			Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames("example.com")] }, subject, key, SignatureAlgorithm.EcdsaSha256);
+			Certificate leaf = Sign(LeafTemplate(), subject, key, SignatureAlgorithm.EcdsaSha256);
 
 			await AssertInvalid(await Validate([root.Certificate], [leaf, intermediate]), [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, name, [leaf, intermediate, root.Certificate]);
 		}
@@ -294,7 +293,7 @@ public class TrustAnchorCertificateValidatorTest
 		Certificate version1 = Sign(new Template { Version = 1, Subject = name, SubjectPublicKeyInfo = subjectPublicKeyInfo }, name, key, SignatureAlgorithm.EcdsaSha256);
 		Certificate nonCritical = Sign(new Template { Subject = name, SubjectPublicKeyInfo = subjectPublicKeyInfo, Extensions = [BasicConstraints(true, critical: false)] }, name, key, SignatureAlgorithm.EcdsaSha256);
 		Certificate notCa = Sign(new Template { Subject = name, SubjectPublicKeyInfo = subjectPublicKeyInfo, Extensions = [BasicConstraints(false)] }, name, key, SignatureAlgorithm.EcdsaSha256);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames("example.com")] }, name, key, SignatureAlgorithm.EcdsaSha256);
+		Certificate leaf = Sign(LeafTemplate(), name, key, SignatureAlgorithm.EcdsaSha256);
 
 		using (Assert.Multiple())
 		{
@@ -628,7 +627,7 @@ public class TrustAnchorCertificateValidatorTest
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
 		byte[] empty = [0x30, 0x00];
 		Certificate anchor = Sign(new Template { Subject = empty, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = CaExtensions(ExportSubjectPublicKeyInfo(key)) }, Name("CN=Somebody"), key, SignatureAlgorithm.EcdsaSha256);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames("example.com")] }, empty, key, SignatureAlgorithm.EcdsaSha256);
+		Certificate leaf = Sign(LeafTemplate(), empty, key, SignatureAlgorithm.EcdsaSha256);
 
 		await AssertInvalid(await Validate([anchor], [leaf]), [CertificateValidationError.Malformed], CertificatePathEnd.TrustAnchor, leaf, anchor);
 	}
@@ -693,10 +692,10 @@ public class TrustAnchorCertificateValidatorTest
 			[
 				("UniversalString", Tlv(0x1C, [0x00, 0x00, 0xD8, 0x00])),
 				("BMPString", Tlv(0x1E, [0x00, 0x61, 0xDC, 0x00, 0x00, 0x0A])),
-				("UTF8String", Tlv(0x0C, System.Text.Encoding.UTF8.GetBytes("line\nbreak\r\u0085\u2028\u2029\u0000")))
+				("UTF8String", Tlv(0x0C, "line\nbreak\r\u0085\u2028\u2029\0"u8.ToArray()))
 			])
 			{
-				Certificate expired = root.Issue(new Template { Subject = Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), commonName))), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), NotBefore = Now.AddDays(-2), NotAfter = Now.AddDays(-1), Extensions = [SubjectAlternativeNames("example.com")] });
+				Certificate expired = root.Issue(LeafTemplate() with { Subject = Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), commonName))), NotBefore = Now.AddDays(-2), NotAfter = Now.AddDays(-1) });
 				CertificateValidationResult result = await Validate([root.Certificate], [expired]);
 
 				await AssertInvalid(result, [CertificateValidationError.Expired], CertificatePathEnd.TrustAnchor, type, [expired, root.Certificate]);
@@ -738,13 +737,13 @@ public class TrustAnchorCertificateValidatorTest
 		using Authority root = RsaRoot(2048, algorithm);
 		using Authority intermediate = root.CreateIntermediate();
 		Certificate leaf = intermediate.IssueLeaf();
-		Certificate tampered = Tamper(leaf);
+		Certificate tampered = Tampered(leaf);
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(() => ImportWithoutRsa(root.Certificate.PublicKeyInfo.Encoded.Span)).ThrowsExactly<NotSupportedException>();
 			await AssertValid(await Validate([root.Certificate], [leaf, intermediate.Certificate], importPublicKey: ImportWithoutRsa), leaf, intermediate.Certificate, root.Certificate);
-			await AssertInvalid(await Validate([root.Certificate], [ReissuedBy(Tamper(intermediate.Certificate), root)], importPublicKey: ImportWithoutRsa), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, null, root.Certificate);
+			await AssertInvalid(await Validate([root.Certificate], [ReissuedBy(Tampered(intermediate.Certificate), root)], importPublicKey: ImportWithoutRsa), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, null, root.Certificate);
 			await AssertInvalid(await Validate([root.Certificate], [tampered, intermediate.Certificate], importPublicKey: ImportWithoutRsa), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered, intermediate.Certificate, root.Certificate);
 		}
 	}
@@ -780,8 +779,8 @@ public class TrustAnchorCertificateValidatorTest
 		List<(string Case, Certificate[] Presented, CertificateValidationError[] Errors)> cases =
 		[
 			("valid", [leaf, intermediate], []),
-			("leaf tampered", [Tamper(leaf), intermediate], [CertificateValidationError.InvalidSignature]),
-			("intermediate tampered", [leaf, Tamper(intermediate)], [CertificateValidationError.InvalidSignature])
+			("leaf tampered", [Tampered(leaf), intermediate], [CertificateValidationError.InvalidSignature]),
+			("intermediate tampered", [leaf, Tampered(intermediate)], [CertificateValidationError.InvalidSignature])
 		];
 
 		if (refused is { } other)
@@ -869,11 +868,11 @@ public class TrustAnchorCertificateValidatorTest
 	{
 		using Authority root = Authority.CreateRoot();
 		byte[] identifier = Sequence([Oid(oid), .. nullParameters ? (byte[][])[[0x05, 0x00]] : []]);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames("example.com")] }, root.Name, identifier, static _ => new byte[64]);
+		Certificate leaf = Sign(LeafTemplate(), root.Name, identifier, static _ => new byte[64]);
 		using EcdsaP256 anchorKey = EcdsaP256.GenerateKey();
 		byte[] anchorName = Name("CN=Weak anchor");
 		Certificate weakAnchor = Sign(new Template { Subject = anchorName, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(anchorKey), Extensions = CaExtensions(ExportSubjectPublicKeyInfo(anchorKey)) }, anchorName, identifier, static _ => new byte[64]);
-		Certificate leafOfWeakAnchor = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames("example.com")] }, anchorName, anchorKey, SignatureAlgorithm.EcdsaSha256);
+		Certificate leafOfWeakAnchor = Sign(LeafTemplate(), anchorName, anchorKey, SignatureAlgorithm.EcdsaSha256);
 
 		using (Assert.Multiple())
 		{
@@ -932,69 +931,58 @@ public class TrustAnchorCertificateValidatorTest
 		{
 			foreach ((byte[] identifier, CertificateValidationError error) in cases)
 			{
-				using EcdsaP256 leafKey = EcdsaP256.GenerateKey();
-				Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(leafKey), Extensions = [SubjectAlternativeNames("example.com")] }, root.Name, identifier, static _ => new byte[64]);
+				Certificate leaf = Sign(LeafTemplate(), root.Name, identifier, static _ => new byte[64]);
 
 				await AssertInvalid(await Validate([root.Certificate], [leaf]), [error], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
 			}
 		}
 	}
 
-	// RFC 9881: an ML-DSA-44 root signs for an ML-DSA-44 leaf.
+	// RFC 9881 and RFC 8410: an ML-DSA-44, Ed25519 or Ed448 root signs for a leaf of a key of its type.
 	[Test]
-	public async Task VerifiesMLDsaChains()
+	[Arguments(SignatureAlgorithm.MLDsa44)]
+	[Arguments(SignatureAlgorithm.Ed25519)]
+	[Arguments(SignatureAlgorithm.Ed448)]
+	public async Task VerifiesMLDsaAndEdDsaChains(SignatureAlgorithm algorithm)
 	{
-		using MLDsa44 rootKey = MLDsa44.GenerateKey();
-		using MLDsa44 leafKey = MLDsa44.GenerateKey();
-		byte[] name = Name("CN=ML-DSA root");
-		Certificate root = Sign(new Template { Subject = name, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(rootKey), Extensions = CaExtensions(ExportSubjectPublicKeyInfo(rootKey)) }, name, rootKey, SignatureAlgorithm.MLDsa44);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(leafKey), Extensions = [SubjectAlternativeNames("example.com")] }, name, rootKey, SignatureAlgorithm.MLDsa44);
-		Certificate tampered = Tamper(leaf);
+		using ISignatureKey rootKey = GenerateKey();
+		using ISignatureKey leafKey = GenerateKey();
+		byte[] name = Name($"CN={algorithm} root");
+		byte[] rootPublicKey = ExportSubjectPublicKeyInfo(rootKey);
+		Certificate root = Sign(new Template { Subject = name, SubjectPublicKeyInfo = rootPublicKey, Extensions = CaExtensions(rootPublicKey) }, name, rootKey, algorithm);
+		Certificate leaf = Sign(LeafTemplate() with { SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(leafKey) }, name, rootKey, algorithm);
+		Certificate tampered = Tampered(leaf);
 
 		using (Assert.Multiple())
 		{
 			await AssertValid(await Validate([root], [leaf], hostName: "example.com"), leaf, root);
 			await AssertInvalid(await Validate([root], [tampered]), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered, root);
 		}
+
+		ISignatureKey GenerateKey()
+		{
+			return algorithm switch
+			{
+				SignatureAlgorithm.MLDsa44 => MLDsa44.GenerateKey(),
+				SignatureAlgorithm.Ed25519 => Ed25519.GenerateKey(),
+				SignatureAlgorithm.Ed448 => Ed448.GenerateKey(),
+				_ => throw new ArgumentOutOfRangeException(nameof(algorithm))
+			};
+		}
 	}
 
-	// RFC 8410: an Ed25519 root signs for an Ed25519 leaf.
+	// The Ed25519 root and leaf of OpenSSL, and an Ed448 root and leaf of another implementation.
 	[Test]
-	public async Task VerifiesEd25519Chains()
+	public async Task VerifiesEdDsaChainsOfOtherImplementations()
 	{
-		using Ed25519 rootKey = Ed25519.GenerateKey();
-		using Ed25519 leafKey = Ed25519.GenerateKey();
-		byte[] name = Name("CN=Ed25519 root");
-		Certificate root = Sign(new Template { Subject = name, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(rootKey), Extensions = CaExtensions(ExportSubjectPublicKeyInfo(rootKey)) }, name, rootKey, SignatureAlgorithm.Ed25519);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(leafKey), Extensions = [SubjectAlternativeNames("example.com")] }, name, rootKey, SignatureAlgorithm.Ed25519);
-		Certificate tampered = Tamper(leaf);
 		Certificate openSslRoot = Certificate.DecodePem(OpenSslCertificates.Ed25519Root);
 		Certificate openSslLeaf = Certificate.DecodePem(OpenSslCertificates.Ed25519Leaf);
-
-		using (Assert.Multiple())
-		{
-			await AssertValid(await Validate([root], [leaf], hostName: "example.com"), leaf, root);
-			await AssertInvalid(await Validate([root], [tampered]), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered, root);
-			await AssertValid(await Validate([openSslRoot], [openSslLeaf], hostName: "example.com", time: openSslLeaf.NotBefore), openSslLeaf, openSslRoot);
-		}
-	}
-
-	[Test]
-	public async Task VerifiesEd448Chains()
-	{
-		using Ed448 rootKey = Ed448.GenerateKey();
-		using Ed448 leafKey = Ed448.GenerateKey();
-		byte[] name = Name("CN=Ed448 root");
-		Certificate root = Sign(new Template { Subject = name, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(rootKey), Extensions = CaExtensions(ExportSubjectPublicKeyInfo(rootKey)) }, name, rootKey, SignatureAlgorithm.Ed448);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(leafKey), Extensions = [SubjectAlternativeNames("example.com")] }, name, rootKey, SignatureAlgorithm.Ed448);
-		Certificate tampered = Tamper(leaf);
 		Certificate externalRoot = Certificate.DecodePem(ExternalCertificates.Ed448Root);
 		Certificate externalLeaf = Certificate.DecodePem(ExternalCertificates.Ed448Leaf);
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await Validate([root], [leaf], hostName: "example.com"), leaf, root);
-			await AssertInvalid(await Validate([root], [tampered]), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered, root);
+			await AssertValid(await Validate([openSslRoot], [openSslLeaf], hostName: "example.com", time: openSslLeaf.NotBefore), openSslLeaf, openSslRoot);
 			await AssertValid(await Validate([externalRoot], [externalLeaf], hostName: "example.com", time: externalLeaf.NotBefore), externalLeaf, externalRoot);
 		}
 	}
@@ -1004,8 +992,8 @@ public class TrustAnchorCertificateValidatorTest
 	public async Task AppliesThePolicyToTheKeys()
 	{
 		using Authority root = Authority.CreateRoot();
-		RSAParameters rsa2048 = RsaPrivateParameters();
-		using RSA rsa1024 = RSA.Create(1024);
+		BigInteger modulus = RsaTestUtils.Os2Ip(RsaTestUtils.PrivateParameters().Modulus);
+		using RSA rsa1024 = RsaTestUtils.CreateBclKey(1024);
 		byte[] secp256k1 = Sequence(Sequence(Oid("1.2.840.10045.2.1"), Oid("1.3.132.0.10")), Tlv(0x03, [0x00, 0x04, .. new byte[64]]));
 		byte[] explicitCurve = Sequence(Sequence(Oid("1.2.840.10045.2.1"), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00, 0x04, .. new byte[64]]));
 		byte[] dsa = Sequence(Sequence(Oid("1.2.840.10040.4.1"), Sequence([0x02, 0x01, 0x03], [0x02, 0x01, 0x05], [0x02, 0x01, 0x07])), Tlv(0x03, [0x00, 0x02, 0x01, 0x09]));
@@ -1016,15 +1004,15 @@ public class TrustAnchorCertificateValidatorTest
 
 		using (Assert.Multiple())
 		{
-			await AssertKey(root, RsaSubjectPublicKeyInfo(rsa2048.Modulus!, rsa2048.Exponent!), null);
+			await AssertKey(root, RsaTestUtils.RsaSubjectPublicKeyInfo(modulus, 65537), null);
 			await AssertKey(root, rsa1024.ExportSubjectPublicKeyInfo(), CertificateValidationError.WeakAlgorithm);
 			await AssertKey(root, rsa1024.ExportSubjectPublicKeyInfo(), null, minRsaKeySize: 1024);
-			await AssertKey(root, RsaSubjectPublicKeyInfo(rsa2048.Modulus!, rsa2048.Exponent!), CertificateValidationError.WeakAlgorithm, minRsaKeySize: 3072);
-			await AssertKey(root, RsaSubjectPublicKeyInfo(OddInteger(2052), [0x01, 0x00, 0x01]), CertificateValidationError.WeakAlgorithm);
-			await AssertKey(root, RsaSubjectPublicKeyInfo(OddInteger(16392), [0x01, 0x00, 0x01]), CertificateValidationError.WeakAlgorithm);
-			await AssertKey(root, RsaSubjectPublicKeyInfo(rsa2048.Modulus!, [0x02, 0x00, 0x00, 0x00, 0x01]), CertificateValidationError.WeakAlgorithm);
-			await AssertKey(root, RsaSubjectPublicKeyInfo(rsa2048.Modulus!, [0x01, 0x00, 0x00, 0x00, 0x01]), null);
-			await AssertKey(root, RsaSubjectPublicKeyInfo(rsa2048.Modulus!, [0x01, 0x00, 0x00]), CertificateValidationError.Malformed);
+			await AssertKey(root, RsaTestUtils.RsaSubjectPublicKeyInfo(modulus, 65537), CertificateValidationError.WeakAlgorithm, minRsaKeySize: 3072);
+			await AssertKey(root, RsaTestUtils.RsaSubjectPublicKeyInfo(RsaTestUtils.Modulus(2052), 65537), CertificateValidationError.WeakAlgorithm);
+			await AssertKey(root, RsaTestUtils.RsaSubjectPublicKeyInfo(RsaTestUtils.Modulus(16392), 65537), CertificateValidationError.WeakAlgorithm);
+			await AssertKey(root, RsaTestUtils.RsaSubjectPublicKeyInfo(modulus, 0x02_0000_0001), CertificateValidationError.WeakAlgorithm);
+			await AssertKey(root, RsaTestUtils.RsaSubjectPublicKeyInfo(modulus, 0x01_0000_0001), null);
+			await AssertKey(root, RsaTestUtils.RsaSubjectPublicKeyInfo(modulus, 0x01_0000), CertificateValidationError.Malformed);
 			await AssertKey(root, secp256k1, CertificateValidationError.WeakAlgorithm);
 			await AssertKey(root, explicitCurve, CertificateValidationError.UnsupportedAlgorithm);
 			await AssertKey(root, dsa, CertificateValidationError.WeakAlgorithm);
@@ -1034,7 +1022,7 @@ public class TrustAnchorCertificateValidatorTest
 		}
 
 		// A trust anchor's key counts as well, as it verifies the next certificate.
-		using RSA weakRoot = RSA.Create(1024);
+		using RSA weakRoot = RsaTestUtils.CreateBclKey(1024);
 		using Authority weak = new(Name("CN=Weak"), new PlatformRsaKey(weakRoot), RsaSelfSigned(weakRoot), SignatureAlgorithm.RsaPkcs1Sha256);
 		Certificate leafOfWeak = weak.IssueLeaf();
 		await AssertInvalid(await Validate([weak.Certificate], [leafOfWeak]), [CertificateValidationError.WeakAlgorithm], CertificatePathEnd.TrustAnchor, leafOfWeak, weak.Certificate);
@@ -1108,7 +1096,7 @@ public class TrustAnchorCertificateValidatorTest
 	{
 		using Authority root = Authority.CreateRoot();
 		using Authority untrusted = Authority.CreateRoot("CN=Untrusted");
-		Certificate tampered = Tamper(root.IssueLeaf());
+		Certificate tampered = Tampered(root.IssueLeaf());
 		CertificateAlgorithmPolicy policy = new() { SignatureAlgorithms = [SignatureAlgorithm.EcdsaSha384] };
 
 		using (Assert.Multiple())
@@ -1127,7 +1115,7 @@ public class TrustAnchorCertificateValidatorTest
 		using Authority intermediate = root.CreateIntermediate();
 		Certificate leaf = root.IssueLeaf();
 		Certificate leafOfIntermediate = intermediate.IssueLeaf();
-		Certificate tampered = Tamper(leaf);
+		Certificate tampered = Tampered(leaf);
 		TrustAnchor anchor = new(root.Certificate.Subject.Span, root.Certificate.PublicKeyInfo);
 		using TrustAnchorCertificateValidator certificates = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
 		using TrustAnchorCertificateValidator anchors = new([anchor, new TrustAnchor(root.Certificate.Subject.Span, root.Certificate.PublicKeyInfo)], SignatureKey.ImportSubjectPublicKeyInfo);
@@ -1160,7 +1148,8 @@ public class TrustAnchorCertificateValidatorTest
 			await AssertValid(longAgo, early);
 			await Assert.That(carried.IsValid).IsFalse();
 			await Assert.That(carried.TrustAnchor).IsNull();
-			await Assert.That(anchors.TrustAnchorSubjects is [var subject] && subject.Span.SequenceEqual(root.Name)).IsTrue();
+			ReadOnlyMemory<byte> subject = await Assert.That(anchors.TrustAnchorSubjects).HasSingleItem();
+			await Assert.That(subject).IsEquivalentTo(root.Name, CollectionOrdering.Matching);
 			await Assert.That(p384.TrustAnchorSubjects).IsEmpty();
 		}
 
@@ -1310,12 +1299,12 @@ public class TrustAnchorCertificateValidatorTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(ofCertificate.Certificate).IsSameReferenceAs(root.Certificate);
-			await Assert.That(ofCertificate.Subject.Span.SequenceEqual(root.Name)).IsTrue();
+			await Assert.That(ofCertificate.Subject).IsEquivalentTo(root.Name, CollectionOrdering.Matching);
 			await Assert.That(ofCertificate.PublicKeyInfo).IsSameReferenceAs(key);
 			await Assert.That(ofName.Certificate).IsNull();
-			await Assert.That(ofName.Subject.Span.SequenceEqual(root.Name)).IsTrue();
+			await Assert.That(ofName.Subject).IsEquivalentTo(root.Name, CollectionOrdering.Matching);
 			await Assert.That(ofName.PublicKeyInfo).IsSameReferenceAs(key);
-			await Assert.That(() => new TrustAnchor(null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => new TrustAnchor(null!)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(() => new TrustAnchor(root.Name, null!)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(() => new TrustAnchor([0x30, 0x00], key)).ThrowsExactly<ArgumentException>().WithParameterName("subject");
 			await Assert.That(() => new TrustAnchor([0x05, 0x00], key)).ThrowsExactly<ArgumentException>().WithParameterName("subject");
@@ -1478,7 +1467,7 @@ public class TrustAnchorCertificateValidatorTest
 		byte[] keyInfo = ExportSubjectPublicKeyInfo(key);
 		byte[] name = Name("CN=Intermediate");
 		Certificate[] expired = [.. Enumerable.Range(0, count).Select(i => root.Issue(new Template { SerialNumber = [(byte)(i + 2)], Subject = name, SubjectPublicKeyInfo = keyInfo, NotBefore = Now.AddDays(-2), NotAfter = Now.AddDays(-1), Extensions = [.. CaExtensions(keyInfo), AuthorityKeyIdentifier(root.KeyIdentifier)] }))];
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames("example.com"), AuthorityKeyIdentifier(KeyIdentifierOf(keyInfo))] }, name, key, SignatureAlgorithm.EcdsaSha256);
+		Certificate leaf = Sign(LeafTemplate(AuthorityKeyIdentifier(KeyIdentifierOf(keyInfo))), name, key, SignatureAlgorithm.EcdsaSha256);
 
 		CertificateValidationResult result = await Validate([root.Certificate], [leaf, .. expired]);
 
@@ -1499,7 +1488,7 @@ public class TrustAnchorCertificateValidatorTest
 		Template expired = new() { Subject = name, SubjectPublicKeyInfo = keyInfo, NotBefore = Now.AddDays(-2), NotAfter = Now.AddDays(-1), Extensions = CaExtensions(keyInfo) };
 		Certificate ofFirst = first.Issue(expired);
 		Certificate ofSecond = second.Issue(expired);
-		Certificate leaf = Sign(new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(EcdsaP256.GenerateKey()), Extensions = [SubjectAlternativeNames(names)] }, name, key, SignatureAlgorithm.EcdsaSha256);
+		Certificate leaf = Sign(LeafTemplate() with { Extensions = [SubjectAlternativeNames(names)] }, name, key, SignatureAlgorithm.EcdsaSha256);
 
 		using (Assert.Multiple())
 		{
@@ -1599,14 +1588,14 @@ public class TrustAnchorCertificateValidatorTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => new TrustAnchorCertificateValidator((Certificate[])null!, SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentNullException>();
-			await Assert.That(() => new TrustAnchorCertificateValidator((TrustAnchor[])null!, SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentNullException>();
-			await Assert.That(() => new TrustAnchorCertificateValidator((TrustAnchor[])[], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
-			await Assert.That(() => new TrustAnchorCertificateValidator((TrustAnchor[])[null!], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
+			await Assert.That(static () => new TrustAnchorCertificateValidator((Certificate[])null!, SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => new TrustAnchorCertificateValidator((TrustAnchor[])null!, SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => new TrustAnchorCertificateValidator((TrustAnchor[])[], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
+			await Assert.That(static () => new TrustAnchorCertificateValidator((TrustAnchor[])[null!], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
 			await Assert.That(() => new TrustAnchorCertificateValidator([root.Certificate], null!)).ThrowsExactly<ArgumentNullException>();
-			await Assert.That(() => new TrustAnchorCertificateValidator(Unenumerable(), null!)).ThrowsExactly<ArgumentNullException>().WithParameterName("importPublicKey");
-			await Assert.That(() => new TrustAnchorCertificateValidator((Certificate[])[], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
-			await Assert.That(() => new TrustAnchorCertificateValidator((Certificate[])[null!], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
+			await Assert.That(static () => new TrustAnchorCertificateValidator(Unenumerable(), null!)).ThrowsExactly<ArgumentNullException>().WithParameterName("importPublicKey");
+			await Assert.That(static () => new TrustAnchorCertificateValidator((Certificate[])[], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
+			await Assert.That(static () => new TrustAnchorCertificateValidator((Certificate[])[null!], SignatureKey.ImportSubjectPublicKeyInfo)).ThrowsExactly<ArgumentException>().WithParameterName("trustAnchors");
 			await Assert.That(async () => await validator.ValidateAsync(null!)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(validator.MaxPathLength).IsEqualTo(8);
 			await Assert.That(validator.AlgorithmPolicy).IsSameReferenceAs(CertificateAlgorithmPolicy.Default);
@@ -1746,19 +1735,6 @@ public class TrustAnchorCertificateValidatorTest
 		return Sign(template, issuer.Name, certificate.SignatureAlgorithm.Encoded.ToArray(), _ => certificate.Signature.ToArray());
 	}
 
-	// The certificate with the last byte of its signature changed.
-	private static Certificate Tamper(Certificate certificate)
-	{
-		byte[] encoded = certificate.Encoded.ToArray();
-		encoded[^1] ^= 0x01;
-		return Certificate.Decode(encoded);
-	}
-
-	private static Certificate WithBrokenSignature(Certificate certificate)
-	{
-		return Tamper(certificate);
-	}
-
 	// A trust anchor that ends no valid path is not named for certificate_authorities: one whose key the importer does not import, and one whose key the policy refuses.
 	// Neither is one whose key is of a type that IssuerKeyAlgorithms does not have, which issues no certificate of a valid path.
 	[Test]
@@ -1766,7 +1742,7 @@ public class TrustAnchorCertificateValidatorTest
 	{
 		using Authority usable = Authority.CreateRoot("CN=Usable");
 		using Authority unimported = Authority.CreateRoot("CN=Unimported");
-		using RSA rsa = CreateRsa();
+		using RSA rsa = RsaTestUtils.CreateBclKey();
 		Certificate rsaRoot = RsaSelfSigned(rsa);
 		byte[] unimportedKey = unimported.Certificate.PublicKeyInfo.Encoded.ToArray();
 		using TrustAnchorCertificateValidator strict = new([unimported.Certificate, rsaRoot, usable.Certificate], subjectPublicKeyInfo => subjectPublicKeyInfo.SequenceEqual(unimportedKey) ? throw new NotSupportedException("Not this key.") : SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo))
@@ -1787,16 +1763,16 @@ public class TrustAnchorCertificateValidatorTest
 
 	private static Authority RsaRoot(int bits, SignatureAlgorithm algorithm)
 	{
-		RSA key = CreateRsa(bits);
+		RSA key = RsaTestUtils.CreateBclKey(bits);
 		return new Authority(Name("CN=RSA root"), new PlatformRsaKey(key, [algorithm]), RsaSelfSigned(key, algorithm), algorithm);
 	}
 
-	internal static Certificate RsaSelfSigned(RSA key, SignatureAlgorithm algorithm = SignatureAlgorithm.RsaPkcs1Sha256, CertificateExtension[]? more = null)
+	private static Certificate RsaSelfSigned(RSA key, SignatureAlgorithm algorithm = SignatureAlgorithm.RsaPkcs1Sha256)
 	{
-		(HashAlgorithmName hash, RSASignaturePadding padding) = RsaParametersOf(algorithm);
+		(HashAlgorithmName hash, RSASignaturePadding padding, _) = RsaTestUtils.ParametersOf(algorithm);
 		byte[] name = Name(key.KeySize is 1024 ? "CN=Weak" : "CN=RSA root");
 		byte[] subjectPublicKeyInfo = key.ExportSubjectPublicKeyInfo();
-		Template template = new() { Subject = name, SubjectPublicKeyInfo = subjectPublicKeyInfo, Extensions = [.. CaExtensions(subjectPublicKeyInfo), .. more ?? []] };
+		Template template = new() { Subject = name, SubjectPublicKeyInfo = subjectPublicKeyInfo, Extensions = CaExtensions(subjectPublicKeyInfo) };
 		return Sign(template, name, AlgorithmIdentifier.FromSignatureAlgorithm(algorithm).Encoded.ToArray(), tbs => key.SignData(tbs, hash, padding));
 	}
 
@@ -1819,33 +1795,5 @@ public class TrustAnchorCertificateValidatorTest
 		}
 
 		return key;
-	}
-
-	private static byte[] RsaSubjectPublicKeyInfo(byte[] modulus, byte[] exponent)
-	{
-		AsnWriter key = new(AsnEncodingRules.DER);
-
-		using (key.PushSequence())
-		{
-			key.WriteIntegerUnsigned(modulus);
-			key.WriteIntegerUnsigned(exponent);
-		}
-
-		AsnWriter writer = new(AsnEncodingRules.DER);
-
-		using (writer.PushSequence())
-		{
-			writer.WriteEncodedValue(Sequence(Oid("1.2.840.113549.1.1.1"), [0x05, 0x00]));
-			writer.WriteBitString(key.Encode());
-		}
-
-		return writer.Encode();
-	}
-
-	// An odd number of the given bit length, as the modulus of a key that is never used.
-	private static byte[] OddInteger(int bits)
-	{
-		BigInteger value = BigInteger.One << bits - 1 | BigInteger.One;
-		return value.ToByteArray(isUnsigned: true, isBigEndian: true);
 	}
 }

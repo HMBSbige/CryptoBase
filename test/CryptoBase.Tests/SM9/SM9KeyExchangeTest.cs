@@ -148,7 +148,7 @@ public class SM9KeyExchangeTest
 		{
 			await Assert.That(SM9KeyExchange.EphemeralPublicKeyLength).IsEqualTo(65);
 			await Assert.That(SM9KeyExchange.ConfirmationLength).IsEqualTo(32);
-			await Assert.That(() => SM9KeyExchange.Create(null!, Bob, SM9KeyExchangeRole.Initiator)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => SM9KeyExchange.Create(null!, Bob, SM9KeyExchangeRole.Initiator)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(() => SM9KeyExchange.Create(disposed, Alice, SM9KeyExchangeRole.Initiator)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => SM9KeyExchange.Create(a, Bob, (SM9KeyExchangeRole)2)).Throws<ArgumentOutOfRangeException>().WithParameterName("role");
 			await Assert.That(() => initiator.TryDeriveKey(ephemeral, [])).Throws<ArgumentOutOfRangeException>().WithParameterName("sharedKey");

@@ -2,11 +2,12 @@ using CryptoBase.Abstractions.Hashes;
 using CryptoBase.Hashes;
 using CryptoBase.Hashes.Blake3;
 using CryptoBase.Hashes.Sha3;
+using CryptoBase.Tests.Hashes.Sha3;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hashes;
 
-// Checks every IXof against its own one-shot HashData.
+// Checks every IXof against its own one-shot HashData, and the cSHAKE types with a function name and customization string, which every operation must keep.
 // ShakeTest, ShakeCavpTest, CShakeTest and Blake3XofTest compare that with independent oracles.
 [GenerateGenericTest(typeof(Xof<Shake128Core>))]
 [GenerateGenericTest(typeof(Xof<Shake256Core>))]
@@ -15,12 +16,19 @@ namespace CryptoBase.Tests.Hashes;
 [GenerateGenericTest(typeof(CShake256Xof))]
 public class XofContractTest<T> where T : class, IXof<T>
 {
+	private static readonly (Func<T> Create, Action<ReadOnlySpan<byte>, Span<byte>> HashData) Case = typeof(T).Name switch
+	{
+		nameof(CShake128Xof) => (static () => (T)(object)CShake128Xof.Create(CShakeTest.Name, CShakeTest.Customization), static (source, destination) => CShake128Xof.HashData(CShakeTest.Name, CShakeTest.Customization, source, destination)),
+		nameof(CShake256Xof) => (static () => (T)(object)CShake256Xof.Create(CShakeTest.Name, CShakeTest.Customization), static (source, destination) => CShake256Xof.HashData(CShakeTest.Name, CShakeTest.Customization, source, destination)),
+		_ => (T.Create, T.HashData)
+	};
+
 	[Test]
 	public async Task IncrementalMatchesHashData()
 	{
 		int block = XofContractTest.BlockLength<T>();
 		int longest = 3 * block + 11;
-		using T xof = T.Create();
+		using T xof = Case.Create();
 
 		foreach (int inputLength in (int[])[0, 1, block - 1, block, block + 1, 3 * block + 5])
 		{
@@ -31,7 +39,7 @@ public class XofContractTest<T> where T : class, IXof<T>
 			foreach (int outputLength in (int[])[0, 1, block - 1, block, block + 1, longest])
 			{
 				byte[] expected = longOutput.AsSpan(0, outputLength).ToArray();
-				await AssertWrites(expected, destination => T.HashData(source, destination));
+				await AssertWrites(expected, destination => Case.HashData(source, destination));
 
 				xof.Reset();
 				xof.Append(source);
@@ -52,7 +60,7 @@ public class XofContractTest<T> where T : class, IXof<T>
 	{
 		int block = XofContractTest.BlockLength<T>();
 		int outputLength = 4 * block + 5;
-		using T xof = T.Create();
+		using T xof = Case.Create();
 
 		foreach (int inputLength in (int[])[0, block + 1])
 		{
@@ -85,7 +93,7 @@ public class XofContractTest<T> where T : class, IXof<T>
 		byte[] first = CreateDeterministicSource(block + 3);
 		byte[] second = CreateDeterministicSource(7);
 		byte[] expected = Output(Concat(first, second), 2 * block + 5);
-		using T xof = T.Create();
+		using T xof = Case.Create();
 
 		xof.Append(first);
 		xof.Read(Span<byte>.Empty);
@@ -121,7 +129,7 @@ public class XofContractTest<T> where T : class, IXof<T>
 		int block = XofContractTest.BlockLength<T>();
 		byte[] first = CreateDeterministicSource(block - 1);
 		byte[] second = CreateDeterministicSource(2 * block + 9);
-		using T xof = T.Create();
+		using T xof = Case.Create();
 
 		xof.Append(first);
 		await AssertWrites(Output(first, 2 * block + 3), xof.GetCurrentHash);
@@ -138,7 +146,7 @@ public class XofContractTest<T> where T : class, IXof<T>
 		int block = XofContractTest.BlockLength<T>();
 		byte[] first = CreateDeterministicSource(block + 1);
 		byte[] second = CreateDeterministicSource(3);
-		using T xof = T.Create();
+		using T xof = Case.Create();
 
 		xof.Append(first);
 		await AssertWrites(Output(first, block + 7), xof.GetHashAndReset);
@@ -155,9 +163,9 @@ public class XofContractTest<T> where T : class, IXof<T>
 	[Test]
 	public async Task DisposeIsIdempotentAndFinal()
 	{
-		T absorbing = T.Create();
+		T absorbing = Case.Create();
 		absorbing.Append([1, 2, 3]);
-		T reading = T.Create();
+		T reading = Case.Create();
 		reading.Read(new byte[1]);
 
 		foreach (T xof in (T[])[absorbing, reading])
@@ -183,7 +191,7 @@ public class XofContractTest<T> where T : class, IXof<T>
 	private static byte[] Output(ReadOnlySpan<byte> source, int length)
 	{
 		byte[] output = new byte[length];
-		T.HashData(source, output);
+		Case.HashData(source, output);
 		return output;
 	}
 
@@ -206,7 +214,7 @@ public class XofContractTest
 	[Test]
 	public Task DefaultHashDataUsesIncrementalCore()
 	{
-		return AssertWrites([9, 9, 9], output => Xof<SumXofCore>.HashData([3, 5], output));
+		return AssertWrites([9, 9, 9], static output => Xof<SumXofCore>.HashData([3, 5], output));
 	}
 
 	private struct SumXofCore : IXofCore<SumXofCore>

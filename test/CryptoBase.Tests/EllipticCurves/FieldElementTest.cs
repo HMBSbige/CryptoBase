@@ -1,4 +1,5 @@
 using System.Numerics;
+using static CryptoBase.Tests.EllipticCurves.ECTestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
@@ -70,8 +71,8 @@ public class FieldElementTest
 
 		for (int i = 0; i < 2 * RandomCount; ++i)
 		{
-			BigInteger left = modulus.RandomBelow(random, m);
-			BigInteger right = modulus.RandomBelow(random, m);
+			BigInteger left = ECReference.RandomBelow(random, m);
+			BigInteger right = ECReference.RandomBelow(random, m);
 
 			BigInteger u = modulus.Reduce(left * right);
 			below += u < m ? 1 : 0;
@@ -106,7 +107,7 @@ public class FieldElementTest
 		{
 			for (int i = 0; i < 8; ++i)
 			{
-				BigInteger y = i < 4 ? m - 1 - i : modulus.RandomBelow(random, m);
+				BigInteger y = i < 4 ? m - 1 - i : ECReference.RandomBelow(random, m);
 				BigInteger x = u * r % m * BigInteger.ModPow(y, m - 2, m) % m;
 
 				if (x * y <= (u - m) * r)
@@ -202,7 +203,7 @@ public class FieldElementTest
 
 		for (int i = 0; i < RandomCount; ++i)
 		{
-			rejected.Add(m + modulus.RandomBelow(random, limit - m));
+			rejected.Add(m + ECReference.RandomBelow(random, limit - m));
 		}
 
 		foreach (BigInteger value in rejected.Where(value => value < limit))
@@ -229,8 +230,8 @@ public class FieldElementTest
 
 		for (int i = 0; i < RandomCount; ++i)
 		{
-			values.Add(modulus.RandomBelow(random, limit));
-			values.Add(m + modulus.RandomBelow(random, limit - m));
+			values.Add(ECReference.RandomBelow(random, limit));
+			values.Add(m + ECReference.RandomBelow(random, limit - m));
 		}
 
 		values.RemoveWhere(value => value >= limit);
@@ -269,8 +270,8 @@ public class FieldElementTest
 
 		for (int i = 0; i < 16; ++i)
 		{
-			BigInteger left = modulus.PatternedValue(random);
-			BigInteger right = modulus.RandomBelow(random, modulus.Modulus);
+			BigInteger left = PatternedBelow(random, modulus.Modulus);
+			BigInteger right = ECReference.RandomBelow(random, modulus.Modulus);
 
 			foreach (ResultAliasing aliasing in (ResultAliasing[])[ResultAliasing.Left, ResultAliasing.Right])
 			{
@@ -365,8 +366,8 @@ public class FieldElementTest
 
 		for (int i = 0; i < RandomCount; ++i)
 		{
-			yield return (modulus.RandomBelow(random, modulus.Modulus), modulus.RandomBelow(random, modulus.Modulus));
-			yield return (modulus.PatternedValue(random), modulus.PatternedValue(random));
+			yield return (ECReference.RandomBelow(random, modulus.Modulus), ECReference.RandomBelow(random, modulus.Modulus));
+			yield return (PatternedBelow(random, modulus.Modulus), PatternedBelow(random, modulus.Modulus));
 		}
 	}
 
@@ -381,8 +382,8 @@ public class FieldElementTest
 
 		for (int i = 0; i < randomCount; ++i)
 		{
-			yield return modulus.RandomBelow(random, modulus.Modulus);
-			yield return modulus.PatternedValue(random);
+			yield return ECReference.RandomBelow(random, modulus.Modulus);
+			yield return PatternedBelow(random, modulus.Modulus);
 		}
 	}
 }

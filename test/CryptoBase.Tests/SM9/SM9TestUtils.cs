@@ -102,7 +102,7 @@ internal static class SM9TestUtils
 
 	public static bool IsZero(in SM9AffinePoint<SM9Fp2> point)
 	{
-		return ((BigInteger[])[SM9EllipticCurveTestUtils.RawValue(point.X.A0), SM9EllipticCurveTestUtils.RawValue(point.X.A1), SM9EllipticCurveTestUtils.RawValue(point.Y.A0), SM9EllipticCurveTestUtils.RawValue(point.Y.A1)]).All(static value => value.IsZero);
+		return SM9EllipticCurveTestUtils.RawValue(point.X.A0).IsZero && SM9EllipticCurveTestUtils.RawValue(point.X.A1).IsZero && SM9EllipticCurveTestUtils.RawValue(point.Y.A0).IsZero && SM9EllipticCurveTestUtils.RawValue(point.Y.A1).IsZero;
 	}
 
 	public static byte[] ExportPublicKey(SM9SignatureMasterKey key)

@@ -65,14 +65,14 @@ public class WycheproofRsaTest
 		["rsa_signature_8192_sha512_test.json"] = ["MissingNull"],
 	};
 
-	public static IEnumerable<Func<string>> AcceptableFlagFiles()
+	public static IEnumerable<string> AcceptableFlagFiles()
 	{
-		return AcceptableFlags.Keys.Select(static fileName => (Func<string>)(() => fileName));
+		return AcceptableFlags.Keys;
 	}
 
-	public static IEnumerable<Func<string>> OtherHashFileNames()
+	public static IEnumerable<string> OtherHashFileNames()
 	{
-		return OtherHashFiles.Select(static fileName => (Func<string>)(() => fileName));
+		return OtherHashFiles;
 	}
 
 	public static IEnumerable<Func<RsaSignatureTestVector>> PssVectors()

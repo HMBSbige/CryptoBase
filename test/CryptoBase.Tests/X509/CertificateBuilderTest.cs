@@ -87,7 +87,7 @@ internal sealed class CertificateBuilderTest
 	{
 		foreach (bool platformKey in (bool[])[false, true])
 		{
-			foreach (SignatureAlgorithm algorithm in RsaAlgorithms)
+			foreach (SignatureAlgorithm algorithm in RsaTestUtils.Algorithms)
 			{
 				yield return () => (algorithm, platformKey);
 			}
@@ -99,7 +99,7 @@ internal sealed class CertificateBuilderTest
 	[MethodDataSource(nameof(RsaSigningCases))]
 	public async Task TheBclAcceptsRsaCertificates(SignatureAlgorithm algorithm, bool platformKey)
 	{
-		using ISignatureKey key = platformKey ? new PlatformRsaKey(CreateRsa()) : RsaTestUtils.ImportKey();
+		using ISignatureKey key = platformKey ? new PlatformRsaKey(RsaTestUtils.CreateBclKey()) : RsaTestUtils.ImportKey();
 		CertificateBuilder builder = new(Name("CN=rsa.example"));
 		builder.Extensions.Add(new CertificateExtension("2.5.29.19", true, new X509BasicConstraintsExtension(true, false, 0, true).RawData));
 		builder.Extensions.Add(new CertificateExtension("2.5.29.17", false, SubjectAlternativeName("rsa.example").RawData));
@@ -107,12 +107,10 @@ internal sealed class CertificateBuilderTest
 		Certificate certificate = Certificate.Decode(builder.CreateSelfSigned(key, algorithm, Now.AddDays(-1), Now.AddDays(1)).Encoded.Span);
 		using PlatformRsaKey platformPublicKey = PlatformRsaKey.ImportSubjectPublicKeyInfo(certificate.PublicKeyInfo.Encoded.Span);
 		using RsaKey publicKey = RsaKey.ImportSubjectPublicKeyInfo(certificate.PublicKeyInfo.Encoded.Span);
-		byte[] tamperedEncoding = certificate.Encoded.ToArray();
-		tamperedEncoding[^1] ^= 1;
-		Certificate tampered = Certificate.Decode(tamperedEncoding);
+		Certificate tampered = Tampered(certificate);
 		using X509Certificate2 loaded = X509CertificateLoader.LoadCertificate(certificate.Encoded.Span);
 		using RSA? bclKey = loaded.GetRSAPublicKey();
-		(HashAlgorithmName hash, RSASignaturePadding padding) = RsaParametersOf(algorithm);
+		(HashAlgorithmName hash, RSASignaturePadding padding, _) = RsaTestUtils.ParametersOf(algorithm);
 		(bool built, string status) = BuildTrustingItself(loaded);
 
 		using (Assert.Multiple())
@@ -134,7 +132,7 @@ internal sealed class CertificateBuilderTest
 	[Test]
 	public async Task RsaKeysSignOnlyWithTheirAlgorithms()
 	{
-		using PlatformRsaKey pkcs1Only = new(CreateRsa(), [SignatureAlgorithm.RsaPkcs1Sha256]);
+		using PlatformRsaKey pkcs1Only = new(RsaTestUtils.CreateBclKey(), [SignatureAlgorithm.RsaPkcs1Sha256]);
 		using PlatformRsaKey publicOnly = PlatformRsaKey.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(pkcs1Only));
 		CertificateBuilder builder = new(Name("CN=RSA"));
 
@@ -164,9 +162,9 @@ internal sealed class CertificateBuilderTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(RsaAlgorithms.Where(key.Supports)).IsEquivalentTo(expected, CollectionOrdering.Matching);
+			await Assert.That(RsaTestUtils.Algorithms.Where(key.Supports)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 
-			foreach (SignatureAlgorithm algorithm in RsaAlgorithms)
+			foreach (SignatureAlgorithm algorithm in RsaTestUtils.Algorithms)
 			{
 				if (!expected.Contains(algorithm))
 				{
@@ -180,8 +178,8 @@ internal sealed class CertificateBuilderTest
 
 				await Assert.That(certificate.PublicKeyInfo.Algorithm.Encoded).IsEquivalentTo(identifier, CollectionOrdering.Matching).Because(algorithm.ToString());
 				await Assert.That(certificate.PublicKeyInfo.Encoded).IsEquivalentTo(ExportSubjectPublicKeyInfo(key), CollectionOrdering.Matching).Because(algorithm.ToString());
-				await Assert.That(RsaAlgorithms.Where(publicKey.Supports)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because(algorithm.ToString());
-				await Assert.That(RsaAlgorithms.Where(platformPublicKey.Supports)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because(algorithm.ToString());
+				await Assert.That(RsaTestUtils.Algorithms.Where(publicKey.Supports)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because(algorithm.ToString());
+				await Assert.That(RsaTestUtils.Algorithms.Where(platformPublicKey.Supports)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because(algorithm.ToString());
 				await Assert.That(certificate.VerifySignature(publicKey)).IsTrue().Because(algorithm.ToString());
 				await Assert.That(certificate.VerifySignature(platformPublicKey)).IsTrue().Because(algorithm.ToString());
 			}
@@ -379,7 +377,7 @@ internal sealed class CertificateBuilderTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(extension.Value).IsEquivalentTo((byte[])[0x30, 0x00], CollectionOrdering.Matching);
-			await Assert.That(() => new CertificateExtension(null!, false, [])).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => new CertificateExtension(null!, false, [])).ThrowsExactly<ArgumentNullException>();
 
 			foreach (string oid in (string[])["", "2", "2.5.", "x.1", "3.1"])
 			{

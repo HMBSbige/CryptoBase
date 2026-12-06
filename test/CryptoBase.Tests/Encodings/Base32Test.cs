@@ -14,20 +14,20 @@ public class Base32Test
 	}
 
 	[Test]
-	[Arguments(false, @"", @"")]
-	[Arguments(false, @"f", @"MY======")]
-	[Arguments(false, @"fo", @"MZXQ====")]
-	[Arguments(false, @"foo", @"MZXW6===")]
-	[Arguments(false, @"foob", @"MZXW6YQ=")]
-	[Arguments(false, @"fooba", @"MZXW6YTB")]
-	[Arguments(false, @"foobar", @"MZXW6YTBOI======")]
-	[Arguments(true, @"", @"")]
-	[Arguments(true, @"f", @"CO======")]
-	[Arguments(true, @"fo", @"CPNG====")]
-	[Arguments(true, @"foo", @"CPNMU===")]
-	[Arguments(true, @"foob", @"CPNMUOG=")]
-	[Arguments(true, @"fooba", @"CPNMUOJ1")]
-	[Arguments(true, @"foobar", @"CPNMUOJ1E8======")]
+	[Arguments(false, "", "")]
+	[Arguments(false, "f", "MY======")]
+	[Arguments(false, "fo", "MZXQ====")]
+	[Arguments(false, "foo", "MZXW6===")]
+	[Arguments(false, "foob", "MZXW6YQ=")]
+	[Arguments(false, "fooba", "MZXW6YTB")]
+	[Arguments(false, "foobar", "MZXW6YTBOI======")]
+	[Arguments(true, "", "")]
+	[Arguments(true, "f", "CO======")]
+	[Arguments(true, "fo", "CPNG====")]
+	[Arguments(true, "foo", "CPNMU===")]
+	[Arguments(true, "foob", "CPNMUOG=")]
+	[Arguments(true, "fooba", "CPNMUOJ1")]
+	[Arguments(true, "foobar", "CPNMUOJ1E8======")]
 	public async Task Rfc4648VectorsRoundTrip(bool hex, string originExpected, string base32Expected)
 	{
 		byte[] origin = Encoding.UTF8.GetBytes(originExpected);
@@ -53,7 +53,7 @@ public class Base32Test
 	public async Task FourByteTailAcceptsEveryCanonicalTrailingValue([Matrix((byte)0x40, (byte)0x41, (byte)0x42, (byte)0x43)] byte lastByte, [Matrix] bool omitPadding)
 	{
 		Base32Encoding encoding = Rfc4648Encoding(false, omitPadding);
-		byte[] source = { 0, 0, 0, lastByte };
+		byte[] source = [0, 0, 0, lastByte];
 		char[] encodedChars = new char[encoding.GetEncodedLength(source.Length)];
 		byte[] decodedChars = new byte[Base32Encoding.GetMaxDecodedLength(encodedChars.Length)];
 		await Assert.That(encoding.EncodeToChars(source, encodedChars, out _, out _)).IsEqualTo(OperationStatus.Done);

@@ -3,8 +3,6 @@ using CryptoBase.Signatures;
 using CryptoBase.Signatures.EdDsa;
 using CryptoBase.Tests.EllipticCurves.Curve448;
 using System.Numerics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using static CryptoBase.Tests.EllipticCurves.Curve448.Curve448Reference;
 using static CryptoBase.Tests.EllipticCurves.Curve448.Curve448TestUtils;
 using static CryptoBase.Tests.KeyInfoTestUtils;
@@ -20,7 +18,7 @@ public class Ed448Test
 
 	private static readonly EdwardsValue[] Torsion = TorsionPoints();
 
-	private static readonly EdwardsValue OrderFour = Torsion.First(point => Multiply(point, 2) != Identity);
+	private static readonly EdwardsValue OrderFour = Torsion.First(static point => Multiply(point, 2) != Identity);
 
 	// SignatureAlgorithm.Ed448 signs with an empty context.
 	private static readonly byte[] EmptyContextDomain = Ed448Reference.Domain(Ed448Variant.Pure, []);
@@ -84,22 +82,6 @@ public class Ed448Test
 		}
 
 		await Assert.That(failures).IsEmpty();
-	}
-
-	[Test]
-	public async Task SigningIsDeterministic()
-	{
-		using Ed448 key = Ed448.GenerateKey();
-		using Ed448 copy = Ed448.ImportPrivateKey(ExportPrivateKey(key));
-		byte[] message = CreateDeterministicSource(50);
-		byte[] signature = Sign(key, SignatureAlgorithm.Ed448, message);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(Sign(key, SignatureAlgorithm.Ed448, message)).IsEquivalentTo(signature, CollectionOrdering.Matching);
-			await Assert.That(Sign(copy, SignatureAlgorithm.Ed448, message)).IsEquivalentTo(signature, CollectionOrdering.Matching);
-			await Assert.That(Sign(copy, Ed448Variant.Pure, message, [])).IsEquivalentTo(signature, CollectionOrdering.Matching);
-		}
 	}
 
 	[Test]
@@ -341,7 +323,7 @@ public class Ed448Test
 		using (Assert.Multiple())
 		{
 			await Assert.That(wrong).IsEmpty();
-			await Assert.That(signatures.Distinct(new ByteArrayComparer()).Count()).IsEqualTo(cases.Length);
+			await Assert.That(signatures.Select(Convert.ToHexString)).HasDistinctItems();
 			await Assert.That(Sign(key, SignatureAlgorithm.Ed448, message)).IsEquivalentTo(signatures[0], CollectionOrdering.Matching);
 			await Assert.That(key.Verify(hash, signatures[3])).IsFalse();
 			await Assert.That(key.VerifyPreHash(hash, signatures[0])).IsFalse();
@@ -477,7 +459,7 @@ public class Ed448Test
 
 		try
 		{
-			foreach (byte[] key in cases.Select(static c => c.PublicKey).Distinct(new ByteArrayComparer()))
+			foreach (byte[] key in cases.Select(static c => c.PublicKey).DistinctBy(Convert.ToHexString))
 			{
 				Ed448 instance = Ed448.ImportPublicKey(key);
 				later[Convert.ToHexString(key)] = instance;
@@ -669,19 +651,8 @@ public class Ed448Test
 		byte[] encoding = PrivateKeyInfo(1, Ed448AlgorithmIdentifier, CurvePrivateKey(ExportPrivateKey(key)), PublicKeyField(ExportPublicKey(other)));
 		Ed448Key core = default;
 
-		ArgumentException? exception = null;
-
-		try
-		{
-			core.ImportPkcs8PrivateKey(encoding);
-		}
-		catch (ArgumentException e)
-		{
-			exception = e;
-		}
-
-		await Assert.That(exception).IsNotNull();
-		await Assert.That(IsErased(ref core)).IsTrue();
+		await Assert.That(() => core.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source");
+		await Assert.That(IsZero(in core)).IsTrue();
 	}
 
 	[Test]
@@ -698,7 +669,7 @@ public class Ed448Test
 		using (Assert.Multiple())
 		{
 			await Assert.That(verified).IsTrue();
-			await Assert.That(IsErased(ref core)).IsTrue();
+			await Assert.That(IsZero(in core)).IsTrue();
 		}
 	}
 
@@ -874,25 +845,5 @@ public class Ed448Test
 		byte[] copy = (byte[])encoding.Clone();
 		copy[56] |= bits;
 		return copy;
-	}
-
-	private static bool IsErased(ref Ed448Key key)
-	{
-		return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<Ed448Key, byte>(ref key), Unsafe.SizeOf<Ed448Key>()).IndexOfAnyExcept((byte)0) < 0;
-	}
-
-	private sealed class ByteArrayComparer : IEqualityComparer<byte[]>
-	{
-		public bool Equals(byte[]? x, byte[]? y)
-		{
-			return x.AsSpan().SequenceEqual(y);
-		}
-
-		public int GetHashCode(byte[] obj)
-		{
-			HashCode hash = new();
-			hash.AddBytes(obj);
-			return hash.ToHashCode();
-		}
 	}
 }

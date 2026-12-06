@@ -69,7 +69,7 @@ public class Sha3CavpTest
 		return VerifyMonteCarlo<Sha3_512Core>("SHA3_512Monte.rsp");
 	}
 
-	// Guards the embedding and sampling: ShortMsg covers every length from 0 to the rate, and Monte holds the seed and its checkpoints.
+	// Guards the embedding and sampling: ShortMsg covers every length from 0 to the rate. VerifyMonteCarlo checks the checkpoints of Monte.
 	[Test]
 	[Arguments("SHA3_224ShortMsg.rsp", 145)]
 	[Arguments("SHA3_256ShortMsg.rsp", 137)]
@@ -79,10 +79,6 @@ public class Sha3CavpTest
 	[Arguments("SHA3_256LongMsg.rsp", 14)]
 	[Arguments("SHA3_384LongMsg.rsp", 14)]
 	[Arguments("SHA3_512LongMsg.rsp", 14)]
-	[Arguments("SHA3_224Monte.rsp", MonteCarloCheckpoints + 1)]
-	[Arguments("SHA3_256Monte.rsp", MonteCarloCheckpoints + 1)]
-	[Arguments("SHA3_384Monte.rsp", MonteCarloCheckpoints + 1)]
-	[Arguments("SHA3_512Monte.rsp", MonteCarloCheckpoints + 1)]
 	public async Task FilesHaveAllRecords(string fileName, int expectedCount)
 	{
 		await Assert.That(CavpRspFile.Load(fileName).Records).Count().IsEqualTo(expectedCount);

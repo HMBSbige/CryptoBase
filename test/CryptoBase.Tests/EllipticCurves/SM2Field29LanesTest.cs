@@ -39,9 +39,7 @@ public class SM2Field29LanesTest
 	public async Task EveryFieldIsListed()
 	{
 		SkipUnlessJit();
-		Type[] implementations = typeof(ISM2Field29Lanes<>).Assembly.GetTypes().Where(static type => type is { IsInterface: false, IsAbstract: false } && type.GetInterfaces().Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISM2Field29Lanes<>))).ToArray();
-
-		await Assert.That(SM2Field29LanesCase.All().Select(static field => field.FieldType)).IsEquivalentTo(implementations);
+		await Assert.That(SM2Field29LanesCase.All().Select(static field => field.FieldType)).IsEquivalentTo(ImplementationsOf(typeof(ISM2Field29Lanes<>)));
 	}
 
 	[Test]
@@ -122,7 +120,7 @@ public class SM2Field29LanesTest
 		{
 			int bits = 29 + i % 4;
 			values.Add([.. Enumerable.Range(0, LimbCount).Select(_ => Math.Min((ulong)random.NextInt64() & (1UL << bits) - 1, largest))]);
-			values.Add(Split(RandomBelow(random, P)));
+			values.Add(Split(ECReference.RandomBelow(random, P)));
 		}
 
 		return values;
@@ -176,13 +174,6 @@ public class SM2Field29LanesTest
 		return remainder.Sign < 0 ? remainder + P : remainder;
 	}
 
-	private static BigInteger RandomBelow(Random random, BigInteger bound)
-	{
-		byte[] bytes = new byte[bound.GetByteCount(isUnsigned: true) + 8];
-		random.NextBytes(bytes);
-		return new BigInteger(bytes, isUnsigned: true) % bound;
-	}
-
 	private static TField FromLanes<TField>(ulong[][] lanes) where TField : unmanaged, ISM2Field29Lanes<TField>
 	{
 		TField value = default;
@@ -214,7 +205,7 @@ public class SM2Field29LanesTest
 
 	private static string Show(ulong[] limbs)
 	{
-		return string.Join(":", limbs.Select(static limb => limb.ToString("X")));
+		return string.Join(':', limbs.Select(static limb => limb.ToString("X")));
 	}
 
 	// A Montgomery product: x·y/2^261 mod p, limbs 0 and 1 below 2^29, limbs 2 to 7 below 2^29 + 65, and a value below x·y/2^261 + p + 2^226.
@@ -408,7 +399,7 @@ public class SM2Field29LanesTest
 
 			for (int i = 0; i < RandomCount; ++i)
 			{
-				values.Add(Split(RandomBelow(random, 2 * P)));
+				values.Add(Split(ECReference.RandomBelow(random, 2 * P)));
 			}
 
 			List<ulong[][]> lanes = Lanes(laneCount, values, 1);
@@ -522,7 +513,7 @@ public class SM2Field29LanesTest
 			}
 
 			Random random = new(5);
-			BigInteger[] coordinates = [0, 1, P - 1, (BigInteger.One << 255) + 12345, .. Enumerable.Range(0, 2 * laneCount + 4).Select(_ => RandomBelow(random, P))];
+			BigInteger[] coordinates = [0, 1, P - 1, (BigInteger.One << 255) + 12345, .. Enumerable.Range(0, 2 * laneCount + 4).Select(_ => ECReference.RandomBelow(random, P))];
 
 			for (int start = 0; start + 2 * laneCount <= coordinates.Length; start += 2)
 			{
@@ -554,7 +545,7 @@ public class SM2Field29LanesTest
 
 			for (int i = 0; i < 2 * RandomCount; ++i)
 			{
-				reduced.Add(Split(RandomBelow(random, 2 * P)));
+				reduced.Add(Split(ECReference.RandomBelow(random, 2 * P)));
 			}
 
 			foreach (ulong[] limbs in reduced)
@@ -574,7 +565,7 @@ public class SM2Field29LanesTest
 
 			if (packedValue != expected || packedLimbs.Take(4).Any(static limb => limb >= 1UL << 52) || packed.L4 >= 1UL << 49)
 			{
-				failures.Add($"ToField52 of {Show(LaneLimbs(in value, 0))}: {string.Join(":", packedLimbs.Select(static limb => limb.ToString("X")))}");
+				failures.Add($"ToField52 of {Show(LaneLimbs(in value, 0))}: {string.Join(':', packedLimbs.Select(static limb => limb.ToString("X")))}");
 			}
 		}
 
@@ -599,7 +590,7 @@ public class SM2Field29LanesTest
 
 			for (int i = 0; i < 2 * RandomCount; ++i)
 			{
-				values.Add(Split(RandomBelow(random, 2 * P)));
+				values.Add(Split(ECReference.RandomBelow(random, 2 * P)));
 			}
 
 			int laneCount = TField.LaneCount;

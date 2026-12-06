@@ -24,7 +24,7 @@ internal sealed class RsaOaepTest
 			await Assert.That(key.GetMaxOaepPlaintextLength<Sha512Core>()).IsEqualTo(126);
 			await Assert.That(shortest.ModulusLength).IsEqualTo(64);
 			await Assert.That(shortest.GetMaxOaepPlaintextLength<Sha224Core>()).IsEqualTo(6);
-			await Assert.That(() => shortest.GetMaxOaepPlaintextLength<Sha256Core>()).ThrowsExactly<NotSupportedException>();
+			await Assert.That(shortest.GetMaxOaepPlaintextLength<Sha256Core>).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => shortest.EncryptOaep<Sha256Core>([], new byte[64])).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => shortest.TryDecryptOaep<Sha256Core>(new byte[64], new byte[64], out _)).ThrowsExactly<NotSupportedException>();
 		}
@@ -85,7 +85,7 @@ internal sealed class RsaOaepTest
 			await Assert.That(() => key.TryDecryptOaep<Sha256Core>(ciphertext, destination.AsSpan(0, maxLength - 1), out _)).Throws<ArgumentException>().WithParameterName("destination");
 			await Assert.That(destination).All(static value => value is DestinationSentinel);
 			await Assert.That(() => publicKey.TryDecryptOaep<Sha256Core>(ciphertext, destination, out _)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => pssPublicKey.GetMaxOaepPlaintextLength<Sha256Core>()).ThrowsExactly<NotSupportedException>();
+			await Assert.That(pssPublicKey.GetMaxOaepPlaintextLength<Sha256Core>).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => pssPublicKey.EncryptOaep<Sha256Core>([1], destination)).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => pssPrivateKey.TryDecryptOaep<Sha256Core>(ciphertext, destination, out _)).ThrowsExactly<NotSupportedException>();
 		}
@@ -141,7 +141,7 @@ internal sealed class RsaOaepTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(() => key.ModulusLength).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.GetMaxOaepPlaintextLength<Sha256Core>()).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(key.GetMaxOaepPlaintextLength<Sha256Core>).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.EncryptOaep<Sha256Core>([], buffer)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.TryDecryptOaep<Sha256Core>(buffer, buffer, out _)).ThrowsExactly<ObjectDisposedException>();
 		}

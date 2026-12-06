@@ -21,7 +21,7 @@ namespace CryptoBase.Tests;
 internal static class DerKeyTestUtils
 {
 	// Each type creates a key of every private key form that its PKCS #8 export writes: ML-DSA and ML-KEM write a key without its seed in the expandedKey form.
-	public static readonly KeyType[] KeyTypes =
+	private static readonly KeyType[] KeyTypes =
 	[
 		Signature<MLDsa44>(MLDsaWithoutSeed<MLDsa44>),
 		Signature<MLDsa65>(MLDsaWithoutSeed<MLDsa65>),

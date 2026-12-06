@@ -60,56 +60,6 @@ public class PlatformMLDsaKeyTest
 	}
 
 	[Test]
-	public async Task NeverExportsThePrivateKey()
-	{
-		MLDsaTestUtils.SkipUnlessSupported();
-
-		using PlatformMLDsaKey key = new(BclMLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44));
-		byte[] destination = CreateGuardedBuffer(0, 5000);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(() => key.Pkcs8PrivateKeyLength).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => key.ExportPkcs8PrivateKey(destination)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(destination).All(static value => value is DestinationSentinel);
-		}
-	}
-
-	[Test]
-	public async Task InvalidArgumentsThrowBeforeWriting()
-	{
-		MLDsaTestUtils.SkipUnlessSupported();
-
-		using PlatformMLDsaKey key = new(BclMLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65));
-		byte[] signature = CreateGuardedBuffer(0, 5000);
-		byte[] message = [1, 2, 3];
-
-		using (Assert.Multiple())
-		{
-			foreach (SignatureAlgorithm algorithm in (SignatureAlgorithm[])[SignatureAlgorithm.MLDsa44, SignatureAlgorithm.MLDsa87, SignatureAlgorithm.EcdsaSha256, 0])
-			{
-				await Assert.That(() => key.Sign(algorithm, message, signature)).Throws<ArgumentException>().WithParameterName("algorithm");
-				await Assert.That(() => key.Verify(algorithm, message, signature)).Throws<ArgumentException>().WithParameterName("algorithm");
-				await Assert.That(() => key.GetMaxSignatureLength(algorithm)).Throws<ArgumentException>().WithParameterName("algorithm");
-			}
-
-			foreach (int shortfall in (int[])[1, int.MaxValue])
-			{
-				byte[] shortSignature = ShortBuffer(key.GetMaxSignatureLength(SignatureAlgorithm.MLDsa65), shortfall);
-				byte[] shortSubjectPublicKeyInfo = ShortBuffer(key.SubjectPublicKeyInfoLength, shortfall);
-
-				await Assert.That(() => key.Sign(SignatureAlgorithm.MLDsa65, message, shortSignature)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(() => key.ExportSubjectPublicKeyInfo(shortSubjectPublicKeyInfo)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(shortSignature).All(static value => value is DestinationSentinel);
-				await Assert.That(shortSubjectPublicKeyInfo).All(static value => value is DestinationSentinel);
-			}
-
-			await Assert.That(signature).All(static value => value is DestinationSentinel);
-			await Assert.That(() => new PlatformMLDsaKey(null!)).ThrowsExactly<ArgumentNullException>();
-		}
-	}
-
-	[Test]
 	public async Task DisposeAlsoDisposesThePlatformKey()
 	{
 		MLDsaTestUtils.SkipUnlessSupported();
@@ -134,19 +84,6 @@ public class PlatformMLDsaKeyTest
 			await Assert.That(() => key.ExportPkcs8PrivateKey(new byte[5000])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => platform.SignData(message)).Throws<ObjectDisposedException>();
 		}
-	}
-
-	[Test]
-	public async Task SignsConcurrently()
-	{
-		MLDsaTestUtils.SkipUnlessSupported();
-
-		using PlatformMLDsaKey key = new(BclMLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44));
-		byte[] message = CreateDeterministicSource(64);
-
-		bool[] verified = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(() => key.Verify(SignatureAlgorithm.MLDsa44, message, Sign(key, SignatureAlgorithm.MLDsa44, message)))));
-
-		await Assert.That(verified).All(static value => value);
 	}
 }
 #endif

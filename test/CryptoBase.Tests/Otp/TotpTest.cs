@@ -178,7 +178,7 @@ public class TotpTest
 		long minUnixTime = DateTimeOffset.MinValue.ToUnixTimeSeconds();
 		long maxUnixTime = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
 
-		await Assert.That(() => new TotpParameters(default)).ThrowsExactly<ArgumentException>().WithParameterName("format");
+		await Assert.That(static () => new TotpParameters(default)).ThrowsExactly<ArgumentException>().WithParameterName("format");
 		await Assert.That(() => new TotpParameters(format, 0)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("timeStepSeconds");
 		await Assert.That(() => new TotpParameters(format, -30)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("timeStepSeconds");
 		await Assert.That(() => new TotpParameters(format, 30, minUnixTime - 1)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("initialUnixTime");
@@ -186,9 +186,9 @@ public class TotpTest
 		await Assert.That(new TotpParameters(format, 1, minUnixTime).InitialUnixTime).IsEqualTo(minUnixTime);
 		await Assert.That(new TotpParameters(format, int.MaxValue, maxUnixTime).TimeStepSeconds).IsEqualTo(int.MaxValue);
 
-		await Assert.That(() => default(TotpParameters).GetTimeStep(DateTimeOffset.UnixEpoch)).ThrowsExactly<ArgumentException>();
-		await Assert.That(() => Totp<Sha1Core>.Create(Sha1Seed, default)).ThrowsExactly<ArgumentException>().WithParameterName("parameters");
-		await Assert.That(() => Totp<Sha1Core>.Create([], TotpParameters.Rfc6238)).ThrowsExactly<ArgumentException>().WithParameterName("key");
+		await Assert.That(static () => default(TotpParameters).GetTimeStep(DateTimeOffset.UnixEpoch)).ThrowsExactly<ArgumentException>();
+		await Assert.That(static () => Totp<Sha1Core>.Create(Sha1Seed, default)).ThrowsExactly<ArgumentException>().WithParameterName("parameters");
+		await Assert.That(static () => Totp<Sha1Core>.Create([], TotpParameters.Rfc6238)).ThrowsExactly<ArgumentException>().WithParameterName("key");
 	}
 
 	[Test]

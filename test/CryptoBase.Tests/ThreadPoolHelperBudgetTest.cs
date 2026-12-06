@@ -127,7 +127,7 @@ public class ThreadPoolHelperBudgetTest
 		);
 		TestHelper helper = new(budget);
 
-		await Assert.That(() => { helper.Queue(4); }).ThrowsExactly<InvalidOperationException>();
+		await Assert.That(() => helper.Queue(4)).ThrowsExactly<InvalidOperationException>();
 		int held = budget.Queued;
 		int waiting = queue.Count;
 		Start(queue, waiting);

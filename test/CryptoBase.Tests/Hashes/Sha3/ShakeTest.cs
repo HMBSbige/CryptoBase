@@ -43,17 +43,17 @@ public class ShakeTest
 		foreach (int inputLength in HashAlgorithmTestUtils.RateBlockAndPaddingLengths(rate))
 		{
 			byte[] source = CreateDeterministicSource(inputLength);
+			byte[] longExpected = KeccakReference.Sponge(source, rate, KeccakReference.ShakeDomainSeparator, 4 * rate + 5);
 
+			// Shorter output is a prefix of longer output.
 			foreach (int outputLength in OutputLengths(rate))
 			{
-				byte[] expected = KeccakReference.Sponge(source, rate, KeccakReference.ShakeDomainSeparator, outputLength);
 				byte[] destination = new byte[outputLength + 2];
 				PrepareDestination(destination);
 				HashData(securityStrength, source, destination.AsSpan(1, outputLength));
-				await AssertOutput(destination, 1, expected);
+				await AssertOutput(destination, 1, longExpected.AsSpan(0, outputLength).ToArray());
 			}
 
-			byte[] longExpected = KeccakReference.Sponge(source, rate, KeccakReference.ShakeDomainSeparator, 4 * rate + 5);
 			await Assert.That(ReadIncrementally(securityStrength, source, longExpected.Length)).IsEquivalentTo(longExpected, CollectionOrdering.Matching);
 		}
 	}

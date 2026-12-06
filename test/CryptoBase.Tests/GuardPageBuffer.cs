@@ -24,7 +24,7 @@ public sealed unsafe partial class GuardPageBuffer : IDisposable
 	private readonly nuint _guardOffset;
 	private readonly int _length;
 
-	public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+	private static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
 	public static void SkipUnlessSupported()
 	{
@@ -139,13 +139,16 @@ public sealed unsafe partial class GuardPageBuffer : IDisposable
 		}
 	}
 
+	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[LibraryImport("kernel32", SetLastError = true)]
 	private static partial void* VirtualAlloc(void* address, nuint size, uint allocationType, uint protection);
 
+	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[LibraryImport("kernel32", SetLastError = true)]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	private static partial bool VirtualProtect(void* address, nuint size, uint protection, out uint oldProtection);
 
+	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[LibraryImport("kernel32", SetLastError = true)]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	private static partial bool VirtualFree(void* address, nuint size, uint freeType);
@@ -159,6 +162,7 @@ public sealed unsafe partial class GuardPageBuffer : IDisposable
 	[LibraryImport("libc", EntryPoint = "munmap", SetLastError = true)]
 	private static partial int UnmapMemory(void* address, nuint length);
 
+	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[LibraryImport("kernel32", EntryPoint = "K32QueryWorkingSetEx", SetLastError = true)]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	private static partial bool QueryWorkingSetEx(nint process, WorkingSetExInformation* information, uint length);

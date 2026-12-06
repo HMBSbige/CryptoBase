@@ -161,7 +161,7 @@ public class SM9TowerTest
 			}
 
 			SM9Fp12.Conjugate(in ex, out SM9Fp12 conjugate);
-			Check(failures, "Conjugate", conjugate, new Fp12Value(x.C.Select((c, i) => i % 2 is 0 ? c : -c).ToArray()));
+			Check(failures, "Conjugate", conjugate, new Fp12Value(x.C.Select(static (c, i) => i % 2 is 0 ? c : -c).ToArray()));
 
 			// Results may be inputs.
 			SM9Fp12 aliased = ex;

@@ -216,13 +216,13 @@ internal sealed class Blake3Reference
 
 	private static void G(uint[] state, int a, int b, int c, int d, uint mx, uint my)
 	{
-		state[a] = state[a] + state[b] + mx;
+		state[a] += state[b] + mx;
 		state[d] = BitOperations.RotateRight(state[d] ^ state[a], 16);
-		state[c] = state[c] + state[d];
+		state[c] += state[d];
 		state[b] = BitOperations.RotateRight(state[b] ^ state[c], 12);
-		state[a] = state[a] + state[b] + my;
+		state[a] += state[b] + my;
 		state[d] = BitOperations.RotateRight(state[d] ^ state[a], 8);
-		state[c] = state[c] + state[d];
+		state[c] += state[d];
 		state[b] = BitOperations.RotateRight(state[b] ^ state[c], 7);
 	}
 

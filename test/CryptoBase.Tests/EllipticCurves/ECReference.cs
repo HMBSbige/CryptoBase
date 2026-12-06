@@ -91,7 +91,7 @@ internal sealed class ECReference(ECCurveTestVector curve)
 
 	internal CurvePoint? Negate(CurvePoint? point)
 	{
-		return point is null ? null : new CurvePoint(point.X, Mod(-point.Y));
+		return point is null ? null : point with { Y = Mod(-point.Y) };
 	}
 
 	internal CurvePoint? Add(CurvePoint? left, CurvePoint? right)

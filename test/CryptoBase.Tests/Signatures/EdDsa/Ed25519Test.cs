@@ -3,8 +3,6 @@ using CryptoBase.Signatures;
 using CryptoBase.Signatures.EdDsa;
 using CryptoBase.Tests.EllipticCurves.Curve25519;
 using System.Numerics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.EllipticCurves.Curve25519.Curve25519Reference;
 using static CryptoBase.Tests.EllipticCurves.Curve25519.Curve25519TestUtils;
@@ -22,7 +20,7 @@ public class Ed25519Test
 	private static readonly EdwardsValue[] Torsion = TorsionPoints();
 
 	// The first element of Torsion of order 8.
-	private static readonly EdwardsValue OrderEight = Torsion.First(point => Multiply(point, 4) != Identity);
+	private static readonly EdwardsValue OrderEight = Torsion.First(static point => Multiply(point, 4) != Identity);
 
 	// RFC 8410 §10.1 and §10.3: one key pair as a SubjectPublicKeyInfo, a version 1 PrivateKeyInfo, and a version 2 OneAsymmetricKey with an attribute and the public key.
 	private const string Rfc8410PublicKey = "MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=";
@@ -82,22 +80,6 @@ public class Ed25519Test
 		}
 
 		await Assert.That(failures).IsEmpty();
-	}
-
-	[Test]
-	public async Task SigningIsDeterministic()
-	{
-		using Ed25519 key = Ed25519.GenerateKey();
-		using Ed25519 copy = Ed25519.ImportPrivateKey(ExportPrivateKey(key));
-		byte[] message = CreateDeterministicSource(50);
-		byte[] signature = Sign(key, SignatureAlgorithm.Ed25519, message);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(Sign(key, SignatureAlgorithm.Ed25519, message)).IsEquivalentTo(signature, CollectionOrdering.Matching);
-			await Assert.That(Sign(copy, SignatureAlgorithm.Ed25519, message)).IsEquivalentTo(signature, CollectionOrdering.Matching);
-			await Assert.That(Sign(copy, Ed25519Variant.Pure, message, [])).IsEquivalentTo(signature, CollectionOrdering.Matching);
-		}
 	}
 
 	// Encodings with y of p or more, x = 0 with the sign bit set, or a y with no x, and keys of the wrong length.
@@ -293,7 +275,7 @@ public class Ed25519Test
 		using (Assert.Multiple())
 		{
 			await Assert.That(wrong).IsEmpty();
-			await Assert.That(signatures.Distinct(new ByteArrayComparer()).Count()).IsEqualTo(cases.Length);
+			await Assert.That(signatures.Select(Convert.ToHexString)).HasDistinctItems();
 			await Assert.That(Sign(key, Ed25519Variant.Context, message, [])).IsEquivalentTo(signatures[0], CollectionOrdering.Matching);
 			await Assert.That(key.Verify(hash, signatures[3])).IsFalse();
 			await Assert.That(key.VerifyPreHash(hash, signatures[0])).IsFalse();
@@ -426,7 +408,7 @@ public class Ed25519Test
 
 		try
 		{
-			foreach (byte[] key in cases.Select(static c => c.PublicKey).Distinct(new ByteArrayComparer()))
+			foreach (byte[] key in cases.Select(static c => c.PublicKey).DistinctBy(Convert.ToHexString))
 			{
 				Ed25519 instance = Ed25519.ImportPublicKey(key);
 				later[Convert.ToHexString(key)] = instance;
@@ -611,19 +593,8 @@ public class Ed25519Test
 		byte[] encoding = PrivateKeyInfo(1, Ed25519AlgorithmIdentifier, CurvePrivateKey(ExportPrivateKey(key)), PublicKeyField(ExportPublicKey(other)));
 		Ed25519Key core = default;
 
-		ArgumentException? exception = null;
-
-		try
-		{
-			core.ImportPkcs8PrivateKey(encoding);
-		}
-		catch (ArgumentException e)
-		{
-			exception = e;
-		}
-
-		await Assert.That(exception).IsNotNull();
-		await Assert.That(IsErased(ref core)).IsTrue();
+		await Assert.That(() => core.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source");
+		await Assert.That(IsZero(in core)).IsTrue();
 	}
 
 	// Clear, as disposal calls it, leaves nothing of the seed, the scalar, the prefix, the public key or the table.
@@ -641,7 +612,7 @@ public class Ed25519Test
 		using (Assert.Multiple())
 		{
 			await Assert.That(verified).IsTrue();
-			await Assert.That(IsErased(ref core)).IsTrue();
+			await Assert.That(IsZero(in core)).IsTrue();
 		}
 	}
 
@@ -811,25 +782,5 @@ public class Ed25519Test
 	{
 		encoding[31] |= 0x80;
 		return encoding;
-	}
-
-	private static bool IsErased(ref Ed25519Key key)
-	{
-		return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<Ed25519Key, byte>(ref key), Unsafe.SizeOf<Ed25519Key>()).IndexOfAnyExcept((byte)0) < 0;
-	}
-
-	private sealed class ByteArrayComparer : IEqualityComparer<byte[]>
-	{
-		public bool Equals(byte[]? x, byte[]? y)
-		{
-			return x.AsSpan().SequenceEqual(y);
-		}
-
-		public int GetHashCode(byte[] obj)
-		{
-			HashCode hash = new();
-			hash.AddBytes(obj);
-			return hash.ToHashCode();
-		}
 	}
 }

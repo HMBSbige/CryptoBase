@@ -11,9 +11,9 @@ public class SM2KeyExchangeTest
 	// Known-answer vectors: the static and ephemeral keys of the initiator, with the ID "Alice", and of the responder, with "Bob", and a key of 48 bytes.
 	public static IEnumerable<Func<(string Initiator, string InitiatorEphemeral, string Responder, string ResponderEphemeral, string Key)>> ExternalVectors()
 	{
-		yield return () => ("e04c3fd77408b56a648ad439f673511a2ae248def3bab26bdfc9cdbd0ae9607e", "6fe0bac5b09d3ab10f724638811c34464790520e4604e71e6cb0e5310623b5b1", "7a1136f60d2c5531447e5a3093078c2a505abf74f33aefed927ac0a5b27e7dd7", "d0233bdbb0b8a7bfe1aab66132ef06fc4efaedd5d5000692bc21185242a31f6f", "1ad809ebc56ddda532020c352e1e60b121ebeb7b4e632db4dd90a362cf844f8bba85140e30984ddb581199bf5a9dda22");
-		yield return () => ("cb5ac204b38d0e5c9fc38a467075986754018f7dbb7cbbc5b4c78d56a88a8ad8", "1681a66c02b67fdadfc53cba9b417b9499d0159435c86bb8760c3a03ae157539", "4f54b10e0d8e9e2fe5cc79893e37fd0fd990762d1372197ed92dde464b2773ef", "a2fe43dea141e9acc88226eaba8908ad17e81376c92102cb8186e8fef61a8700", "7a103ae61a30ed9df573a5febb35a9609cbed5681bcb98a8545351bf7d6824cc4635df5203712ea506e2e3c4ec9b12e7");
-		yield return () => ("ee690a34a779ab48227a2f68b062a80f92e26d82835608dd01b7452f1e4fb296", "2046c6cee085665e9f3abeba41fd38e17a26c08f2f5e8f0e1007afc0bf6a2a5d", "8ef49ea427b13cc31151e1c96ae8a48cb7919063f2d342560fb7eaaffb93d8fe", "9baf8d602e43fbae83fedb7368f98c969d378b8a647318f8cafb265296ae37de", "b18e78e5072f301399dc1f4baf2956c0ed2d5f52f19abb1705131b0865b079031259ee6c629b4faed528bcfa1c5d2cbc");
+		yield return static () => ("e04c3fd77408b56a648ad439f673511a2ae248def3bab26bdfc9cdbd0ae9607e", "6fe0bac5b09d3ab10f724638811c34464790520e4604e71e6cb0e5310623b5b1", "7a1136f60d2c5531447e5a3093078c2a505abf74f33aefed927ac0a5b27e7dd7", "d0233bdbb0b8a7bfe1aab66132ef06fc4efaedd5d5000692bc21185242a31f6f", "1ad809ebc56ddda532020c352e1e60b121ebeb7b4e632db4dd90a362cf844f8bba85140e30984ddb581199bf5a9dda22");
+		yield return static () => ("cb5ac204b38d0e5c9fc38a467075986754018f7dbb7cbbc5b4c78d56a88a8ad8", "1681a66c02b67fdadfc53cba9b417b9499d0159435c86bb8760c3a03ae157539", "4f54b10e0d8e9e2fe5cc79893e37fd0fd990762d1372197ed92dde464b2773ef", "a2fe43dea141e9acc88226eaba8908ad17e81376c92102cb8186e8fef61a8700", "7a103ae61a30ed9df573a5febb35a9609cbed5681bcb98a8545351bf7d6824cc4635df5203712ea506e2e3c4ec9b12e7");
+		yield return static () => ("ee690a34a779ab48227a2f68b062a80f92e26d82835608dd01b7452f1e4fb296", "2046c6cee085665e9f3abeba41fd38e17a26c08f2f5e8f0e1007afc0bf6a2a5d", "8ef49ea427b13cc31151e1c96ae8a48cb7919063f2d342560fb7eaaffb93d8fe", "9baf8d602e43fbae83fedb7368f98c969d378b8a647318f8cafb265296ae37de", "b18e78e5072f301399dc1f4baf2956c0ed2d5f52f19abb1705131b0865b079031259ee6c629b4faed528bcfa1c5d2cbc");
 	}
 
 	[Test]
@@ -256,7 +256,7 @@ public class SM2KeyExchangeTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => SM2KeyExchange.Create(null!, SM2Key.DefaultId, SM2KeyExchangeRole.Initiator)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => SM2KeyExchange.Create(null!, SM2Key.DefaultId, SM2KeyExchangeRole.Initiator)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(() => SM2KeyExchange.Create(publicOnly, SM2Key.DefaultId, SM2KeyExchangeRole.Initiator)).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => SM2KeyExchange.Create(disposed, SM2Key.DefaultId, SM2KeyExchangeRole.Initiator)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => SM2KeyExchange.Create(a, new byte[SM2Key.MaxIdLength + 1], SM2KeyExchangeRole.Initiator)).Throws<ArgumentException>().WithParameterName("id");

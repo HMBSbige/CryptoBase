@@ -285,7 +285,7 @@ public class Base32ContractTest
 		await Assert.That(() => unpadded.GetEncodedLength(1_342_177_280)).ThrowsExactly<ArgumentOutOfRangeException>();
 		await Assert.That(() => unpadded.GetEncodedLength(int.MaxValue)).ThrowsExactly<ArgumentOutOfRangeException>();
 
-		await Assert.That(() => Base32Encoding.GetMaxDecodedLength(-1)).ThrowsExactly<ArgumentOutOfRangeException>();
+		await Assert.That(static () => Base32Encoding.GetMaxDecodedLength(-1)).ThrowsExactly<ArgumentOutOfRangeException>();
 		await Assert.That(Base32Encoding.GetMaxDecodedLength(int.MaxValue)).IsEqualTo(1_342_177_279);
 	}
 

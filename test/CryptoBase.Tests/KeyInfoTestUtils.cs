@@ -38,7 +38,7 @@ internal static class KeyInfoTestUtils
 	}
 
 	// Version 2 (INTEGER 1) with publicKey if given, and with attributes, an encoded [0] field, if given.
-	public static byte[] OneAsymmetricKey(byte[] algorithmIdentifier, byte[] privateKey, byte[]? publicKey = null, byte[]? attributes = null, int? version = null)
+	public static byte[] OneAsymmetricKey(byte[] algorithmIdentifier, byte[] privateKey, byte[]? publicKey = null, byte[]? attributes = null)
 	{
 		List<byte[]> optional = [];
 
@@ -52,7 +52,7 @@ internal static class KeyInfoTestUtils
 			optional.Add(PublicKeyField(publicKey));
 		}
 
-		return PrivateKeyInfo(version ?? (publicKey is null ? 0 : 1), algorithmIdentifier, privateKey, [.. optional]);
+		return PrivateKeyInfo(publicKey is null ? 0 : 1, algorithmIdentifier, privateKey, [.. optional]);
 	}
 
 	public static byte[] SeedChoice(byte[] seed)

@@ -49,7 +49,7 @@ public class Crc32Test<T> where T : unmanaged, IHashCore<T>
 
 	public static IEnumerable<(int Length, int SplitSize)> SplitBoundaryCases()
 	{
-		return SplitBoundaryLengths.SelectMany(length => SplitSizes.Select(size => Math.Min(size, length)).Distinct(), (length, splitSize) => (length, splitSize));
+		return SplitBoundaryLengths.SelectMany(length => SplitSizes.Select(size => Math.Min(size, length)).Distinct(), static (length, splitSize) => (length, splitSize));
 	}
 
 	[Test]

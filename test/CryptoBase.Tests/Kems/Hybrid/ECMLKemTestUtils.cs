@@ -50,6 +50,15 @@ internal static class ECMLKemTestUtils
 		return (value.AsSpan(0, length).ToArray(), value.AsSpan(length).ToArray());
 	}
 
+	// Sets the first 12-bit coefficient at offset to 4095, which fails the modulus check of FIPS 203 §7.2.
+	public static byte[] WithLargeCoefficient(byte[] source, int offset)
+	{
+		byte[] result = (byte[])source.Clone();
+		result[offset] = 0xFF;
+		result[offset + 1] |= 0x0F;
+		return result;
+	}
+
 	// The bytes of each field of the key an instance holds.
 	public static Dictionary<string, byte[]> KeyContents<T>(T kem) where T : class, IKem<T>
 	{

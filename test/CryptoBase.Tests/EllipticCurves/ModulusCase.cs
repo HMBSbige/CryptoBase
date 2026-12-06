@@ -3,7 +3,6 @@ using CryptoBase.EllipticCurves.Curve25519;
 using CryptoBase.EllipticCurves.Curve448;
 using CryptoBase.EllipticCurves.SM9;
 using CryptoBase.Signatures.EdDsa;
-using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
@@ -19,8 +18,6 @@ public enum ResultAliasing
 
 public abstract class ModulusCase
 {
-	private static readonly ulong[] LimbPatterns = [0, 1, 1UL << 63, ulong.MaxValue - 1, ulong.MaxValue];
-
 	public static IEnumerable<ModulusCase> All()
 	{
 		yield return new Case<P256Field>("secp256r1", false);
@@ -120,51 +117,6 @@ public abstract class ModulusCase
 		values.UnionWith([(BigInteger.One << BitLength - 1) - 1, BigInteger.One << BitLength - 1]);
 		values.RemoveWhere(value => value < 0 || value >= m);
 		return [.. values];
-	}
-
-	// bound may be up to 2^(8·ByteLength).
-	internal BigInteger RandomBelow(Random random, BigInteger bound)
-	{
-		byte[] bytes = new byte[ByteLength];
-		BigInteger mask = (BigInteger.One << (int)bound.GetBitLength()) - 1;
-
-		while (true)
-		{
-			random.NextBytes(bytes);
-			BigInteger value = Decode(bytes) & mask;
-
-			if (value < bound)
-			{
-				return value;
-			}
-		}
-	}
-
-	// Limbs that are mostly 0, 1, 2^63, 2^64 − 2 or 2^64 − 1 make long carry and borrow chains.
-	internal BigInteger PatternedValue(Random random)
-	{
-		BigInteger mask = (BigInteger.One << BitLength) - 1;
-		Span<byte> bytes = stackalloc byte[sizeof(ulong)];
-
-		while (true)
-		{
-			BigInteger value = 0;
-
-			for (int i = 0; i < LimbCount; ++i)
-			{
-				int pattern = random.Next(LimbPatterns.Length + 1);
-				random.NextBytes(bytes);
-				ulong limb = pattern < LimbPatterns.Length ? LimbPatterns[pattern] : BinaryPrimitives.ReadUInt64LittleEndian(bytes);
-				value = value << 64 | limb;
-			}
-
-			value &= mask;
-
-			if (value < Modulus)
-			{
-				return value;
-			}
-		}
 	}
 
 	internal static BigInteger FromLimbs(ReadOnlySpan<ulong> limbs)

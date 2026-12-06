@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using static CryptoBase.Tests.IO.StreamTestUtils;
 using static CryptoBase.Tests.TestUtils;
 using HmacSha256 = CryptoBase.Macs.Hmac.HmacAlgorithm<CryptoBase.Hashes.Sha2.Sha256Core>;
-using HmacSha512 = CryptoBase.Macs.Hmac.HmacAlgorithm<CryptoBase.Hashes.Sha2.Sha512Core>;
 
 namespace CryptoBase.Tests.IO;
 
@@ -11,93 +10,6 @@ public class MacStreamTest
 {
 	// Longer than the SHA-256 block size, so HMAC hashes the key first.
 	private static readonly byte[] Key = CreateDeterministicSource(97);
-
-	[Test]
-	[MatrixDataSource]
-	public async Task ReadAuthenticatesExactlyTheBytesRead([Matrix] bool useAsync)
-	{
-		byte[] source = CreateDeterministicSource(81920 + 257);
-		byte[] expected = HMACSHA256.HashData(Key, source);
-		using YieldingMemoryStream inner = new(source, 3001);
-		using MacStream<HmacSha256> authenticating = MacStream.Create(inner, HmacSha256.Create(Key));
-
-		byte[] output = await ReadInChunksAsync(authenticating, useAsync);
-
-		byte[] actual = new byte[HmacSha256.MacLength];
-		int written = authenticating.GetMacAndReset(actual);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(written).IsEqualTo(expected.Length);
-			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(output).IsEquivalentTo(source, CollectionOrdering.Matching);
-		}
-	}
-
-	[Test]
-	[MatrixDataSource]
-	public async Task WriteAuthenticatesAndForwardsTheBytesWritten([Matrix] bool useAsync)
-	{
-		byte[] source = CreateDeterministicSource(81920 + 257);
-		byte[] expected = HMACSHA256.HashData(Key, source);
-		using YieldingMemoryStream inner = new();
-		using MacStream<HmacSha256> authenticating = MacStream.Create(inner, HmacSha256.Create(Key), true);
-
-		await WriteInChunksAsync(authenticating, source, useAsync);
-
-		byte[] actual = new byte[HmacSha256.MacLength];
-		authenticating.GetCurrentMac(actual);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(inner.ToArray()).IsEquivalentTo(source, CollectionOrdering.Matching);
-		}
-	}
-
-	[Test]
-	[MatrixDataSource]
-	public async Task CopyToAuthenticatesWhenSource([Matrix] bool useAsync)
-	{
-		byte[] source = CreateDeterministicSource(200000 + 3);
-		byte[] expected = HMACSHA256.HashData(Key, source);
-		using MemoryStream inner = new(source, false);
-		using MemoryStream destination = new();
-		using MacStream<HmacSha256> authenticating = MacStream.Create(inner, HmacSha256.Create(Key));
-
-		await CopyToAsync(authenticating, destination, useAsync);
-
-		byte[] actual = new byte[HmacSha256.MacLength];
-		authenticating.GetCurrentMac(actual);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(destination.ToArray()).IsEquivalentTo(source, CollectionOrdering.Matching);
-		}
-	}
-
-	[Test]
-	[MatrixDataSource]
-	public async Task CopyToAuthenticatesWhenDestination([Matrix] bool useAsync)
-	{
-		byte[] source = CreateDeterministicSource(200000 + 3);
-		byte[] expected = HMACSHA512.HashData(Key, source);
-		using MemoryStream input = new(source, false);
-		using MemoryStream inner = new();
-		using MacStream<HmacSha512> authenticating = MacStream.Create(inner, HmacSha512.Create(Key), true);
-
-		await CopyToAsync(input, authenticating, useAsync);
-
-		byte[] actual = new byte[HmacSha512.MacLength];
-		authenticating.GetCurrentMac(actual);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(inner.ToArray()).IsEquivalentTo(source, CollectionOrdering.Matching);
-		}
-	}
 
 	[Test]
 	public async Task ReadByteAndWriteByteAuthenticateEachByte()
@@ -126,45 +38,6 @@ public class MacStreamTest
 			await Assert.That(readMac).IsEquivalentTo(expected, CollectionOrdering.Matching);
 			await Assert.That(writeMac).IsEquivalentTo(expected, CollectionOrdering.Matching);
 			await Assert.That(writeInner.ToArray()).IsEquivalentTo(source, CollectionOrdering.Matching);
-		}
-	}
-
-	[Test]
-	[MatrixDataSource]
-	public async Task ArrayOverloadsHonorOffsetAndCount([Matrix] bool useAsync)
-	{
-		const int offset = 5;
-		byte[] source = CreateDeterministicSource(301);
-		byte[] expected = HMACSHA256.HashData(Key, source);
-		using MemoryStream readInner = new(source, false);
-		using MacStream<HmacSha256> reader = MacStream.Create(readInner, HmacSha256.Create(Key));
-		byte[] buffer = CreateGuardedBuffer(offset, source.Length);
-
-		int read = useAsync
-			? await reader.ReadAsync(buffer, offset, source.Length)
-			: reader.Read(buffer, offset, source.Length);
-
-		using MemoryStream writeInner = new();
-		using MacStream<HmacSha256> writer = MacStream.Create(writeInner, HmacSha256.Create(Key), true);
-
-		await WriteAsync(writer, buffer, offset, read, useAsync);
-
-		byte[] readMac = new byte[HmacSha256.MacLength];
-		byte[] writeMac = new byte[HmacSha256.MacLength];
-		reader.GetCurrentMac(readMac);
-		writer.GetCurrentMac(writeMac);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(read).IsEqualTo(source.Length);
-			await AssertOutput(buffer, offset, source);
-			await Assert.That(readMac).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(writeMac).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(writeInner.ToArray()).IsEquivalentTo(source, CollectionOrdering.Matching);
-			await Assert.That(() => reader.Read(buffer, buffer.Length - 1, 2)).Throws<ArgumentException>();
-			await Assert.That(() => writer.Write(null!, 0, 0)).ThrowsExactly<ArgumentNullException>();
-			await Assert.That(() => reader.ReadAsync(buffer, -1, 1)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => writer.WriteAsync(buffer, 0, buffer.Length + 1)).Throws<ArgumentException>();
 		}
 	}
 
@@ -236,39 +109,6 @@ public class MacStreamTest
 	}
 
 	[Test]
-	public async Task SeekingIsNotSupported()
-	{
-		using MemoryStream inner = new();
-		using MacStream<HmacSha256> authenticating = MacStream.Create(inner, HmacSha256.Create(Key));
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(authenticating.CanSeek).IsFalse();
-			await Assert.That(authenticating.CanRead).IsTrue();
-			await Assert.That(authenticating.CanWrite).IsTrue();
-			await Assert.That(() => authenticating.Length).ThrowsExactly<NotSupportedException>();
-			await Assert.That(() => authenticating.Position).ThrowsExactly<NotSupportedException>();
-			await Assert.That(() => { authenticating.Position = 0; }).ThrowsExactly<NotSupportedException>();
-			await Assert.That(() => authenticating.Seek(0, SeekOrigin.Begin)).ThrowsExactly<NotSupportedException>();
-			await Assert.That(() => authenticating.SetLength(0)).ThrowsExactly<NotSupportedException>();
-		}
-	}
-
-	[Test]
-	public async Task CapabilitiesMirrorInnerStream()
-	{
-		using MemoryStream readOnly = new([1, 2, 3], false);
-		using MacStream<HmacSha256> authenticating = MacStream.Create(readOnly, HmacSha256.Create(Key));
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(authenticating.CanRead).IsTrue();
-			await Assert.That(authenticating.CanWrite).IsFalse();
-			await Assert.That(() => authenticating.Write([1])).ThrowsExactly<NotSupportedException>();
-		}
-	}
-
-	[Test]
 	[MatrixDataSource]
 	public async Task DisposeHonorsLeaveOpenAndDisposesMac([Matrix] bool leaveOpen, [Matrix] bool useAsync)
 	{
@@ -285,32 +125,8 @@ public class MacStreamTest
 			await Assert.That(authenticating.CanRead).IsFalse();
 			await Assert.That(authenticating.CanWrite).IsFalse();
 			await Assert.That(() => mac.Append([1])).ThrowsExactly<ObjectDisposedException>();
-		}
-	}
-
-	[Test]
-	public async Task OperationsAfterDisposeThrow()
-	{
-		using MemoryStream inner = new([1, 2, 3], true);
-		MacStream<HmacSha256> authenticating = MacStream.Create(inner, HmacSha256.Create(Key), true);
-		authenticating.Dispose();
-		byte[] buffer = new byte[HmacSha256.MacLength];
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(() => authenticating.Read(buffer)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => authenticating.Read(buffer, 0, 1)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => authenticating.ReadAsync(buffer.AsMemory()).AsTask()).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(authenticating.ReadByte).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => authenticating.Write(buffer)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => authenticating.WriteAsync(buffer.AsMemory()).AsTask()).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => authenticating.WriteByte(1)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(authenticating.Flush).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(authenticating.FlushAsync).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => authenticating.GetCurrentMac(buffer)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => authenticating.GetMacAndReset(buffer)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(authenticating.Reset).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(inner.Position).IsZero();
+			await Assert.That(() => authenticating.GetCurrentMac(new byte[HmacSha256.MacLength])).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(() => authenticating.GetMacAndReset(new byte[HmacSha256.MacLength])).ThrowsExactly<ObjectDisposedException>();
 		}
 	}
 

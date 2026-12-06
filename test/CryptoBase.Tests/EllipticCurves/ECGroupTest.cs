@@ -8,7 +8,7 @@ public class ECGroupTest
 
 	// The affine right input cannot be the point at infinity.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task MixedAddMatchesTheReference(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -31,7 +31,7 @@ public class ECGroupTest
 
 	// Any two points, equal, opposite or at infinity, in Jacobian form on both sides.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task JacobianAddMatchesTheReference(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -49,7 +49,7 @@ public class ECGroupTest
 
 	// Equal points give (0, 0, 0) and set the mask; any other two points not at infinity give their sum, the point at infinity for opposite points.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task AddDistinctMatchesTheReference(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -98,7 +98,7 @@ public class ECGroupTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task DoubleMatchesTheReference(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -116,7 +116,7 @@ public class ECGroupTest
 
 	// Each mask of the complete additions reads the inputs after the formula, so the pairs include equal and opposite points and the point at infinity on either side.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ResultMayOverwriteAnInput(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -154,7 +154,7 @@ public class ECGroupTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ToAffineDividesByZ(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -174,7 +174,7 @@ public class ECGroupTest
 		await Assert.That(failures).IsEmpty();
 	}
 
-	internal static IEnumerable<CurvePoint?> Points(ECReference reference, Random random)
+	private static IEnumerable<CurvePoint?> Points(ECReference reference, Random random)
 	{
 		yield return null;
 		yield return reference.Generator;

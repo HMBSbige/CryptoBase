@@ -209,7 +209,7 @@ internal sealed class ProbablePrimeTest
 
 		if (GetField(search, typeof(Search), "_pair") is MontgomeryPairContext pair)
 		{
-			failures.AddRange(MontgomeryPairKernelCase.All().Single(kernel => kernel.KernelType == pair.GetType().GetGenericArguments()[0]).NonZeroWords(pair).Select(field => $"_pair: {field}"));
+			failures.AddRange(MontgomeryPairKernelCase.All().Single(kernel => kernel.KernelType == pair.GetType().GetGenericArguments()[0]).NonZeroWords(pair).Select(static field => $"_pair: {field}"));
 		}
 
 		await Assert.That(failures).IsEmpty();

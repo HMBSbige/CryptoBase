@@ -8,10 +8,21 @@ namespace CryptoBase.Tests.Ciphers.Aead;
 public class XChaCha20Poly1305Test
 {
 	[Test]
-	[MatrixDataSource]
-	public async Task MatchesConstructionAtEveryLength([Matrix(0, 13, 4097)] int associatedDataLength, [MatrixMethod<ChaCha20Poly1305Test>(nameof(ChaCha20Poly1305Test.MessageCases))] (int Length, bool InPlace) scenario)
+	[MethodDataSource(typeof(ChaCha20Poly1305Test), nameof(ChaCha20Poly1305Test.MessageCases))]
+	public Task MatchesConstructionAtEveryLength(int length, bool inPlace)
 	{
-		(int length, bool inPlace) = scenario;
+		return VerifyConstruction(13, length, inPlace);
+	}
+
+	[Test]
+	[MatrixDataSource]
+	public Task MatchesConstructionWithAssociatedData([Matrix(0, 4097)] int associatedDataLength, [MatrixMethod<ChaCha20Poly1305Test>(nameof(ChaCha20Poly1305Test.AssociatedDataMessageLengths))] int length)
+	{
+		return VerifyConstruction(associatedDataLength, length, false);
+	}
+
+	private static async Task VerifyConstruction(int associatedDataLength, int length, bool inPlace)
+	{
 		byte[] key = TestUtils.CreateDeterministicSource(XChaCha20Poly1305Cipher.KeySize);
 		byte[] nonce = TestUtils.CreateDeterministicSource(XChaCha20Poly1305Cipher.NonceSize);
 		byte[] associatedData = TestUtils.CreateDeterministicSource(associatedDataLength);

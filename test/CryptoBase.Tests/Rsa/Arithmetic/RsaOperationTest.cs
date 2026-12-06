@@ -128,7 +128,7 @@ public class RsaOperationTest
 	[MethodDataSource(nameof(PlatformKeySizes))]
 	public async Task ApplyMatchesReferenceForPlatformKeys(int bits)
 	{
-		using RSA rsa = RSA.Create(bits);
+		using RSA rsa = RsaTestUtils.CreateBclKey(bits);
 		RSAParameters parameters = rsa.ExportParameters(true);
 		using RsaPrivateOperation key = Import(parameters);
 		await AssertApplyMatches(key, FromBigEndian(parameters.Modulus), FromBigEndian(parameters.D), new Random(bits));
@@ -269,6 +269,7 @@ public class RsaOperationTest
 			}
 			catch (ArgumentException)
 			{
+				// Rejected, as it should be.
 			}
 		}
 
@@ -349,7 +350,7 @@ public class RsaOperationTest
 	[Test]
 	public async Task ApplyRunsConcurrently()
 	{
-		using RSA rsa = RSA.Create(2048);
+		using RSA rsa = RsaTestUtils.CreateBclKey();
 		RSAParameters parameters = rsa.ExportParameters(true);
 		using RsaPrivateOperation key = Import(parameters);
 		BigInteger n = FromBigEndian(parameters.Modulus);
@@ -521,34 +522,34 @@ public class RsaOperationTest
 	{
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => RsaPrivateOperation.Generate(2040, F4)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => RsaPrivateOperation.Generate(2052, F4)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => RsaPrivateOperation.Generate(16392, F4)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => RsaPrivateOperation.Generate(2048, 65536)).Throws<ArgumentException>();
-			await Assert.That(() => RsaPrivateOperation.Generate(2048, 65535)).Throws<ArgumentException>();
-			await Assert.That(() => RsaPrivateOperation.Generate(2048, 3)).Throws<ArgumentException>();
-			await Assert.That(() => RsaPrivateOperation.Generate(2048, (1UL << 33) + 1)).Throws<ArgumentException>();
+			await Assert.That(static () => RsaPrivateOperation.Generate(2040, F4)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => RsaPrivateOperation.Generate(2052, F4)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => RsaPrivateOperation.Generate(16392, F4)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => RsaPrivateOperation.Generate(2048, 65536)).Throws<ArgumentException>();
+			await Assert.That(static () => RsaPrivateOperation.Generate(2048, 65535)).Throws<ArgumentException>();
+			await Assert.That(static () => RsaPrivateOperation.Generate(2048, 3)).Throws<ArgumentException>();
+			await Assert.That(static () => RsaPrivateOperation.Generate(2048, (1UL << 33) + 1)).Throws<ArgumentException>();
 		}
 	}
 
-	// FIPS 186-5, Appendix A.1.1: nlen-bit n of primes of nlen/2 bits, |p − q| > 2^(nlen/2 − 100), 2^(nlen/2) < d < λ(n) with e·d ≡ 1 (mod λ(n)), GCD(p − 1, e) = GCD(q − 1, e) = 1.
+	// FIPS 186-5, Appendix A.1.1: nlen-bit n of primes of nlen/2 bits, each at least √2·2^(nlen/2 − 1) (Appendix A.1.3), |p − q| > 2^(nlen/2 − 100), 2^(nlen/2) < d < λ(n) with e·d ≡ 1 (mod λ(n)), GCD(p − 1, e) = GCD(q − 1, e) = 1.
 	// The CRT values follow RFC 8017, Sec. 3.2.
 	// 2056 bits leave the primes a partial limb, a composite e takes the general GCD and inverse, and 2^33 − 1 is the largest e.
 	[Test]
 	[Arguments(2048, 65537UL)]
 	[Arguments(2056, 255255UL)]
 	[Arguments(2048, 8589934591UL)]
-	public async Task GenerateMeetsFips186(int bits, ulong e)
+	public Task GenerateMeetsFips186(int bits, ulong e)
 	{
-		await CheckGeneratedKey(bits, e);
+		return CheckGeneratedKey(bits, e);
 	}
 
 	// GenerateMeetsFips186 for a longer key, which takes seconds.
 	[Test]
 	[Explicit]
-	public async Task GenerateMeetsFips186ForALongerKey()
+	public Task GenerateMeetsFips186ForALongerKey()
 	{
-		await CheckGeneratedKey(3072, 8589934591UL);
+		return CheckGeneratedKey(3072, 8589934591UL);
 	}
 
 	private static async Task CheckGeneratedKey(int bits, ulong e)
@@ -573,6 +574,7 @@ public class RsaOperationTest
 			await Assert.That(n).IsEqualTo(p * q);
 			await Assert.That(p.GetBitLength()).IsEqualTo(bits / 2);
 			await Assert.That(q.GetBitLength()).IsEqualTo(bits / 2);
+			await Assert.That(p * p > BigInteger.One << bits - 1 && q * q > BigInteger.One << bits - 1).IsTrue();
 			await Assert.That(BigInteger.Abs(p - q) > BigInteger.One << bits / 2 - 100).IsTrue();
 			await Assert.That(IsProbablePrime(p, random)).IsTrue();
 			await Assert.That(IsProbablePrime(q, random)).IsTrue();

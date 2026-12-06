@@ -66,7 +66,7 @@ public class Curve448KernelTest
 		}
 	}
 
-	// RFC 7748 §5.2 and §6.2.
+	// RFC 7748 §5.2, with the first of its iterations, and §6.2; X448Rfc7748Test takes the 1000 iterations through the dispatch.
 	[Test]
 	[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
 	public async Task LadderMatchesTheVectors(Curve448KernelCase kernel)
@@ -80,30 +80,7 @@ public class Curve448KernelTest
 			await Assert.That(X448(kernel, "9a8f4925d1519f5775cf46b04b5800d4ee9ee8bae8bc5565d498c28dd9c9baf574a9419744897391006382a6f127ab1d9ac2d8c0a598726b", FiveHex)).IsEqualTo("9b08f7cc31b7e3e67d22d5aea121074a273bd2b83de09c63faa73d2c22c5d9bbc836647241d953d40c5b12da88120d53177f80e532c41fa0");
 			await Assert.That(X448(kernel, "1c306a7ac2a0e2e0990b294470cba339e6453772b075811d8fad0d1d6927c120bb5ee8972b0d3e21374c9c921b09d1b0366f10b65173992d", FiveHex)).IsEqualTo("3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609");
 			await Assert.That(X448(kernel, "9a8f4925d1519f5775cf46b04b5800d4ee9ee8bae8bc5565d498c28dd9c9baf574a9419744897391006382a6f127ab1d9ac2d8c0a598726b", "3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609")).IsEqualTo("07fff4181ac6cc95ec1c16a94a0f74d12da232ce40a77552281d282bb60c0b56fd2464c335543936521c24403085d59a449a5037514a879d");
-		}
-	}
-
-	// RFC 7748 §5.2.
-	[Test]
-	[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
-	public async Task IterationsMatchTheVectors(Curve448KernelCase kernel)
-	{
-		SkipUnlessSupported(kernel);
-
-		string k = FiveHex;
-		string u = FiveHex;
-		string? afterOne = null;
-
-		for (int i = 0; i < 1000; ++i)
-		{
-			(k, u) = (X448(kernel, k, u), k);
-			afterOne ??= k;
-		}
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(afterOne).IsEqualTo("3f482c8a9f19b01e6c46ee9711d9dc14fd4bf67af30765c2ae2b846a4d23a8cd0db897086239492caf350b51f833868b9bc2b3bca9cf4113");
-			await Assert.That(k).IsEqualTo("aa3b4749d55b9daf1e5b00288826c467274ce3ebbdd5c17b975e09d4af6c67cf10d087202db88286e2b79fceea3ec353ef54faa26e219f38");
+			await Assert.That(X448(kernel, FiveHex, FiveHex)).IsEqualTo("3f482c8a9f19b01e6c46ee9711d9dc14fd4bf67af30765c2ae2b846a4d23a8cd0db897086239492caf350b51f833868b9bc2b3bca9cf4113");
 		}
 	}
 

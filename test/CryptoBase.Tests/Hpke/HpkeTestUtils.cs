@@ -1,4 +1,6 @@
 using CryptoBase.Hpke;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 
 namespace CryptoBase.Tests.Hpke;
 
@@ -12,14 +14,44 @@ public enum HpkeTestMode
 
 internal static class HpkeTestUtils
 {
-	public static bool IsAuthenticated(this HpkeTestMode mode)
+	extension(HpkeTestMode mode)
 	{
-		return mode is HpkeTestMode.Auth or HpkeTestMode.AuthPsk;
+		public bool IsAuthenticated => mode is HpkeTestMode.Auth or HpkeTestMode.AuthPsk;
+
+		public bool HasPsk => mode is HpkeTestMode.Psk or HpkeTestMode.AuthPsk;
 	}
 
-	public static bool HasPsk(this HpkeTestMode mode)
+	// kem_id and the hash of the KDF of a DHKEM, from RFC 9180, Section 7.1.
+	public static (ushort KemId, HashAlgorithmName Hash) DhKemSuite<TKem>() where TKem : class, IHpkeAuthKem<TKem>
 	{
-		return mode is HpkeTestMode.Psk or HpkeTestMode.AuthPsk;
+		return typeof(TKem).Name switch
+		{
+			nameof(DhKemP256) => (0x0010, HashAlgorithmName.SHA256),
+			nameof(DhKemP384) => (0x0011, HashAlgorithmName.SHA384),
+			nameof(DhKemP521) => (0x0012, HashAlgorithmName.SHA512),
+			nameof(DhKemX25519) => (0x0020, HashAlgorithmName.SHA256),
+			nameof(DhKemX448) => (0x0021, HashAlgorithmName.SHA512),
+			_ => throw new NotSupportedException(typeof(TKem).Name)
+		};
+	}
+
+	// LabeledExtract and LabeledExpand of RFC 9180, Section 4, with the suite_id of the DHKEM, over the platform's HKDF.
+	public static byte[] LabeledExtract<TKem>(ReadOnlySpan<byte> label, byte[] ikm) where TKem : class, IHpkeAuthKem<TKem>
+	{
+		(ushort kemId, HashAlgorithmName hash) = DhKemSuite<TKem>();
+		return HKDF.Extract(hash, [.. "HPKE-v1"u8, .. "KEM"u8, (byte)(kemId >> 8), (byte)kemId, .. label, .. ikm], []);
+	}
+
+	public static byte[] LabeledExpand<TKem>(byte[] prk, ReadOnlySpan<byte> label, byte[] info, int length) where TKem : class, IHpkeAuthKem<TKem>
+	{
+		(ushort kemId, HashAlgorithmName hash) = DhKemSuite<TKem>();
+		return HKDF.Expand(hash, prk, length, [(byte)(length >> 8), (byte)length, .. "HPKE-v1"u8, .. "KEM"u8, (byte)(kemId >> 8), (byte)kemId, .. label, .. info]);
+	}
+
+	// ExtractAndExpand of RFC 9180, Section 4.1.
+	public static byte[] ExtractAndExpand<TKem>(byte[] dh, byte[] kemContext) where TKem : class, IHpkeAuthKem<TKem>
+	{
+		return LabeledExpand<TKem>(LabeledExtract<TKem>("eae_prk"u8, dh), "shared_secret"u8, kemContext, TKem.SharedSecretLength);
 	}
 
 	public static (byte[] Enc, byte[] SharedSecret) AuthEncapsulate<TKem>(TKem recipient, TKem sender) where TKem : class, IHpkeAuthKem<TKem>
@@ -151,8 +183,9 @@ internal static class HpkeTestUtils
 		return secret;
 	}
 
-	private static T Required<T>(T? value) where T : class
+	// The vectors leave out what a mode does not use, and the authenticated modes need a sender.
+	public static T Required<T>(T? value, [CallerArgumentExpression(nameof(value))] string? expression = null) where T : class
 	{
-		return value ?? throw new ArgumentNullException(nameof(value), "The authenticated modes need a sender.");
+		return value ?? throw new InvalidOperationException($"The test needs {expression}.");
 	}
 }

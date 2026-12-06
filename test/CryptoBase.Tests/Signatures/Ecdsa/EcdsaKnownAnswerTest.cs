@@ -293,7 +293,7 @@ internal sealed class EcdsaKnownAnswerTest
 
 	// The nonce that call number index of Next gives, counting from 0.
 	// privateKey and hash are as long as n, the hash already truncated.
-	internal static byte[] DeriveNonce<TOrder>(SignatureAlgorithm algorithm, byte[] privateKey, byte[] hash, byte[] additionalData, int index) where TOrder : unmanaged, IMontgomeryModulus
+	private static byte[] DeriveNonce<TOrder>(SignatureAlgorithm algorithm, byte[] privateKey, byte[] hash, byte[] additionalData, int index) where TOrder : unmanaged, IMontgomeryModulus
 	{
 		return algorithm switch
 		{
@@ -377,7 +377,7 @@ internal sealed class EcdsaKnownAnswerTest
 		return Convert.FromHexString(Padded(value, length));
 	}
 
-	public sealed record DeterministicKey(string PrivateKey, string PublicKeyX, string PublicKeyY);
+	private sealed record DeterministicKey(string PrivateKey, string PublicKeyX, string PublicKeyY);
 
 	public sealed record DeterministicVector(SignatureAlgorithm Algorithm, string Message, string K, string R, string S)
 	{
@@ -388,7 +388,7 @@ internal sealed class EcdsaKnownAnswerTest
 	}
 
 	[InlineArray(3)]
-	internal struct ExampleOrder : IMontgomeryModulus
+	private struct ExampleOrder : IMontgomeryModulus
 	{
 		private static readonly BigInteger Value = BigInteger.Parse("04000000000000000000020108A2E0CC0D99F8A5EF", System.Globalization.NumberStyles.HexNumber);
 		private static readonly ulong[] ModulusLimbs = ToLimbs(Value);

@@ -269,13 +269,14 @@ public class Argon2MemoryCacheTest
 	}
 
 	// The trim timer frees the same regions as the explicit trim, so it only has to stay clear of the second batch.
+	// Returning, trimming and renting that batch only moves entries of an array, which takes far less than the period.
 	[Test]
 	[NotInParallel]
 	public async Task FreesOnlyTheIdleOfManySmallRegions()
 	{
 		const int count = 512;
 		const nuint length = 8192;
-		const int periodMilliseconds = 2000;
+		const int periodMilliseconds = 500;
 		Argon2MemoryCache cache = new(4 * count * length, periodMilliseconds);
 
 		try

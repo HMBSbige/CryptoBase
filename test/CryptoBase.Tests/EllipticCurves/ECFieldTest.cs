@@ -21,9 +21,9 @@ internal abstract class ECFieldTest<TCurve, TField, TOrder>(int limbBits, ulong 
 	// ReSharper disable once StaticMemberInGenericType
 	private protected static readonly BigInteger P = ModulusCase.FromLimbs(TField.Modulus);
 
-	private protected static readonly int LimbCount = Unsafe.SizeOf<TField>() / sizeof(ulong);
+	private static readonly int LimbCount = Unsafe.SizeOf<TField>() / sizeof(ulong);
 
-	private static readonly CurveCase Curve = CurveCase.All().First(curve => curve.FieldType == typeof(TField));
+	private static readonly CurveCase Curve = CurveCase.Curves().First(static curve => curve.FieldType == typeof(TField));
 
 	private protected readonly ulong Low = 1UL << limbBits;
 
@@ -45,31 +45,41 @@ internal abstract class ECFieldTest<TCurve, TField, TOrder>(int limbBits, ulong 
 
 	private readonly ulong _formTop = formTop;
 
+	// The unary members take every representation of each residue, and the binary ones pairs of residues in representations of the same kind.
 	[Test]
 	public async Task ArithmeticMatchesBigInteger()
 	{
 		List<string> failures = [];
 		Random random = new(1);
+		BigInteger[] residues = [.. Residues(random)];
+		BigInteger montgomerySquare = R * R % P;
 
-		foreach ((TField x, TField y) in Pairs(random))
+		foreach (BigInteger residue in residues)
+		{
+			foreach (TField x in Representations(residue, random))
+			{
+				BigInteger a = ValueOf(x);
+				TField.Square(in x, out TField result);
+				CheckProduct(failures, "Square", [x], result, a, a);
+				TField.Negate(in x, out result);
+				CheckReduced(failures, "Negate", [x], result, -a);
+				TField.ToMontgomery(in x, out result);
+				CheckProduct(failures, "ToMontgomery", [x], result, a, montgomerySquare);
+				TField.FromMontgomery(in x, out result);
+				CheckProduct(failures, "FromMontgomery", [x], result, a, 1);
+			}
+		}
+
+		foreach ((TField x, TField y) in Pairs(residues, random))
 		{
 			BigInteger a = ValueOf(x);
 			BigInteger b = ValueOf(y);
-			string operands = $"{ShowLimbs(x)}, {ShowLimbs(y)}";
-			TField.Multiply(in x, in y, out TField product);
-			CheckProduct(failures, $"Multiply {operands}", product, a, b);
-			TField.Square(in x, out product);
-			CheckProduct(failures, $"Square {ShowLimbs(x)}", product, a, a);
-			TField.Add(in x, in y, out TField sum);
-			CheckReduced(failures, $"Add {operands}", sum, a + b);
-			TField.Subtract(in x, in y, out TField difference);
-			CheckReduced(failures, $"Subtract {operands}", difference, a - b);
-			TField.Negate(in y, out TField negated);
-			CheckReduced(failures, $"Negate {ShowLimbs(y)}", negated, -b);
-			TField.ToMontgomery(in x, out TField montgomery);
-			CheckProduct(failures, $"ToMontgomery {ShowLimbs(x)}", montgomery, a, R * R % P);
-			TField.FromMontgomery(in x, out TField plain);
-			CheckProduct(failures, $"FromMontgomery {ShowLimbs(x)}", plain, a, 1);
+			TField.Multiply(in x, in y, out TField result);
+			CheckProduct(failures, "Multiply", [x, y], result, a, b);
+			TField.Add(in x, in y, out result);
+			CheckReduced(failures, "Add", [x, y], result, a + b);
+			TField.Subtract(in x, in y, out result);
+			CheckReduced(failures, "Subtract", [x, y], result, a - b);
 		}
 
 		await Assert.That(failures).IsEmpty();
@@ -320,11 +330,28 @@ internal abstract class ECFieldTest<TCurve, TField, TOrder>(int limbBits, ulong 
 		await Assert.That(failures).IsEmpty();
 	}
 
-	// Checks a result of Multiply, Square, ToMontgomery or FromMontgomery of operands of the values x and y.
-	private protected abstract void CheckProduct(List<string> failures, string operation, in TField actual, BigInteger x, BigInteger y);
+	// Whether actual may be a result of Multiply, Square, ToMontgomery or FromMontgomery of operands of the values x and y.
+	private protected abstract bool IsProduct(in TField actual, BigInteger x, BigInteger y);
 
-	// Checks a result of Add, Subtract or Negate.
-	private protected abstract void CheckReduced(List<string> failures, string operation, in TField actual, BigInteger expected);
+	// Whether actual may be a result of Add, Subtract or Negate of the value expected.
+	private protected abstract bool IsReduced(in TField actual, BigInteger expected);
+
+	// These name the operands only on failure: formatting them for every check would take most of the time of the tests.
+	private void CheckProduct(List<string> failures, string operation, ReadOnlySpan<TField> operands, in TField actual, BigInteger x, BigInteger y)
+	{
+		if (!IsProduct(actual, x, y))
+		{
+			failures.Add(Failure(operation, operands, actual, x * y * RInverse));
+		}
+	}
+
+	private protected void CheckReduced(List<string> failures, string operation, ReadOnlySpan<TField> operands, in TField actual, BigInteger expected)
+	{
+		if (!IsReduced(actual, expected))
+		{
+			failures.Add(Failure(operation, operands, actual, expected));
+		}
+	}
 
 	// Below p, with residues that sit next to the limb boundaries.
 	private protected virtual IEnumerable<BigInteger> Residues(Random random)
@@ -337,7 +364,7 @@ internal abstract class ECFieldTest<TCurve, TField, TOrder>(int limbBits, ulong 
 			values.Add(RandomBelow(random, P));
 		}
 
-		values.RemoveWhere(value => value < 0 || value >= P);
+		values.RemoveWhere(static value => value < 0 || value >= P);
 		return values;
 	}
 
@@ -350,10 +377,8 @@ internal abstract class ECFieldTest<TCurve, TField, TOrder>(int limbBits, ulong 
 		}
 	}
 
-	private IEnumerable<(TField Left, TField Right)> Pairs(Random random)
+	private IEnumerable<(TField Left, TField Right)> Pairs(BigInteger[] residues, Random random)
 	{
-		BigInteger[] residues = [.. Residues(random)];
-
 		foreach (BigInteger left in residues)
 		{
 			foreach (BigInteger right in residues)
@@ -491,7 +516,7 @@ internal abstract class ECFieldTest<TCurve, TField, TOrder>(int limbBits, ulong 
 		}
 	}
 
-	private protected void CheckPoint(List<string> failures, ECReference reference, string operation, in JacobianPoint<TField> actual, CurvePoint? expected)
+	private void CheckPoint(List<string> failures, ECReference reference, string operation, in JacobianPoint<TField> actual, CurvePoint? expected)
 	{
 		if (!IsInForm(actual.X) || !IsInForm(actual.Y) || !IsInForm(actual.Z))
 		{
@@ -542,7 +567,12 @@ internal abstract class ECFieldTest<TCurve, TField, TOrder>(int limbBits, ulong 
 		return $"[{string.Join(", ", LimbsOf(value).ToArray().Select(static limb => $"{limb:X}"))}]";
 	}
 
-	private static ReadOnlySpan<ulong> LimbsOf(in TField value)
+	private static string Failure(string operation, ReadOnlySpan<TField> operands, in TField actual, BigInteger expected)
+	{
+		return $"{operation} {string.Join(", ", operands.ToArray().Select(static operand => ShowLimbs(operand)))} gave {ShowLimbs(actual)}, expected {Mod(expected):X}";
+	}
+
+	private protected static ReadOnlySpan<ulong> LimbsOf(in TField value)
 	{
 		return MemoryMarshal.Cast<TField, ulong>(new ReadOnlySpan<TField>(in value));
 	}

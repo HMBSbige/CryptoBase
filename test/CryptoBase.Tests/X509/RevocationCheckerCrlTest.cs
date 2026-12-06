@@ -273,11 +273,11 @@ public class RevocationCheckerCrlTest
 	{
 		byte[] partyName = Tlv(0xA1, Tlv(0x0C, "EDI party"u8.ToArray()));
 
-		yield return () => ("x400Address", "X400Address", GeneralNames(Tlv(0xA3, Sequence())));
-		yield return () => ("x400Address holding NULL", "X400Address", GeneralNames(Tlv(0xA3, NullValue)));
+		yield return static () => ("x400Address", "X400Address", GeneralNames(Tlv(0xA3, Sequence())));
+		yield return static () => ("x400Address holding NULL", "X400Address", GeneralNames(Tlv(0xA3, NullValue)));
 		yield return () => ("ediPartyName", "EdiPartyName", GeneralNames(Tlv(0xA5, partyName)));
-		yield return () => ("ediPartyName with a NULL partyName", "EdiPartyName", GeneralNames(Tlv(0xA5, Tlv(0xA1, NullValue))));
-		yield return () => ("ediPartyName with a BMPString of an odd length", "EdiPartyName", GeneralNames(Tlv(0xA5, Tlv(0xA1, Tlv(0x1E, [0x00, 0x41, 0x00])))));
+		yield return static () => ("ediPartyName with a NULL partyName", "EdiPartyName", GeneralNames(Tlv(0xA5, Tlv(0xA1, NullValue))));
+		yield return static () => ("ediPartyName with a BMPString of an odd length", "EdiPartyName", GeneralNames(Tlv(0xA5, Tlv(0xA1, Tlv(0x1E, [0x00, 0x41, 0x00])))));
 		yield return () => ("ediPartyName after a dNSName", "EdiPartyName", GeneralNames(DnsName("crl.example"), Tlv(0xA5, partyName)));
 	}
 
@@ -493,7 +493,7 @@ public class RevocationCheckerCrlTest
 	public async Task MalformedExtensionsOfTheCertificateMakeTheCheckInvalid()
 	{
 		using Fixture fixture = new();
-		Certificate leaf = fixture.Authority.IssueLeaf(more: [new CertificateExtension(CrlDistributionPointsOid, false, (byte[])[0x05, 0x00])]);
+		Certificate leaf = fixture.Authority.IssueLeaf(more: [new CertificateExtension(CrlDistributionPointsOid, false, [0x05, 0x00])]);
 		CertificateRevocationList crl = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, TestPki.UniformResourceIdentifier("http://crl.example.test/")))).Decode(fixture.Authority);
 
 		await AssertStatusAsync(Check(crl, leaf, fixture.Authority), RevocationStatus.Invalid);
@@ -537,7 +537,7 @@ public class RevocationCheckerCrlTest
 			{
 				CertificateRevocationList crl = Conforming(fixture.Authority, null, extension).Decode(fixture.Authority);
 
-				await Assert.That(() => crl.GetIssuingDistributionPoint()).Throws<System.Security.Cryptography.CryptographicException>();
+				await Assert.That(crl.GetIssuingDistributionPoint).Throws<System.Security.Cryptography.CryptographicException>();
 				await AssertStatusAsync(Check(crl, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
 			}
 		}

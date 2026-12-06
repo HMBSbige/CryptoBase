@@ -10,28 +10,28 @@ public class Ed25519Rfc8032Test
 {
 	public static IEnumerable<Func<Rfc8032Vector>> Vectors()
 	{
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519 TEST 1", Ed25519Variant.Pure,
 			"9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
 			"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
 			"",
 			"",
 			"e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519 TEST 2", Ed25519Variant.Pure,
 			"4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
 			"3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
 			"72",
 			"",
 			"92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519 TEST 3", Ed25519Variant.Pure,
 			"c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
 			"fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
 			"af82",
 			"",
 			"6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519 TEST 1024", Ed25519Variant.Pure,
 			"f5e5767cf153319517630f226876b86c8160cc583bc013744c6bf255f5cc0ee5",
 			"278117fc144c72340f67d0f2316e8386ceffbf2b2428c9c51fef7c597f1d426e",
@@ -53,42 +53,42 @@ public class Ed25519Rfc8032Test
 			+ "b2eaaa707b4c4185c32eddcdd306705e4dc1ffc872eeee475a64dfac86aba41c0618983f8741c5ef68d3a101e8a3b8cac60c905c15fc910840b94c00a0b9d0",
 			"",
 			"0aab4c900501b3e24d7cdf4663326a3a87df5e4843b2cbdb67cbf6e460fec350aa5371b1508f9f4528ecea23c436d94b5e8fcd4f681e30a6ac00a9704a188a03");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519 TEST SHA(abc)", Ed25519Variant.Pure,
 			"833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42",
 			"ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
 			"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
 			"",
 			"dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b58909351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17ad9bef1177331a704");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519ctx foo", Ed25519Variant.Context,
 			"0305334e381af78f141cb666f6199f57bc3495335a256a95bd2a55bf546663f6",
 			"dfc9425e4f968f7f0c29f0259cf5f9aed6851c2bb4ad8bfb860cfee0ab248292",
 			"f726936d19c800494e3fdaff20b276a8",
 			"666f6f",
 			"55a4cc2f70a54e04288c5f4cd1e45a7bb520b36292911876cada7323198dd87a8b36950b95130022907a7fb7c4e9b2d5f6cca685a587b4b21f4b888e4e7edb0d");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519ctx bar", Ed25519Variant.Context,
 			"0305334e381af78f141cb666f6199f57bc3495335a256a95bd2a55bf546663f6",
 			"dfc9425e4f968f7f0c29f0259cf5f9aed6851c2bb4ad8bfb860cfee0ab248292",
 			"f726936d19c800494e3fdaff20b276a8",
 			"626172",
 			"fc60d5872fc46b3aa69f8b5b4351d5808f92bcc044606db097abab6dbcb1aee3216c48e8b3b66431b5b186d1d28f8ee15a5ca2df6668346291c2043d4eb3e90d");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519ctx foo2", Ed25519Variant.Context,
 			"0305334e381af78f141cb666f6199f57bc3495335a256a95bd2a55bf546663f6",
 			"dfc9425e4f968f7f0c29f0259cf5f9aed6851c2bb4ad8bfb860cfee0ab248292",
 			"508e9e6882b979fea900f62adceaca35",
 			"666f6f",
 			"8b70c1cc8310e1de20ac53ce28ae6e7207f33c3295e03bb5c0732a1d20dc64908922a8b052cf99b7c4fe107a5abb5b2c4085ae75890d02df26269d8945f84b0b");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519ctx foo3", Ed25519Variant.Context,
 			"ab9c2853ce297ddab85c993b3ae14bcad39b2c682beabc27d6d4eb20711d6560",
 			"0f1d1274943b91415889152e893d80e93275a1fc0b65fd71b4b0dda10ad7d772",
 			"f726936d19c800494e3fdaff20b276a8",
 			"666f6f",
 			"21655b5f1aa965996b3f97b3c849eafba922a0a62992f73b3d1b73106a84ad85e9b86a7b6005ea868337ff2d20a7f5fbd4cd10b0be49a68da2b2e0dc0ad8960f");
-		yield return () => new Rfc8032Vector(
+		yield return static () => new Rfc8032Vector(
 			"Ed25519ph TEST abc", Ed25519Variant.PreHash,
 			"833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42",
 			"ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",

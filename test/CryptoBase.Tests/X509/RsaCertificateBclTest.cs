@@ -15,7 +15,7 @@ public class RsaCertificateBclTest
 {
 	public static IEnumerable<Func<SignatureAlgorithm>> Algorithms()
 	{
-		return RsaAlgorithms.Select(static algorithm => (Func<SignatureAlgorithm>)(() => algorithm));
+		return RsaTestUtils.Algorithms.Select(static algorithm => (Func<SignatureAlgorithm>)(() => algorithm));
 	}
 
 	// A root and an intermediate with RsaKey, issuing with each algorithm, load on the platform, and PlatformCertificateValidator builds the chain to the root as a custom trust anchor.
@@ -46,9 +46,7 @@ public class RsaCertificateBclTest
 			Extensions = [SubjectAlternativeNames("example.com"), ExtendedKeyUsage(ServerAuthenticationOid), AuthorityKeyIdentifier(KeyIdentifierOf(intermediatePublicKey))]
 		};
 		Certificate leaf = Sign(leafTemplate, intermediateName, intermediateKey, algorithm);
-		byte[] tamperedEncoding = leaf.Encoded.ToArray();
-		tamperedEncoding[^1] ^= 1;
-		Certificate tampered = Certificate.Decode(tamperedEncoding);
+		Certificate tampered = Tampered(leaf);
 
 		using X509Certificate2 bclRoot = X509CertificateLoader.LoadCertificate(root.Encoded.Span);
 		using X509Certificate2 bclIntermediate = X509CertificateLoader.LoadCertificate(intermediate.Encoded.Span);

@@ -122,9 +122,4 @@ public class WycheproofHpkeTest
 		await Assert.That(plaintext.AsSpan(0, length).ToArray()).IsEquivalentTo(expected ?? new byte[length], CollectionOrdering.Matching).Because(because);
 		await Assert.That(plaintext.AsSpan(length).ToArray()).All(static value => value is DestinationSentinel).Because(because);
 	}
-
-	private static byte[] Required(byte[]? value)
-	{
-		return value ?? throw new InvalidOperationException("The vector lacks a value the test needs.");
-	}
 }

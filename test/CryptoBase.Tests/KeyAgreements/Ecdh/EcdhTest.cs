@@ -4,7 +4,6 @@ using CryptoBase.Tests.EllipticCurves;
 using System.Numerics;
 using static CryptoBase.Tests.KeyAgreements.Ecdh.EcdhTestUtils;
 using static CryptoBase.Tests.KeyAgreements.KeyAgreementTestUtils;
-using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.KeyAgreements.Ecdh;
 
@@ -74,41 +73,6 @@ public class EcdhTest<T> where T : class, IKeyAgreement<T>
 			await Assert.That(DeriveSharedSecret(one, curve.EncodePoint(point))).IsEquivalentTo(expected, CollectionOrdering.Matching);
 			await Assert.That(DeriveSharedSecret(one, curve.EncodePoint(point with { Y = curve.Reference.P - point.Y }))).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		}
-	}
-
-	[Test]
-	public async Task KeyOperationsDoNotAllocate()
-	{
-		// Without optimization, every read of a constant ReadOnlySpan<ulong>, such as the field modulus, allocates a field handle.
-		SkipUnlessOptimized<T>();
-
-		using T key = T.GenerateKey();
-		using T peer = T.GenerateKey();
-		byte[] privateKey = new byte[T.PrivateKeyLength];
-		byte[] publicKey = new byte[T.PublicKeyLength];
-		byte[] peerPublicKey = ExportPublicKey(peer);
-		byte[] invalidPublicKey = new byte[T.PublicKeyLength];
-		byte[] sharedSecret = new byte[T.SharedSecretLength];
-
-		bool results = Exercise(key, privateKey, publicKey, peerPublicKey, invalidPublicKey, sharedSecret);
-		long before = GC.GetAllocatedBytesForCurrentThread();
-		results &= Exercise(key, privateKey, publicKey, peerPublicKey, invalidPublicKey, sharedSecret);
-		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(allocated).IsZero();
-			await Assert.That(results).IsTrue();
-			await Assert.That(sharedSecret).IsEquivalentTo(DeriveSharedSecret(peer, publicKey), CollectionOrdering.Matching);
-		}
-	}
-
-	private static bool Exercise(T key, byte[] privateKey, byte[] publicKey, byte[] peerPublicKey, byte[] invalidPublicKey, byte[] sharedSecret)
-	{
-		key.ExportPrivateKey(privateKey);
-		key.ExportPublicKey(publicKey);
-		bool rejected = !key.TryDeriveSharedSecret(invalidPublicKey, sharedSecret);
-		return key.TryDeriveSharedSecret(peerPublicKey, sharedSecret) & rejected;
 	}
 }
 

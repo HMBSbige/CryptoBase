@@ -6,9 +6,9 @@ namespace CryptoBase.Tests.EllipticCurves.Curve25519;
 
 internal static class Field25519TestUtils
 {
-	internal const ulong TightLow = (1UL << 51) + (1UL << 13);
+	private const ulong TightLow = (1UL << 51) + (1UL << 13);
 
-	internal const ulong TightLimb0 = (1UL << 51) + (1UL << 18);
+	private const ulong TightLimb0 = (1UL << 51) + (1UL << 18);
 
 	// The bound on the limbs that Multiply, Square and MultiplySmall take.
 	internal const ulong MultiplyBound = 1UL << 54;
@@ -50,7 +50,7 @@ internal static class Field25519TestUtils
 		return value.L0 < bound && value.L1 < bound && value.L2 < bound && value.L3 < bound && value.L4 < bound;
 	}
 
-	internal static ulong Next(Random random, ulong bound)
+	private static ulong Next(Random random, ulong bound)
 	{
 		return (ulong)random.NextInt64(long.MinValue, long.MaxValue) % bound;
 	}

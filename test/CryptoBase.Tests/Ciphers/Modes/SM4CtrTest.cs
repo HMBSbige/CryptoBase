@@ -66,7 +66,9 @@ public class SM4CtrTest
 		byte[] counter = [0, 1, 2, 3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, (byte)(low >> 24), (byte)(low >> 16), (byte)(low >> 8), (byte)low];
 		byte[] key = CreateDeterministicSource(16);
 		byte[] plaintext = CreateDeterministicSource(length);
-		byte[] expected = CtrReference.Transform(counter, plaintext, counters => SM4Reference.Transform(key, counters));
+		// The zero block after the message gives the keystream of the counter after the tail.
+		byte[] reference = CtrReference.Transform(counter, [.. plaintext, .. new byte[16]], counters => SM4Reference.Transform(key, counters));
+		byte[] expected = reference.AsSpan(0, length).ToArray();
 		byte[] output = CreateGuardedBuffer(3, plaintext);
 		using CtrMode128<SM4Cipher> cipher = CtrMode128<SM4Cipher>.Create(key, counter);
 
@@ -77,8 +79,7 @@ public class SM4CtrTest
 		// The counter after the tail must also be right.
 		byte[] next = new byte[16];
 		cipher.Xor(next, next);
-		byte[] expectedNext = CtrReference.Transform(counter, new byte[length + 16], counters => SM4Reference.Transform(key, counters)).AsSpan(length).ToArray();
-		await AssertOutput(next, expectedNext);
+		await AssertOutput(next, reference.AsSpan(length).ToArray());
 	}
 
 	[Test]

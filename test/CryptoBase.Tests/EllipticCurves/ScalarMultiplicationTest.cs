@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Numerics;
 using static CryptoBase.Tests.EllipticCurves.ECTestUtils;
+using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
@@ -167,16 +168,16 @@ public class ScalarMultiplicationTest
 	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
 	public async Task TryMultiplyExportXMatchesTheReference(CurveCase curve)
 	{
-		byte[] untouched = [.. Enumerable.Repeat((byte)0xA5, curve.FieldLength)];
+		byte[] destination = new byte[curve.FieldLength];
 		CurvePoint point = curve.Reference.RandomPoint(new Random(7));
 		List<string> failures = [];
 
 		foreach ((BigInteger scalar, CurvePoint? expected) in Cases(curve, point, 8))
 		{
-			byte[] destination = [.. untouched];
+			PrepareDestination(destination);
 			bool valid = curve.TryMultiplyExportX(point, scalar, destination);
 
-			if (valid != expected is not null || !destination.AsSpan().SequenceEqual(expected is null ? untouched : curve.EncodeCoordinate(expected.X)))
+			if (expected is null ? valid || destination.AsSpan().ContainsAnyExcept(DestinationSentinel) : !valid || !destination.AsSpan().SequenceEqual(curve.EncodeCoordinate(expected.X)))
 			{
 				failures.Add($"{scalar:X}: {valid}, {Convert.ToHexString(destination)}");
 			}
@@ -292,49 +293,6 @@ public class ScalarMultiplicationTest
 
 	[Test]
 	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task MinusOneTimesGIsMinusG(CurveCase curve)
-	{
-		ECReference reference = curve.Reference;
-		CurvePoint? minusG = reference.Negate(reference.Generator);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(reference.ToAffine(curve.MultiplyBase(curve.Order - 1))).IsEqualTo(minusG);
-			await Assert.That(reference.ToAffine(curve.Multiply(reference.Generator, curve.Order - 1))).IsEqualTo(minusG);
-		}
-	}
-
-	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task BothMultiplicationsAgreeOnG(CurveCase curve)
-	{
-		ECReference reference = curve.Reference;
-		BigInteger n = curve.Order;
-		Random random = new(4);
-		List<BigInteger> scalars = [0, 1, 2, 3, n - 2, n - 1, (n - 1) / 2];
-		List<string> failures = [];
-
-		for (int i = 0; i < RandomCount; ++i)
-		{
-			scalars.Add(ECReference.RandomBelow(random, n));
-		}
-
-		foreach (BigInteger scalar in scalars)
-		{
-			CurvePoint? fromTable = reference.ToAffine(curve.MultiplyBase(scalar));
-			CurvePoint? fromMultiples = reference.ToAffine(curve.Multiply(reference.Generator, scalar));
-
-			if (fromTable != fromMultiples)
-			{
-				failures.Add($"{scalar:X}: {Show(fromTable)} and {Show(fromMultiples)}");
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
 	public async Task GeneratorTableHoldsTheMultiples(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -438,11 +396,7 @@ public class ScalarMultiplicationTest
 		CurvePoint[] multiples = curve.Multiples(point, MultiplyWindowLength);
 		CurvePoint?[] expected = curve.Reference.Multiply(point, [.. Enumerable.Range(1, MultiplyWindowLength).Select(static j => (BigInteger)j)]);
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(multiples.Length).IsEqualTo(expected.Length);
-			await Assert.That(Enumerable.Range(0, Math.Min(multiples.Length, expected.Length)).Where(i => multiples[i] != expected[i])).IsEmpty();
-		}
+		await Assert.That(multiples).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}
 
 	[Test]
@@ -635,14 +589,7 @@ public class ScalarMultiplicationTest
 
 			foreach (int window in (int[])[half, half + 1, 2 * half - 1])
 			{
-				int count = curve.ScalarBitLength / width;
-				BigInteger scalar;
-
-				while ((scalar = Repeat(window, width, count)) >= curve.Order)
-				{
-					--count;
-				}
-
+				BigInteger scalar = RepeatBelow(window, width, curve.Order, out int count);
 				int[] digits = new int[curve.ScalarBitLength / width + 1];
 
 				for (int i = 0; i < count; ++i)
@@ -661,34 +608,6 @@ public class ScalarMultiplicationTest
 				yield return (width, scalar, digits);
 			}
 		}
-	}
-
-	private static BigInteger Repeat(int window, int width, int count)
-	{
-		BigInteger result = 0;
-
-		for (int i = 0; i < count; ++i)
-		{
-			result |= (BigInteger)window << i * width;
-		}
-
-		return result;
-	}
-
-	private static int[] Recode(BigInteger scalar, int width, int count)
-	{
-		int half = 1 << width - 1;
-		int[] digits = new int[count];
-		int carry = 0;
-
-		for (int i = 0; i < count; ++i)
-		{
-			int value = (int)(scalar >> i * width & (1 << width) - 1) + carry;
-			carry = value > half ? 1 : 0;
-			digits[i] = value - (carry << width);
-		}
-
-		return digits;
 	}
 
 	// The digits of the windows of G: where w divides N, the bits of n, those in [−2^(w − 1), 2^(w − 1) − 1] of k up to LargestOwnDigits and of k − n above it, from 2^N + k − n;

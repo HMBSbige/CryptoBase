@@ -15,23 +15,6 @@ public class HashAlgorithmTest
 	}
 
 	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 17)]
-	[Arguments(17, 0)]
-	public async Task HashDataSupportsOverlappingSourceAndDestination(int sourceOffset, int destinationOffset)
-	{
-		const int sourceLength = 97;
-		int bufferLength = Math.Max(sourceOffset + sourceLength, destinationOffset + Sha256Core.HashLength);
-		byte[] buffer = CreateDeterministicSource(bufferLength);
-		byte[] expected = SHA256.HashData(buffer.AsSpan().Slice(sourceOffset, sourceLength));
-
-		int written = HashAlgorithm<Sha256Core>.HashData(buffer.AsSpan().Slice(sourceOffset, sourceLength), buffer.AsSpan().Slice(destinationOffset, Sha256Core.HashLength));
-
-		await Assert.That(written).IsEqualTo(Sha256Core.HashLength);
-		await Assert.That(buffer.AsSpan().Slice(destinationOffset, written).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
 	public Task OwnershipContract()
 	{
 		return VerifyOwnershipContract<HashAlgorithm<Sha256Core>>();

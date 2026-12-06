@@ -157,12 +157,12 @@ public class Base32CustomAlphabetTest
 	{
 		const string alphabet = LowercaseAlphabet;
 
-		await Assert.That(() => Base32Encoding.Create(alphabet.Substring(1))).ThrowsExactly<ArgumentException>();
-		await Assert.That(() => Base32Encoding.Create(alphabet + '8')).ThrowsExactly<ArgumentException>();
-		await Assert.That(() => Base32Encoding.Create("abcdefghijklmnopqrstuvwxyz23456é")).ThrowsExactly<ArgumentException>();
-		await Assert.That(() => Base32Encoding.Create("abcdefghijklmnopqrstuvwxyz23456a")).ThrowsExactly<ArgumentException>();
-		await Assert.That(() => Base32Encoding.Create(alphabet, 'a')).ThrowsExactly<ArgumentException>();
-		await Assert.That(() => Base32Encoding.Create(alphabet, '\0')).ThrowsExactly<ArgumentException>();
-		await Assert.That(() => Base32Encoding.Create(alphabet, '\u0080')).ThrowsExactly<ArgumentException>();
+		await Assert.That(static () => Base32Encoding.Create(alphabet.Substring(1))).ThrowsExactly<ArgumentException>();
+		await Assert.That(static () => Base32Encoding.Create(alphabet + '8')).ThrowsExactly<ArgumentException>();
+		await Assert.That(static () => Base32Encoding.Create("abcdefghijklmnopqrstuvwxyz23456é")).ThrowsExactly<ArgumentException>();
+		await Assert.That(static () => Base32Encoding.Create("abcdefghijklmnopqrstuvwxyz23456a")).ThrowsExactly<ArgumentException>();
+		await Assert.That(static () => Base32Encoding.Create(alphabet, 'a')).ThrowsExactly<ArgumentException>();
+		await Assert.That(static () => Base32Encoding.Create(alphabet, '\0')).ThrowsExactly<ArgumentException>();
+		await Assert.That(static () => Base32Encoding.Create(alphabet, '\u0080')).ThrowsExactly<ArgumentException>();
 	}
 }

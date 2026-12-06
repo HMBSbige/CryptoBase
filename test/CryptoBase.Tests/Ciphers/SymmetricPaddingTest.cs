@@ -173,9 +173,9 @@ public class SymmetricPaddingTest
 		await Assert.That(SymmetricPadding.GetPaddedLength(int.MaxValue - 2, 7, PaddingMode.PKCS7)).IsEqualTo(int.MaxValue - 1);
 		await Assert.That(SymmetricPadding.GetPaddedLength(int.MaxValue, 1, PaddingMode.None)).IsEqualTo(int.MaxValue);
 		await Assert.That(SymmetricPadding.GetPaddedLength(int.MaxValue, 1, PaddingMode.Zeros)).IsEqualTo(int.MaxValue);
-		await Assert.That(() => SymmetricPadding.GetPaddedLength(int.MaxValue, 1, PaddingMode.PKCS7)).ThrowsExactly<OverflowException>();
-		await Assert.That(() => SymmetricPadding.GetPaddedLength(int.MaxValue, 16, PaddingMode.PKCS7)).ThrowsExactly<OverflowException>();
-		await Assert.That(() => SymmetricPadding.GetPaddedLength(-1, 16, PaddingMode.PKCS7)).ThrowsExactly<ArgumentOutOfRangeException>();
+		await Assert.That(static () => SymmetricPadding.GetPaddedLength(int.MaxValue, 1, PaddingMode.PKCS7)).ThrowsExactly<OverflowException>();
+		await Assert.That(static () => SymmetricPadding.GetPaddedLength(int.MaxValue, 16, PaddingMode.PKCS7)).ThrowsExactly<OverflowException>();
+		await Assert.That(static () => SymmetricPadding.GetPaddedLength(-1, 16, PaddingMode.PKCS7)).ThrowsExactly<ArgumentOutOfRangeException>();
 	}
 
 	[Test]

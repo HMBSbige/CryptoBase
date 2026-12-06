@@ -127,7 +127,7 @@ public class Field448Test
 			Field448.ToBytes(in x, bytes);
 			ulong[] limbs = new ulong[7];
 			Field448.ToLimbs(in x, limbs);
-			BigInteger fromLimbs = limbs.Select((limb, i) => (BigInteger)limb << 64 * i).Aggregate(BigInteger.Add);
+			BigInteger fromLimbs = limbs.Select(static (limb, i) => (BigInteger)limb << 64 * i).Aggregate(BigInteger.Add);
 
 			if (!bytes.AsSpan().SequenceEqual(EncodeInteger(Mod(value))) || fromLimbs != Mod(value))
 			{

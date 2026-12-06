@@ -3,7 +3,6 @@
 using CryptoBase.Abstractions;
 using CryptoBase.Abstractions.Kems;
 using CryptoBase.Kems.MLKem;
-using System.Security.Cryptography;
 using static CryptoBase.Tests.Kems.KemTestUtils;
 using static CryptoBase.Tests.Kems.MLKem.MLKemTestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -20,46 +19,6 @@ internal sealed class MLKemBclTest<T> where T : class, IKem<T>, IDerKey<T>
 	private const int Iterations = 8;
 
 	[Test]
-	public async Task SeedsExpandToTheSameKeys()
-	{
-		SkipUnlessSupported();
-
-		for (int i = 0; i < Iterations; ++i)
-		{
-			byte[] seed = RandomNumberGenerator.GetBytes(T.PrivateSeedLength);
-			using T kem = T.ImportPrivateSeed(seed);
-			using BclMLKem bcl = BclMLKem.ImportPrivateSeed(BclAlgorithm<T>(), seed);
-
-			using (Assert.Multiple())
-			{
-				await Assert.That(ExportEncapsulationKey(kem)).IsEquivalentTo(bcl.ExportEncapsulationKey(), CollectionOrdering.Matching);
-				await Assert.That(ExportDecapsulationKey(kem)).IsEquivalentTo(bcl.ExportDecapsulationKey(), CollectionOrdering.Matching);
-			}
-		}
-	}
-
-	[Test]
-	public async Task EachDecapsulatesWhatTheOtherEncapsulates()
-	{
-		SkipUnlessSupported();
-
-		for (int i = 0; i < Iterations; ++i)
-		{
-			using T kem = T.GenerateKey();
-			using BclMLKem bcl = BclMLKem.ImportPrivateSeed(BclAlgorithm<T>(), ExportPrivateSeed(kem));
-
-			(byte[] ciphertext, byte[] sharedSecret) = Encapsulate(kem);
-			bcl.Encapsulate(out byte[] bclCiphertext, out byte[] bclSharedSecret);
-
-			using (Assert.Multiple())
-			{
-				await Assert.That(bcl.Decapsulate(ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
-				await Assert.That(Decapsulate(kem, bclCiphertext)).IsEquivalentTo(bclSharedSecret, CollectionOrdering.Matching);
-			}
-		}
-	}
-
-	[Test]
 	public async Task ImportsPlatformGeneratedKeys()
 	{
 		SkipUnlessSupported();
@@ -74,14 +33,19 @@ internal sealed class MLKemBclTest<T> where T : class, IKem<T>, IDerKey<T>
 			using T fromSeed = T.ImportPrivateSeed(seed);
 			using T fromDecapsulationKey = T.ImportDecapsulationKey(decapsulationKey);
 			using T fromEncapsulationKey = T.ImportEncapsulationKey(encapsulationKey);
+			// An instance from a seed finishes H(ek) on first use, so fromSeed encapsulates before its keys are exported.
+			(byte[] seedCiphertext, byte[] seedSharedSecret) = Encapsulate(fromSeed);
 			(byte[] ciphertext, byte[] sharedSecret) = Encapsulate(fromEncapsulationKey);
 			bcl.Encapsulate(out byte[] bclCiphertext, out byte[] bclSharedSecret);
+			byte[] seedDecapsulated = Decapsulate(fromSeed, bclCiphertext);
 
 			using (Assert.Multiple())
 			{
 				await Assert.That(ExportDecapsulationKey(fromSeed)).IsEquivalentTo(decapsulationKey, CollectionOrdering.Matching);
 				await Assert.That(ExportEncapsulationKey(fromDecapsulationKey)).IsEquivalentTo(encapsulationKey, CollectionOrdering.Matching);
+				await Assert.That(bcl.Decapsulate(seedCiphertext)).IsEquivalentTo(seedSharedSecret, CollectionOrdering.Matching);
 				await Assert.That(bcl.Decapsulate(ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+				await Assert.That(seedDecapsulated).IsEquivalentTo(bclSharedSecret, CollectionOrdering.Matching);
 				await Assert.That(Decapsulate(fromDecapsulationKey, bclCiphertext)).IsEquivalentTo(bclSharedSecret, CollectionOrdering.Matching);
 			}
 		}

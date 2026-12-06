@@ -164,7 +164,7 @@ public class Blake3HashAlgorithmTest
 		const int pieceLength = 64;
 		const int initialLength = 2 * 16384 + 15000;
 		byte[] source = CreateDeterministicSource(initialLength + rounds);
-		byte[][] actual = [.. Enumerable.Range(0, rounds).Select(_ => new byte[threads * pieceLength])];
+		byte[][] actual = [.. Enumerable.Range(0, rounds).Select(static _ => new byte[threads * pieceLength])];
 		using Blake3HashAlgorithm hasher = Blake3HashAlgorithm.Create();
 		int length = initialLength;
 

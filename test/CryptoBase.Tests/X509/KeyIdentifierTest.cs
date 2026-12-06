@@ -9,8 +9,6 @@ namespace CryptoBase.Tests.X509;
 // The authority and subject key identifier extensions (RFC 5280, Sec. 4.2.1.1 and 4.2.1.2).
 public class KeyIdentifierTest
 {
-	private const string AuthorityKeyIdentifierOid = "2.5.29.35";
-	private const string SubjectKeyIdentifierOid = "2.5.29.14";
 
 	[Test]
 	public async Task AuthorityKeyIdentifiersDecodeAsTheBclEncodes()
@@ -27,7 +25,9 @@ public class KeyIdentifierTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(decoded.KeyIdentifier?.ToArray()).IsEquivalentTo(keyIdentifier, CollectionOrdering.Matching);
-			await Assert.That(decoded.AuthorityCertIssuer?.Single() is { Type: GeneralNameType.DirectoryName } name && name.Value.Span.SequenceEqual(issuer.RawData)).IsTrue();
+			GeneralName name = await Assert.That(decoded.AuthorityCertIssuer).HasSingleItem();
+			await Assert.That(name.Type).IsEqualTo(GeneralNameType.DirectoryName);
+			await Assert.That(name.Value).IsEquivalentTo(issuer.RawData, CollectionOrdering.Matching);
 			await Assert.That(decoded.AuthorityCertSerialNumber?.ToArray()).IsEquivalentTo(all.SerialNumber?.ToArray() ?? [], CollectionOrdering.Matching);
 			await Assert.That(AuthorityKeyIdentifier.Decode(keyOnly.RawData) is { KeyIdentifier: not null, AuthorityCertIssuer: null, AuthorityCertSerialNumber: null }).IsTrue();
 			await Assert.That(AuthorityKeyIdentifier.Decode(issuerOnly.RawData) is { KeyIdentifier: null, AuthorityCertIssuer.Count: 1, AuthorityCertSerialNumber: not null }).IsTrue();
@@ -54,24 +54,24 @@ public class KeyIdentifierTest
 	{
 		byte[] valid = Sequence(Tlv(0x80, [0x01, 0x02]));
 
-		yield return () => ("empty", []);
-		yield return () => ("not a SEQUENCE", Tlv(0x04, [0x01]));
+		yield return static () => ("empty", []);
+		yield return static () => ("not a SEQUENCE", Tlv(0x04, [0x01]));
 		yield return () => ("trailing byte", [.. valid, 0x00]);
 		yield return () => ("length in more bytes than DER allows", WithRedundantLengthByte(valid));
-		yield return () => ("untagged keyIdentifier", Sequence(Tlv(0x04, [0x01])));
-		yield return () => ("constructed keyIdentifier", Sequence(Tlv(0xA0, Tlv(0x04, [0x01]))));
-		yield return () => ("keyIdentifier twice", Sequence(Tlv(0x80, [0x01]), Tlv(0x80, [0x02])));
-		yield return () => ("primitive authorityCertIssuer", Sequence(Tlv(0x81, Name("CN=Issuer"))));
-		yield return () => ("authorityCertIssuer without names", Sequence(Tlv(0xA1), Tlv(0x82, [0x01])));
-		yield return () => ("authorityCertIssuer with an unknown tag", Sequence(Tlv(0xA1, Tlv(0x89, [0x00])), Tlv(0x82, [0x01])));
-		yield return () => ("authorityCertIssuer with an iPAddress of 5 octets", Sequence(Tlv(0xA1, Tlv(0x87, [192, 0, 2, 1, 0])), Tlv(0x82, [0x01])));
-		yield return () => ("serial number with a redundant leading byte", Sequence(Tlv(0x82, [0x00, 0x01])));
-		yield return () => ("empty serial number", Sequence(Tlv(0x82)));
-		yield return () => ("constructed serial number", Sequence(Tlv(0xA2, [0x02, 0x01, 0x01])));
-		yield return () => ("authorityCertIssuer without a serial number", Sequence(Tlv(0xA1, Tlv(0xA4, Name("CN=Issuer")))));
-		yield return () => ("serial number without authorityCertIssuer", Sequence(Tlv(0x80, [0x01]), Tlv(0x82, [0x01])));
-		yield return () => ("fields out of order", Sequence(Tlv(0x82, [0x01]), Tlv(0x80, [0x01])));
-		yield return () => ("unknown field", Sequence(Tlv(0x80, [0x01]), Tlv(0x83, [0x01])));
+		yield return static () => ("untagged keyIdentifier", Sequence(Tlv(0x04, [0x01])));
+		yield return static () => ("constructed keyIdentifier", Sequence(Tlv(0xA0, Tlv(0x04, [0x01]))));
+		yield return static () => ("keyIdentifier twice", Sequence(Tlv(0x80, [0x01]), Tlv(0x80, [0x02])));
+		yield return static () => ("primitive authorityCertIssuer", Sequence(Tlv(0x81, Name("CN=Issuer"))));
+		yield return static () => ("authorityCertIssuer without names", Sequence(Tlv(0xA1), Tlv(0x82, [0x01])));
+		yield return static () => ("authorityCertIssuer with an unknown tag", Sequence(Tlv(0xA1, Tlv(0x89, [0x00])), Tlv(0x82, [0x01])));
+		yield return static () => ("authorityCertIssuer with an iPAddress of 5 octets", Sequence(Tlv(0xA1, Tlv(0x87, [192, 0, 2, 1, 0])), Tlv(0x82, [0x01])));
+		yield return static () => ("serial number with a redundant leading byte", Sequence(Tlv(0x82, [0x00, 0x01])));
+		yield return static () => ("empty serial number", Sequence(Tlv(0x82)));
+		yield return static () => ("constructed serial number", Sequence(Tlv(0xA2, [0x02, 0x01, 0x01])));
+		yield return static () => ("authorityCertIssuer without a serial number", Sequence(Tlv(0xA1, Tlv(0xA4, Name("CN=Issuer")))));
+		yield return static () => ("serial number without authorityCertIssuer", Sequence(Tlv(0x80, [0x01]), Tlv(0x82, [0x01])));
+		yield return static () => ("fields out of order", Sequence(Tlv(0x82, [0x01]), Tlv(0x80, [0x01])));
+		yield return static () => ("unknown field", Sequence(Tlv(0x80, [0x01]), Tlv(0x83, [0x01])));
 	}
 
 	[Test]
@@ -100,8 +100,8 @@ public class KeyIdentifierTest
 		byte[] identifier = [.. Enumerable.Range(1, 20).Select(static value => (byte)value)];
 
 		yield return () => ("twenty bytes", Tlv(0x04, identifier), identifier);
-		yield return () => ("empty", Tlv(0x04), []);
-		yield return () => ("not an OCTET STRING", Sequence(), null);
+		yield return static () => ("empty", Tlv(0x04), []);
+		yield return static () => ("not an OCTET STRING", Sequence(), null);
 		yield return () => ("trailing byte", [.. Tlv(0x04, identifier), 0x00], null);
 		yield return () => ("constructed", Tlv(0x24, Tlv(0x04, identifier)), null);
 		yield return () => ("length in more bytes than DER allows", WithRedundantLengthByte(Tlv(0x04, identifier)), null);
@@ -115,7 +115,7 @@ public class KeyIdentifierTest
 
 		if (expected is null)
 		{
-			await Assert.That(() => certificate.GetSubjectKeyIdentifier()).ThrowsExactly<CryptographicException>().Because(@case);
+			await Assert.That(certificate.GetSubjectKeyIdentifier).ThrowsExactly<CryptographicException>().Because(@case);
 		}
 		else
 		{
@@ -150,7 +150,7 @@ public class KeyIdentifierTest
 			await Assert.That(selfSigned.GetAuthorityKeyIdentifier()?.KeyIdentifier?.ToArray()).IsEquivalentTo(rootIdentifier.SubjectKeyIdentifierBytes.ToArray(), CollectionOrdering.Matching);
 			await Assert.That(rolledOver.GetAuthorityKeyIdentifier()?.KeyIdentifier?.ToArray()).IsEquivalentTo(rootIdentifier.SubjectKeyIdentifierBytes.ToArray(), CollectionOrdering.Matching);
 			await Assert.That(rolledOver.GetSubjectKeyIdentifier() is { } subjectKey && rolledOver.GetAuthorityKeyIdentifier()?.KeyIdentifier is { } authorityKey && !subjectKey.Span.SequenceEqual(authorityKey.Span)).IsTrue();
-			await Assert.That(rolledOver.Subject.Span.SequenceEqual(rolledOver.Issuer.Span)).IsTrue();
+			await Assert.That(rolledOver.Subject).IsEquivalentTo(rolledOver.Issuer.ToArray(), CollectionOrdering.Matching);
 		}
 	}
 }

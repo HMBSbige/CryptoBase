@@ -353,9 +353,9 @@ public class CertificateRevocationListTest
 			await Assert.That(good.GetAuthorityKeyIdentifier()?.KeyIdentifier?.ToArray()).IsEquivalentTo(authority.KeyIdentifier, CollectionOrdering.Matching);
 			await Assert.That(good.GetCrlNumber()?.ToArray()).IsEquivalentTo((byte[])[0x05], CollectionOrdering.Matching);
 			await Assert.That(good.GetIssuingDistributionPoint()).IsNull();
-			await Assert.That(() => bad.GetAuthorityKeyIdentifier()).Throws<CryptographicException>();
-			await Assert.That(() => bad.GetCrlNumber()).Throws<CryptographicException>();
-			await Assert.That(() => bad.GetIssuingDistributionPoint()).Throws<CryptographicException>();
+			await Assert.That(bad.GetAuthorityKeyIdentifier).Throws<CryptographicException>();
+			await Assert.That(bad.GetCrlNumber).Throws<CryptographicException>();
+			await Assert.That(bad.GetIssuingDistributionPoint).Throws<CryptographicException>();
 			await Assert.That(() => CertificateRevocationList.Decode(negative).GetCrlNumber()).Throws<CryptographicException>();
 		}
 	}
@@ -376,8 +376,8 @@ public class CertificateRevocationListTest
 			await Assert.That(CertificateRevocationList.DecodePemAll(certificate)).IsEmpty();
 			await Assert.That(() => CertificateRevocationList.DecodePem(certificate)).Throws<ArgumentException>().WithParameterName("source");
 			await Assert.That(() => CertificateRevocationList.DecodePem(certificate)).Throws<ArgumentException>().WithMessageContaining("The text holds no X509 CRL block.");
-			await Assert.That(() => CertificateRevocationList.DecodePem(PemEncoding.WriteString("X509 CRL", (byte[])[0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => CertificateRevocationList.DecodePemAll(PemEncoding.WriteString("X509 CRL", (byte[])[0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => CertificateRevocationList.DecodePem(PemEncoding.WriteString("X509 CRL", (byte[])[0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => CertificateRevocationList.DecodePemAll(PemEncoding.WriteString("X509 CRL", (byte[])[0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
 

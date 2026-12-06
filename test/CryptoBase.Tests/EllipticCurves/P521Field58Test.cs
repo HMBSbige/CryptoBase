@@ -28,7 +28,7 @@ internal sealed class P521Field58Test() : ECFieldTest<P521Curve, P521Field58, P5
 				foreach (P521Field58 y in Bounded(right, random))
 				{
 					P521Field58.Multiply(in x, in y, out P521Field58 product);
-					CheckReduced(failures, $"Multiply {ShowLimbs(x)}, {ShowLimbs(y)}", product, ValueOf(x) * ValueOf(y));
+					CheckReduced(failures, "Multiply", [x, y], product, ValueOf(x) * ValueOf(y));
 				}
 			}
 		}
@@ -38,7 +38,7 @@ internal sealed class P521Field58Test() : ECFieldTest<P521Curve, P521Field58, P5
 			foreach (P521Field58 x in Bounded(size, random))
 			{
 				P521Field58.Square(in x, out P521Field58 square);
-				CheckReduced(failures, $"Square {ShowLimbs(x)}", square, ValueOf(x) * ValueOf(x));
+				CheckReduced(failures, "Square", [x], square, ValueOf(x) * ValueOf(x));
 			}
 		}
 
@@ -64,7 +64,7 @@ internal sealed class P521Field58Test() : ECFieldTest<P521Curve, P521Field58, P5
 		foreach (P521Field58 value in values)
 		{
 			P521Field58.WeakReduce(in value, out P521Field58 result);
-			CheckReduced(failures, $"WeakReduce {ShowLimbs(value)}", result, ValueOf(value));
+			CheckReduced(failures, "WeakReduce", [value], result, ValueOf(value));
 		}
 
 		await Assert.That(failures).IsEmpty();
@@ -118,7 +118,7 @@ internal sealed class P521Field58Test() : ECFieldTest<P521Curve, P521Field58, P5
 			values.Add(RandomBelow(random, Mod(Largest) + 1));
 		}
 
-		values.RemoveWhere(value => value < 0 || value >= P);
+		values.RemoveWhere(static value => value < 0 || value >= P);
 		return values;
 	}
 
@@ -189,18 +189,14 @@ internal sealed class P521Field58Test() : ECFieldTest<P521Curve, P521Field58, P5
 	}
 
 	// The form, the value mod p and a value below 2p, which IsZero and Export rely on.
-	private protected override void CheckReduced(List<string> failures, string operation, in P521Field58 actual, BigInteger expected)
+	private protected override bool IsReduced(in P521Field58 actual, BigInteger expected)
 	{
 		BigInteger value = ValueOf(actual);
-
-		if (Mod(value) != Mod(expected) || value >= 2 * P || !IsInForm(actual))
-		{
-			failures.Add($"{operation} gave {ShowLimbs(actual)}, expected {Mod(expected):X}");
-		}
+		return Mod(value) == Mod(expected) && value < 2 * P && IsInForm(actual);
 	}
 
-	private protected override void CheckProduct(List<string> failures, string operation, in P521Field58 actual, BigInteger x, BigInteger y)
+	private protected override bool IsProduct(in P521Field58 actual, BigInteger x, BigInteger y)
 	{
-		CheckReduced(failures, operation, actual, x * y);
+		return IsReduced(actual, x * y);
 	}
 }

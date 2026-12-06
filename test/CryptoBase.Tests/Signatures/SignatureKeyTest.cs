@@ -137,10 +137,10 @@ internal sealed class SignatureKeyTest
 		yield return () => ("implicit curve", Sequence(Sequence(Oid("1.2.840.10045.2.1"), [0x05, 0x00]), key));
 		yield return () => ("explicit curve", Sequence(Sequence(Oid("1.2.840.10045.2.1"), Sequence([0x02, 0x01, 0x01])), key));
 		yield return () => ("no curve", Sequence(Sequence(Oid("1.2.840.10045.2.1")), key));
-		yield return () => ("ML-DSA with parameters", Sequence(Sequence(Oid("2.16.840.1.101.3.4.3.17"), [0x05, 0x00]), [0x03, 0x01, 0x00]));
-		yield return () => ("Ed25519 with parameters", Sequence(Sequence(Oid("1.3.101.112"), [0x05, 0x00]), [0x03, 0x21, 0x00, .. new byte[32]]));
-		yield return () => ("Ed448 with parameters", Sequence(Sequence(Oid("1.3.101.113"), [0x05, 0x00]), [0x03, 0x3A, 0x00, .. new byte[57]]));
-		yield return () => ("X448", Sequence(Sequence(Oid("1.3.101.111")), [0x03, 0x39, 0x00, .. new byte[56]]));
+		yield return static () => ("ML-DSA with parameters", Sequence(Sequence(Oid("2.16.840.1.101.3.4.3.17"), [0x05, 0x00]), [0x03, 0x01, 0x00]));
+		yield return static () => ("Ed25519 with parameters", Sequence(Sequence(Oid("1.3.101.112"), [0x05, 0x00]), [0x03, 0x21, 0x00, .. new byte[32]]));
+		yield return static () => ("Ed448 with parameters", Sequence(Sequence(Oid("1.3.101.113"), [0x05, 0x00]), [0x03, 0x3A, 0x00, .. new byte[57]]));
+		yield return static () => ("X448", Sequence(Sequence(Oid("1.3.101.111")), [0x03, 0x39, 0x00, .. new byte[56]]));
 		yield return () => ("rsaEncryption without parameters", RsaTestUtils.SubjectPublicKeyInfo(Sequence(Oid(RsaTestUtils.RsaEncryptionOid)), rsaPublicKey));
 		yield return () => ("id-RSASSA-PSS with SHA-1", RsaTestUtils.SubjectPublicKeyInfo(X509.X509TestUtils.RsassaPssIdentifier(hash: null, maskHash: null, saltLength: null), rsaPublicKey));
 		yield return static () => ("RSA modulus of 16385 bits", RsaTestUtils.SubjectPublicKeyInfo(RsaTestUtils.RsaEncryption, RsaTestUtils.RsaPublicKey(RsaTestUtils.Modulus(16385), 65537)));
@@ -209,7 +209,7 @@ internal sealed class SignatureKeyTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => SignatureKey.ImportFromPem("")).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => SignatureKey.ImportFromPem("")).Throws<ArgumentException>().WithParameterName("source");
 			await Assert.That(() => SignatureKey.ImportFromPem(PemEncoding.WriteString("ENCRYPTED PRIVATE KEY", privateKey))).Throws<ArgumentException>().WithParameterName("source");
 			await Assert.That(() => SignatureKey.ImportFromPem(publicPem + privatePem)).Throws<ArgumentException>().WithParameterName("source");
 			await Assert.That(() => SignatureKey.ImportFromPem(publicPem + publicPem)).Throws<ArgumentException>().WithParameterName("source");
@@ -444,7 +444,7 @@ internal sealed class SignatureKeyTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(() => SignatureKey.TryImportPrivateKey(withoutKey, out _)).Throws<ArgumentException>().WithParameterName("certificate");
-			await Assert.That(() => SignatureKey.TryImportPrivateKey(null!, out _)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => SignatureKey.TryImportPrivateKey(null!, out _)).ThrowsExactly<ArgumentNullException>();
 		}
 	}
 

@@ -118,7 +118,7 @@ public class Blake3ParallelTest
 
 			bool whole = firstItems[subtree + 1] - firstItems[subtree] is 1;
 
-			if (leaf.Subtree != subtree || leaf.Start != end || leaf.Length is <= 0 || leaf.Length > (whole ? boundaries[subtree + 1] - boundaries[subtree] : leafLength) || leaf.IsWholeSubtree != whole)
+			if (leaf.Subtree != subtree || leaf.Start != end || leaf.Length <= 0 || leaf.Length > (whole ? boundaries[subtree + 1] - boundaries[subtree] : leafLength) || leaf.IsWholeSubtree != whole)
 			{
 				failure = $"item {index}: {leaf}, expected subtree {subtree} from {end}";
 			}

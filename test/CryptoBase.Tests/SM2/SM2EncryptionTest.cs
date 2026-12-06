@@ -154,24 +154,22 @@ public class SM2EncryptionTest
 		using SM2Key key = SM2Key.GenerateKey();
 		byte[] plaintext = "secret"u8.ToArray();
 		byte[] der = EncryptDer(key, plaintext);
-		AsnParts parts = AsnParts.Read(der);
-		byte[] x = parts.X;
-		byte[] y = parts.Y;
+		(byte[] x, byte[] y, byte[] hash, byte[] cipherText) = AsnParts.Read(der);
 		BigInteger xValue = new(x, isBigEndian: true);
 		byte[][] invalid =
 		[
 			[.. der, 0],
 			der.AsSpan(0, der.Length - 1).ToArray(),
 			[0x31, .. der.AsSpan(1)],
-			Sequence(DerInteger(x, padding: 1), DerInteger(y), OctetString(parts.Hash), OctetString(parts.CipherText)),
-			Sequence(DerInteger(x), DerInteger(y), OctetString(parts.Hash.AsSpan(1).ToArray()), OctetString(parts.CipherText)),
-			Sequence(DerInteger(x), DerInteger(y), OctetString([.. parts.Hash, 0]), OctetString(parts.CipherText)),
-			Sequence(DerInteger(x), DerInteger(y), OctetString(parts.Hash), OctetString([])),
-			Sequence(DerInteger(x), DerInteger(y), OctetString(parts.Hash)),
-			Sequence(DerInteger(x), DerInteger(y), OctetString(parts.Hash), OctetString(parts.CipherText), OctetString([])),
-			Sequence(DerInteger(y), DerInteger(x), OctetString(parts.Hash), OctetString(parts.CipherText)),
-			Sequence(Negative(x), DerInteger(y), OctetString(parts.Hash), OctetString(parts.CipherText)),
-			Sequence(DerInteger([1, .. Encode(xValue)]), DerInteger(y), OctetString(parts.Hash), OctetString(parts.CipherText)),
+			Sequence(DerInteger(x, padding: 1), DerInteger(y), OctetString(hash), OctetString(cipherText)),
+			Sequence(DerInteger(x), DerInteger(y), OctetString(hash.AsSpan(1).ToArray()), OctetString(cipherText)),
+			Sequence(DerInteger(x), DerInteger(y), OctetString([.. hash, 0]), OctetString(cipherText)),
+			Sequence(DerInteger(x), DerInteger(y), OctetString(hash), OctetString([])),
+			Sequence(DerInteger(x), DerInteger(y), OctetString(hash)),
+			Sequence(DerInteger(x), DerInteger(y), OctetString(hash), OctetString(cipherText), OctetString([])),
+			Sequence(DerInteger(y), DerInteger(x), OctetString(hash), OctetString(cipherText)),
+			Sequence(Negative(x), DerInteger(y), OctetString(hash), OctetString(cipherText)),
+			Sequence(DerInteger([1, .. Encode(xValue)]), DerInteger(y), OctetString(hash), OctetString(cipherText)),
 			[0x30, 0x80, .. der.AsSpan(2), 0x00, 0x00],
 		];
 		List<string> failures = [];
@@ -186,7 +184,7 @@ public class SM2EncryptionTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(DecryptDer(key, Sequence(DerInteger(x), DerInteger(y), OctetString(parts.Hash), OctetString(parts.CipherText)))).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+			await Assert.That(DecryptDer(key, Sequence(DerInteger(x), DerInteger(y), OctetString(hash), OctetString(cipherText)))).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 			await Assert.That(failures).IsEmpty();
 		}
 	}
@@ -226,8 +224,8 @@ public class SM2EncryptionTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(firsts.Keys).Contains((0, 0)).And.Contains((0, 1)).And.Contains((1, 0)).And.Contains((1, 1));
-			await Assert.That(firsts.Keys.Any(static shape => shape.Item1 is 2)).IsTrue();
-			await Assert.That(firsts.Keys.Any(static shape => shape.Item2 is 2)).IsTrue();
+			await Assert.That(firsts.Keys).Contains(static shape => shape.Item1 is 2);
+			await Assert.That(firsts.Keys).Contains(static shape => shape.Item2 is 2);
 			await Assert.That(failures).IsEmpty();
 		}
 	}
@@ -293,10 +291,10 @@ public class SM2EncryptionTest
 			await Assert.That(SM2Key.GetCiphertextLength(1)).IsEqualTo(98);
 			await Assert.That(SM2Key.GetMaxDerCiphertextLength(1)).IsEqualTo(109);
 			await Assert.That(SM2Key.GetMaxDerCiphertextLength(128)).IsEqualTo(238);
-			await Assert.That(() => SM2Key.GetCiphertextLength(0)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => SM2Key.GetCiphertextLength(int.MaxValue - 96)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => SM2Key.GetMaxDerCiphertextLength(0)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => SM2Key.GetMaxDerCiphertextLength(int.MaxValue - 100)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => SM2Key.GetCiphertextLength(0)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => SM2Key.GetCiphertextLength(int.MaxValue - 96)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => SM2Key.GetMaxDerCiphertextLength(0)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => SM2Key.GetMaxDerCiphertextLength(int.MaxValue - 100)).Throws<ArgumentOutOfRangeException>();
 			await Assert.That(() => key.Encrypt([], new byte[200])).Throws<ArgumentException>().WithParameterName("plaintext");
 			await Assert.That(() => key.EncryptDer([], new byte[200])).Throws<ArgumentException>().WithParameterName("plaintext");
 			await Assert.That(() => key.Encrypt(plaintext, ciphertext)).Throws<ArgumentException>().WithParameterName("destination");
@@ -517,11 +515,6 @@ public class SM2EncryptionTest
 	private static int Shape(BigInteger coordinate)
 	{
 		return coordinate < BigInteger.One << 248 ? 2 : coordinate >= BigInteger.One << 255 ? 1 : 0;
-	}
-
-	private static byte[] Sequence(params byte[][] elements)
-	{
-		return Tlv(0x30, [.. elements.SelectMany(static element => element)]);
 	}
 
 	private static byte[] DerInteger(byte[] magnitude, int padding = 0)

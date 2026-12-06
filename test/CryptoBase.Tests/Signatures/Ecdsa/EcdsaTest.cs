@@ -4,8 +4,6 @@ using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Tests.EllipticCurves;
 using System.Formats.Asn1;
 using System.Numerics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using static CryptoBase.Tests.Signatures.Ecdsa.EcdsaKnownAnswerTest;
 using static CryptoBase.Tests.Signatures.Ecdsa.EcdsaTestUtils;
 using static CryptoBase.Tests.Signatures.SignatureTestUtils;
@@ -221,7 +219,7 @@ internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 			Tlv(0x30, [.. rInteger, .. Integer(s + n)]), Tlv(0x30, [.. Integer(r - n), .. sInteger]), Tlv(0x30, [.. rInteger, .. Integer(n - s - n)]),
 			Tlv(0x30, [.. Integer(0), .. sInteger]), Tlv(0x30, [.. rInteger, .. Integer(0)]), Tlv(0x30, [.. Integer(n), .. sInteger]),
 			Tlv(0x30, [.. rInteger, .. Integer(n)]), Tlv(0x30, [.. rInteger]), Tlv(0x30, [.. rInteger, .. sInteger, .. Integer(1)]),
-			Tlv(0x30, [.. rInteger, .. sInteger, 0x05, 0x00]), Tlv(0x30, [.. rInteger, .. Tlv(0x02, [])]), [.. signature, 0],
+			Tlv(0x30, [.. rInteger, .. sInteger, 0x05, 0x00]), Tlv(0x30, [.. rInteger, .. Tlv(0x02)]), [.. signature, 0],
 			Tlv(0x31, [.. rInteger, .. sInteger]), Tlv(0x30, [0x03, .. rInteger.AsSpan(1), .. sInteger]), Tlv(0x30, [0x02, 0x81, .. rInteger.AsSpan(1), .. sInteger]),
 			[0x30, 0x84, 0xFF, 0xFF, 0xFF, 0xFF, .. rInteger, .. sInteger], [0x30, 0xFF, .. rInteger, .. sInteger], signature.AsSpan(0, signature.Length - 1).ToArray(),
 			[0x30], [.. Header(0x30, rInteger.Length + sInteger.Length + 1), .. rInteger, .. sInteger], [], [0x30, 0x00]
@@ -505,9 +503,9 @@ internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 	{
 		ECReference reference = curve.Reference;
 		BigInteger n = reference.N;
-		(BigInteger R, BigInteger S)[] values = [.. cases.Select(c => ReadDerSignature(c.Signature))];
-		BigInteger[] r = [.. values.Select(value => value.R)];
-		BigInteger[] s = [.. values.Select(value => value.S)];
+		(BigInteger R, BigInteger S)[] values = [.. cases.Select(static c => ReadDerSignature(c.Signature))];
+		BigInteger[] r = [.. values.Select(static value => value.R)];
+		BigInteger[] s = [.. values.Select(static value => value.S)];
 		BigInteger[] w = [.. s.Select(value => BigInteger.ModPow(value, n - 2, n))];
 		CurvePoint q = curve.DecodePoint(publicKey);
 		CurvePoint?[] points = reference.Add(reference.Multiply(reference.Generator, [.. cases.Select((c, i) => c.E * w[i] % n)]), reference.Multiply(q, [.. r.Select((value, i) => value * w[i] % n)]));
@@ -626,25 +624,20 @@ internal sealed class EcdsaTest
 		byte[] otherQ = ExportPublicKey(other);
 		byte[] message = CreateDeterministicSource(20);
 		byte[] signature = Sign(other, SignatureAlgorithm.EcdsaSha256, message, []);
-		List<bool> erased = [];
 
-		foreach (byte[] encoding in (byte[][])[Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, otherQ)), Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, null), otherQ)])
+		using (Assert.Multiple())
 		{
-			EcdsaKey<P256Curve, P256Field52, P256Order> core = default;
-			core.ImportPublicKey(otherQ);
-			// The second verification builds the table.
-			bool verified = core.Verify(SignatureAlgorithm.EcdsaSha256, message, signature) & core.Verify(SignatureAlgorithm.EcdsaSha256, message, signature);
+			foreach (byte[] encoding in (byte[][])[Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, otherQ)), Pkcs8(curveOid, ECPrivateKey(1, d, curveOid, null), otherQ)])
+			{
+				EcdsaKey<P256Curve, P256Field52, P256Order> core = default;
+				core.ImportPublicKey(otherQ);
+				// The second verification builds the table.
+				bool verified = core.Verify(SignatureAlgorithm.EcdsaSha256, message, signature) & core.Verify(SignatureAlgorithm.EcdsaSha256, message, signature);
 
-			try
-			{
-				core.ImportPkcs8PrivateKey(encoding);
-			}
-			catch (ArgumentException)
-			{
-				erased.Add(verified && MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<EcdsaKey<P256Curve, P256Field52, P256Order>, byte>(ref core), Unsafe.SizeOf<EcdsaKey<P256Curve, P256Field52, P256Order>>()).IndexOfAnyExcept((byte)0) < 0);
+				await Assert.That(verified).IsTrue();
+				await Assert.That(() => core.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source");
+				await Assert.That(IsZero(in core)).IsTrue();
 			}
 		}
-
-		await Assert.That(erased).IsEquivalentTo([true, true], CollectionOrdering.Matching);
 	}
 }

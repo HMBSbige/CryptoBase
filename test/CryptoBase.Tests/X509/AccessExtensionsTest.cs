@@ -22,7 +22,7 @@ public class AccessExtensionsTest
 
 	private static Certificate WithPoints(params byte[][] points)
 	{
-		return WithExtension(TestCrl.CrlDistributionPointsOid, Sequence(points));
+		return WithExtension(CrlDistributionPointsOid, Sequence(points));
 	}
 
 	// The certificates of the vectors hold the two extensions, with several values.
@@ -97,7 +97,7 @@ public class AccessExtensionsTest
 		{
 			foreach (Certificate certificate in (Certificate[])[empty, notOid, badLocation, badAddress, extra, nonAscii])
 			{
-				await Assert.That(() => certificate.GetAuthorityInformationAccess()).Throws<CryptographicException>();
+				await Assert.That(certificate.GetAuthorityInformationAccess).Throws<CryptographicException>();
 			}
 		}
 	}
@@ -138,7 +138,7 @@ public class AccessExtensionsTest
 	{
 		byte[] uri = TestPki.UniformResourceIdentifier("http://crl.example.test/ca.crl");
 		byte[] reasons = Tlv(0x81, [0x06, 0x40]);
-		Certificate empty = WithExtension(TestCrl.CrlDistributionPointsOid, Sequence());
+		Certificate empty = WithExtension(CrlDistributionPointsOid, Sequence());
 		Certificate reasonsOnly = WithPoints(Sequence(reasons));
 		Certificate nothing = WithPoints(Sequence());
 		Certificate emptyFullName = WithPoints(Sequence(Tlv(0xA0, Tlv(0xA0))));
@@ -152,7 +152,7 @@ public class AccessExtensionsTest
 		{
 			foreach (Certificate certificate in (Certificate[])[empty, reasonsOnly, nothing, emptyFullName, emptyRelative, relativeNotAttribute, bothNames, undefinedReason, outOfOrder])
 			{
-				await Assert.That(() => certificate.GetCrlDistributionPoints()).Throws<CryptographicException>();
+				await Assert.That(certificate.GetCrlDistributionPoints).Throws<CryptographicException>();
 			}
 		}
 	}

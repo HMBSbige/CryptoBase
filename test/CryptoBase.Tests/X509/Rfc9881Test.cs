@@ -58,17 +58,15 @@ public class Rfc9881Test
 	[MethodDataSource(nameof(Examples))]
 	public async Task TamperedCertificatesFailVerification(string file, Type type, SignatureAlgorithm algorithm)
 	{
-		Certificate certificate = Certificate.DecodePem(ReadResource(file));
+		Certificate certificate = ReadCertificate(file);
 		using ISignatureKey publicKey = SignatureKey.ImportSubjectPublicKeyInfo(certificate.PublicKeyInfo.Encoded.Span);
 		byte[] tamperedSubject = FlipLastSubjectByte(certificate);
-		byte[] tamperedSignature = certificate.Encoded.ToArray();
-		tamperedSignature[^1] ^= 1;
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(publicKey.GetType()).IsEqualTo(type);
 			await Assert.That(Certificate.Decode(tamperedSubject).VerifySignature(publicKey)).IsFalse();
-			await Assert.That(Certificate.Decode(tamperedSignature).VerifySignature(publicKey)).IsFalse();
+			await Assert.That(Tampered(certificate).VerifySignature(publicKey)).IsFalse();
 			await Assert.That(certificate.SignatureAlgorithm.TryGetSignatureAlgorithm(out SignatureAlgorithm signatureAlgorithm) && signatureAlgorithm == algorithm).IsTrue();
 		}
 	}

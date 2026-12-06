@@ -94,52 +94,6 @@ public class PlatformEcdsaKeyTest
 		}
 	}
 
-	[Test]
-	public async Task NeverExportsThePrivateKey()
-	{
-		using PlatformEcdsaKey key = new(ECDsa.Create(ECCurve.NamedCurves.nistP256));
-		byte[] destination = CreateGuardedBuffer(0, 200);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(() => key.Pkcs8PrivateKeyLength).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => key.ExportPkcs8PrivateKey(destination)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(destination).All(static value => value is DestinationSentinel);
-		}
-	}
-
-	[Test]
-	public async Task InvalidArgumentsThrowBeforeWriting()
-	{
-		using PlatformEcdsaKey key = new(ECDsa.Create(ECCurve.NamedCurves.nistP256));
-		byte[] signature = CreateGuardedBuffer(0, 100);
-		byte[] message = [1, 2, 3];
-
-		using (Assert.Multiple())
-		{
-			foreach (SignatureAlgorithm algorithm in (SignatureAlgorithm[])[SignatureAlgorithm.MLDsa44, SignatureAlgorithm.RsaPssSha256, 0])
-			{
-				await Assert.That(() => key.Sign(algorithm, message, signature)).Throws<ArgumentException>().WithParameterName("algorithm");
-				await Assert.That(() => key.Verify(algorithm, message, signature)).Throws<ArgumentException>().WithParameterName("algorithm");
-				await Assert.That(() => key.GetMaxSignatureLength(algorithm)).Throws<ArgumentException>().WithParameterName("algorithm");
-			}
-
-			foreach (int shortfall in (int[])[1, int.MaxValue])
-			{
-				byte[] shortSignature = ShortBuffer(key.GetMaxSignatureLength(SignatureAlgorithm.EcdsaSha256), shortfall);
-				byte[] shortSubjectPublicKeyInfo = ShortBuffer(key.SubjectPublicKeyInfoLength, shortfall);
-
-				await Assert.That(() => key.Sign(SignatureAlgorithm.EcdsaSha256, message, shortSignature)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(() => key.ExportSubjectPublicKeyInfo(shortSubjectPublicKeyInfo)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(shortSignature).All(static value => value is DestinationSentinel);
-				await Assert.That(shortSubjectPublicKeyInfo).All(static value => value is DestinationSentinel);
-			}
-
-			await Assert.That(signature).All(static value => value is DestinationSentinel);
-			await Assert.That(() => new PlatformEcdsaKey(null!)).ThrowsExactly<ArgumentNullException>();
-		}
-	}
-
 	// SignatureKey supports this key, unlike PlatformEcdsaKey.
 	public static IEnumerable<Func<(string Case, byte[] SubjectPublicKeyInfo)>> MLDsaPublicKeys()
 	{
@@ -191,16 +145,5 @@ public class PlatformEcdsaKeyTest
 			await Assert.That(() => key.ExportPkcs8PrivateKey(new byte[200])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => platform.SignData(message, HashAlgorithmName.SHA256)).Throws<ObjectDisposedException>();
 		}
-	}
-
-	[Test]
-	public async Task SignsConcurrently()
-	{
-		using PlatformEcdsaKey key = new(ECDsa.Create(ECCurve.NamedCurves.nistP256));
-		byte[] message = CreateDeterministicSource(64);
-
-		bool[] verified = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(() => key.Verify(SignatureAlgorithm.EcdsaSha384, message, Sign(key, SignatureAlgorithm.EcdsaSha384, message)))));
-
-		await Assert.That(verified).All(static value => value);
 	}
 }

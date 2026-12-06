@@ -139,11 +139,6 @@ public class Field25519x4Test
 		return lanes;
 	}
 
-	private static Type[] ImplementationsOf(Type genericInterface)
-	{
-		return genericInterface.Assembly.GetTypes().Where(type => type is { IsInterface: false, IsAbstract: false } && type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == genericInterface)).ToArray();
-	}
-
 	private static BigInteger[] Values(Field25519[] lanes)
 	{
 		return [ValueOf(lanes[0]), ValueOf(lanes[1]), ValueOf(lanes[2]), ValueOf(lanes[3])];

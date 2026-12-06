@@ -13,23 +13,49 @@ namespace CryptoBase.Tests.Kdf;
 
 public class HkdfTest
 {
+	// The operation and the input that shares a buffer with its output.
+	public enum HkdfInput
+	{
+		ExtractIkm,
+		ExtractSalt,
+		ExpandPrk,
+		ExpandInfo,
+		DeriveKeyIkm,
+		DeriveKeySalt,
+		DeriveKeyInfo,
+	}
+
+	// Extract writes one hash; the others write less than a block, whole blocks and a partial last block.
+	public static IEnumerable<(HkdfInput Input, int OutputLength, int InputOffset, int OutputOffset)> OverlapCases()
+	{
+		foreach (HkdfInput input in Enum.GetValues<HkdfInput>())
+		{
+			foreach (int outputLength in input is HkdfInput.ExtractIkm or HkdfInput.ExtractSalt ? (int[])[32] : [20, 32, 64, 97])
+			{
+				yield return (input, outputLength, 0, 0);
+				yield return (input, outputLength, 0, 10);
+				yield return (input, outputLength, 10, 0);
+			}
+		}
+	}
+
 	[Test]
-	[Arguments(@"0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", @"000102030405060708090a0b0c", @"f0f1f2f3f4f5f6f7f8f9", @"e0d6f7b0bd056327b7659f1f39ad850561fbcf4fb10fb58e88eafa55cf7cd01e", @"c69fe91b7aaee2dd5718d72dcaee0cce93f1b8e41f792da51261b6a517e68b36ed2c595572b01dfa359b")]
+	[Arguments("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", "000102030405060708090a0b0c", "f0f1f2f3f4f5f6f7f8f9", "e0d6f7b0bd056327b7659f1f39ad850561fbcf4fb10fb58e88eafa55cf7cd01e", "c69fe91b7aaee2dd5718d72dcaee0cce93f1b8e41f792da51261b6a517e68b36ed2c595572b01dfa359b")]
 	public Task SM3Vector(string ikmHex, string saltHex, string infoHex, string prkHex, string okmHex)
 	{
 		return VerifyVector<SM3Core>(ikmHex, saltHex, infoHex, prkHex, okmHex);
 	}
 
 	[Test]
-	[Arguments(@"0b2a4a6989a8c8e70726466585a4c4e30322426181a0c0dfff1e3e5d7d9cbcdbfb1a3a597998b8d7f71636557594b4d3f31232517190b0cfef0e2e4d6d8caccbeb0a2a496988a8c7e7", @"1d3c5c7b9bbadaf91938587797b6d6f51534547393b2d2f11130506f8faeceed0d2c4c6b8b", @"2f4e6e8dadccec0b2b4a6a89a9c8e80727466685a5c4e4", @"98b33a183bca36679809f07390e51baddbf14522266a80754089a581", @"3ff9d24f99fab73a1297516d7fe40f884e33b69faf98504b0746328f6331fa434eaed06972b2950b5c4facf667a155732f7d41bb14bcc628795e60a42f4b4c18c05011fc6d5650")]
+	[Arguments("0b2a4a6989a8c8e70726466585a4c4e30322426181a0c0dfff1e3e5d7d9cbcdbfb1a3a597998b8d7f71636557594b4d3f31232517190b0cfef0e2e4d6d8caccbeb0a2a496988a8c7e7", "1d3c5c7b9bbadaf91938587797b6d6f51534547393b2d2f11130506f8faeceed0d2c4c6b8b", "2f4e6e8dadccec0b2b4a6a89a9c8e80727466685a5c4e4", "98b33a183bca36679809f07390e51baddbf14522266a80754089a581", "3ff9d24f99fab73a1297516d7fe40f884e33b69faf98504b0746328f6331fa434eaed06972b2950b5c4facf667a155732f7d41bb14bcc628795e60a42f4b4c18c05011fc6d5650")]
 	public Task Sha224Vector(string ikmHex, string saltHex, string infoHex, string prkHex, string okmHex)
 	{
 		return VerifyVector<Sha224Core>(ikmHex, saltHex, infoHex, prkHex, okmHex);
 	}
 
 	[Test]
-	[Arguments(@"0b2a4a6989a8c8e70726466585a4c4e30322426181a0c0dfff1e3e5d7d9cbcdbfb1a3a597998b8d7f71636557594b4d3f31232517190b0cfef0e2e4d6d8caccbeb0a2a496988a8c7e7", @"1d3c5c7b9bbadaf91938587797b6d6f51534547393b2d2f11130506f8faeceed0d2c4c6b8b", @"2f4e6e8dadccec0b2b4a6a89a9c8e80727466685a5c4e4", @"2b3167b61c2c606180e8947b96107fd31143a6c354eec35ee8640918b20b08899951e78c3bb259e5a0c79626bce54572401a38ebb258397aca668786bbcecba7", @"df54b7b5138a5222c48d31d68474b928f3d0a6f2a2effb446d840f14933064ea11d1407f75379f0ab0c9c51f069ba1762c13de29b3cef2fe928f2bd422f158d2")]
-	[Arguments(@"0b2a4a6989a8c8e70726466585a4c4e30322426181a0c0dfff1e3e5d7d9cbcdbfb1a3a597998b8d7f71636557594b4d3f31232517190b0cfef0e2e4d6d8caccbeb0a2a496988a8c7e70626456584a4c3", @"1d3c5c7b9bbadaf91938587797b6d6f51534547393b2d2f11130506f8faeceed0d2c4c6b8baacae90928486787a6c6e50524446383a2c2e10120405f7f9ebeddfd1c3c5b7b9abad9f91838577796b6d5f51434537392b2d1f110304f6f8eaecded0c2c4b6b8aaac9e90828476786a6c5e50424436382a2c1e100203f5f7e9ebddd", @"2f4e6e8dadccec0b2b4a6a89a9c8e80727466685a5c4e40323426281a1c0e0ff1f3e5e7d9dbcdcfb1b3a5a7999b8d8f71736567595b4d4f31332527191b0d0ef0f2e4e6d8daccceb0b2a4a6989a8c8e70726466585a4c4e30322426181a0c0dfff1e3e5d7d9cbcdbfb1a3a597998b8d7f71636557594b4d3f31232517190b0cfef0e2e4d6d8caccbeb0a2a496988a8c7e70626456584a4c3e30222416180a0bfdffe1e3d5d7c9cbbdbfa1a39597898b7d7f61635557494b3d3f21231517090afcfee0e2d4d6c8cab", @"ec46462f658682c8964e790c84ced05a8f4c4ed0ee61c360e0ff84370283ff3e79e2d1cf591ec81d384f969bc11eb73c8e1c7950f26dd19facc7de5b4a2f15ec", @"d8f7136be4cf92a82fcd5517df19979e4e0f2e9bd92fb33e6aeb14849836256ead131406d94975d0e7c8e226c849ceefadb2cd354b62efb5b8d693711068599153d4d313678bdd437435401f8bc94b6bae23303d152f496c02a3a033c372c8e2200e9735493cca7e594eea022da844a3f4924977fb8ebc1d9c6be143756c47b0e565")]
+	[Arguments("0b2a4a6989a8c8e70726466585a4c4e30322426181a0c0dfff1e3e5d7d9cbcdbfb1a3a597998b8d7f71636557594b4d3f31232517190b0cfef0e2e4d6d8caccbeb0a2a496988a8c7e7", "1d3c5c7b9bbadaf91938587797b6d6f51534547393b2d2f11130506f8faeceed0d2c4c6b8b", "2f4e6e8dadccec0b2b4a6a89a9c8e80727466685a5c4e4", "2b3167b61c2c606180e8947b96107fd31143a6c354eec35ee8640918b20b08899951e78c3bb259e5a0c79626bce54572401a38ebb258397aca668786bbcecba7", "df54b7b5138a5222c48d31d68474b928f3d0a6f2a2effb446d840f14933064ea11d1407f75379f0ab0c9c51f069ba1762c13de29b3cef2fe928f2bd422f158d2")]
+	[Arguments("0b2a4a6989a8c8e70726466585a4c4e30322426181a0c0dfff1e3e5d7d9cbcdbfb1a3a597998b8d7f71636557594b4d3f31232517190b0cfef0e2e4d6d8caccbeb0a2a496988a8c7e70626456584a4c3", "1d3c5c7b9bbadaf91938587797b6d6f51534547393b2d2f11130506f8faeceed0d2c4c6b8baacae90928486787a6c6e50524446383a2c2e10120405f7f9ebeddfd1c3c5b7b9abad9f91838577796b6d5f51434537392b2d1f110304f6f8eaecded0c2c4b6b8aaac9e90828476786a6c5e50424436382a2c1e100203f5f7e9ebddd", "2f4e6e8dadccec0b2b4a6a89a9c8e80727466685a5c4e40323426281a1c0e0ff1f3e5e7d9dbcdcfb1b3a5a7999b8d8f71736567595b4d4f31332527191b0d0ef0f2e4e6d8daccceb0b2a4a6989a8c8e70726466585a4c4e30322426181a0c0dfff1e3e5d7d9cbcdbfb1a3a597998b8d7f71636557594b4d3f31232517190b0cfef0e2e4d6d8caccbeb0a2a496988a8c7e70626456584a4c3e30222416180a0bfdffe1e3d5d7c9cbbdbfa1a39597898b7d7f61635557494b3d3f21231517090afcfee0e2d4d6c8cab", "ec46462f658682c8964e790c84ced05a8f4c4ed0ee61c360e0ff84370283ff3e79e2d1cf591ec81d384f969bc11eb73c8e1c7950f26dd19facc7de5b4a2f15ec", "d8f7136be4cf92a82fcd5517df19979e4e0f2e9bd92fb33e6aeb14849836256ead131406d94975d0e7c8e226c849ceefadb2cd354b62efb5b8d693711068599153d4d313678bdd437435401f8bc94b6bae23303d152f496c02a3a033c372c8e2200e9735493cca7e594eea022da844a3f4924977fb8ebc1d9c6be143756c47b0e565")]
 	public Task Blake2b512Vector(string ikmHex, string saltHex, string infoHex, string prkHex, string okmHex)
 	{
 		return VerifyVector<Blake2b512Core>(ikmHex, saltHex, infoHex, prkHex, okmHex);
@@ -105,7 +131,7 @@ public class HkdfTest
 			.ThrowsExactly<ArgumentOutOfRangeException>();
 		await Assert.That(shortPrk).All(static value => value is DestinationSentinel);
 
-		await Assert.That(() => Hkdf.Expand<Sha256Core>(prk, Array.Empty<byte>(), info))
+		await Assert.That(() => Hkdf.Expand<Sha256Core>(prk, [], info))
 			.ThrowsExactly<ArgumentOutOfRangeException>();
 
 		byte[] output = [DestinationSentinel];
@@ -117,7 +143,7 @@ public class HkdfTest
 			.ThrowsExactly<ArgumentOutOfRangeException>();
 		await Assert.That(oversizedOutput).All(static value => value is DestinationSentinel);
 
-		await Assert.That(() => Hkdf.DeriveKey<Sha256Core>(ikm, Array.Empty<byte>(), salt, info))
+		await Assert.That(() => Hkdf.DeriveKey<Sha256Core>(ikm, [], salt, info))
 			.ThrowsExactly<ArgumentOutOfRangeException>();
 
 		await Assert.That(() => Hkdf.DeriveKey<Sha256Core>(ikm, oversizedOutput, salt, info))
@@ -126,138 +152,66 @@ public class HkdfTest
 	}
 
 	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 10)]
-	[Arguments(10, 0)]
-	public async Task SupportsPrkAndOutputOverlap(int prkOffset, int outputOffset)
+	[MethodDataSource(nameof(OverlapCases))]
+	public async Task SupportsInputAndOutputOverlap(HkdfInput input, int outputLength, int inputOffset, int outputOffset)
 	{
-		const int outputLength = 73;
-		byte[] prk = CreateData(HashAlgorithm<Sha256Core>.HashLength, 13);
-		byte[] info = CreateData(23, 19);
-		byte[] expected = new byte[outputLength];
-		HKDF.Expand(HashAlgorithmName.SHA256, prk, expected, info);
-
-		byte[] buffer = CreateOverlapBuffer(prk, prkOffset, outputOffset, outputLength);
-		Hkdf.Expand<Sha256Core>(buffer.AsSpan(prkOffset, prk.Length), buffer.AsSpan(outputOffset, outputLength), info);
-
-		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 10)]
-	[Arguments(10, 0)]
-	public async Task SupportsIkmAndPrkOverlap(int ikmOffset, int prkOffset)
-	{
-		int hashLength = HashAlgorithm<Sha256Core>.HashLength;
 		byte[] ikm = CreateData(73, 11);
 		byte[] salt = CreateData(37, 29);
-		byte[] expected = new byte[hashLength];
-		HKDF.Extract(HashAlgorithmName.SHA256, ikm, salt, expected);
-
-		byte[] buffer = CreateOverlapBuffer(ikm, ikmOffset, prkOffset, hashLength);
-		int written = Hkdf.Extract<Sha256Core>(buffer.AsSpan(ikmOffset, ikm.Length), salt, buffer.AsSpan(prkOffset, hashLength));
-
-		await Assert.That(written).IsEqualTo(hashLength);
-		await Assert.That(buffer.AsMemory(prkOffset, hashLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 10)]
-	[Arguments(10, 0)]
-	public async Task SupportsSaltAndPrkOverlap(int saltOffset, int prkOffset)
-	{
-		int hashLength = HashAlgorithm<Sha256Core>.HashLength;
-		byte[] ikm = CreateData(73, 11);
-		byte[] salt = CreateData(37, 29);
-		byte[] expected = new byte[hashLength];
-		HKDF.Extract(HashAlgorithmName.SHA256, ikm, salt, expected);
-
-		byte[] buffer = CreateOverlapBuffer(salt, saltOffset, prkOffset, hashLength);
-		int written = Hkdf.Extract<Sha256Core>(ikm, buffer.AsSpan(saltOffset, salt.Length), buffer.AsSpan(prkOffset, hashLength));
-
-		await Assert.That(written).IsEqualTo(hashLength);
-		await Assert.That(buffer.AsMemory(prkOffset, hashLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
-	[Arguments(32, 0, 0)]
-	[Arguments(64, 0, 0)]
-	[Arguments(32, 0, 10)]
-	[Arguments(32, 10, 0)]
-	[Arguments(97, 0, 0)]
-	[Arguments(97, 0, 10)]
-	[Arguments(97, 10, 0)]
-	public async Task SupportsInfoAndOutputOverlap(int outputLength, int infoOffset, int outputOffset)
-	{
 		byte[] prk = CreateData(HashAlgorithm<Sha256Core>.HashLength, 13);
 		byte[] info = CreateData(257, 19);
 		byte[] expected = new byte[outputLength];
-		HKDF.Expand(HashAlgorithmName.SHA256, prk, expected, info);
 
-		byte[] buffer = CreateOverlapBuffer(info, infoOffset, outputOffset, outputLength);
-		Hkdf.Expand<Sha256Core>(prk, buffer.AsSpan(outputOffset, outputLength), buffer.AsSpan(infoOffset, info.Length));
+		switch (input)
+		{
+			case HkdfInput.ExtractIkm or HkdfInput.ExtractSalt:
+				HKDF.Extract(HashAlgorithmName.SHA256, ikm, salt, expected);
+				break;
+			case HkdfInput.ExpandPrk or HkdfInput.ExpandInfo:
+				HKDF.Expand(HashAlgorithmName.SHA256, prk, expected, info);
+				break;
+			default:
+				HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, expected, salt, info);
+				break;
+		}
 
-		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
+		byte[] overlapped = input switch
+		{
+			HkdfInput.ExtractIkm or HkdfInput.DeriveKeyIkm => ikm,
+			HkdfInput.ExtractSalt or HkdfInput.DeriveKeySalt => salt,
+			HkdfInput.ExpandPrk => prk,
+			_ => info
+		};
+		byte[] buffer = CreateOverlapBuffer(overlapped, inputOffset, outputOffset, outputLength);
+		ReadOnlySpan<byte> shared = buffer.AsSpan(inputOffset, overlapped.Length);
+		Span<byte> output = buffer.AsSpan(outputOffset, outputLength);
+		int written = outputLength;
 
-	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 10)]
-	[Arguments(10, 0)]
-	public async Task SupportsIkmAndOutputOverlapInDeriveKey(int ikmOffset, int outputOffset)
-	{
-		const int outputLength = 97;
-		byte[] ikm = CreateData(73, 11);
-		byte[] salt = CreateData(37, 29);
-		byte[] info = CreateData(23, 47);
-		byte[] expected = new byte[outputLength];
-		HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, expected, salt, info);
+		switch (input)
+		{
+			case HkdfInput.ExtractIkm:
+				written = Hkdf.Extract<Sha256Core>(shared, salt, output);
+				break;
+			case HkdfInput.ExtractSalt:
+				written = Hkdf.Extract<Sha256Core>(ikm, shared, output);
+				break;
+			case HkdfInput.ExpandPrk:
+				Hkdf.Expand<Sha256Core>(shared, output, info);
+				break;
+			case HkdfInput.ExpandInfo:
+				Hkdf.Expand<Sha256Core>(prk, output, shared);
+				break;
+			case HkdfInput.DeriveKeyIkm:
+				Hkdf.DeriveKey<Sha256Core>(shared, output, salt, info);
+				break;
+			case HkdfInput.DeriveKeySalt:
+				Hkdf.DeriveKey<Sha256Core>(ikm, output, shared, info);
+				break;
+			default:
+				Hkdf.DeriveKey<Sha256Core>(ikm, output, salt, shared);
+				break;
+		}
 
-		byte[] buffer = CreateOverlapBuffer(ikm, ikmOffset, outputOffset, outputLength);
-		Hkdf.DeriveKey<Sha256Core>(buffer.AsSpan(ikmOffset, ikm.Length), buffer.AsSpan(outputOffset, outputLength), salt, info);
-
-		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 10)]
-	[Arguments(10, 0)]
-	public async Task SupportsSaltAndOutputOverlapInDeriveKey(int saltOffset, int outputOffset)
-	{
-		const int outputLength = 97;
-		byte[] ikm = CreateData(73, 11);
-		byte[] salt = CreateData(37, 29);
-		byte[] info = CreateData(23, 47);
-		byte[] expected = new byte[outputLength];
-		HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, expected, salt, info);
-
-		byte[] buffer = CreateOverlapBuffer(salt, saltOffset, outputOffset, outputLength);
-		Hkdf.DeriveKey<Sha256Core>(ikm, buffer.AsSpan(outputOffset, outputLength), buffer.AsSpan(saltOffset, salt.Length), info);
-
-		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
-	[Arguments(32, 0, 0)]
-	[Arguments(32, 0, 10)]
-	[Arguments(32, 10, 0)]
-	[Arguments(97, 0, 0)]
-	[Arguments(97, 0, 10)]
-	[Arguments(97, 10, 0)]
-	public async Task SupportsInfoAndOutputOverlapInDeriveKey(int outputLength, int infoOffset, int outputOffset)
-	{
-		byte[] ikm = CreateData(73, 11);
-		byte[] salt = CreateData(37, 29);
-		byte[] info = CreateData(257, 47);
-		byte[] expected = new byte[outputLength];
-		HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, expected, salt, info);
-
-		byte[] buffer = CreateOverlapBuffer(info, infoOffset, outputOffset, outputLength);
-		Hkdf.DeriveKey<Sha256Core>(ikm, buffer.AsSpan(outputOffset, outputLength), salt, buffer.AsSpan(infoOffset, info.Length));
-
+		await Assert.That(written).IsEqualTo(outputLength);
 		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}
 

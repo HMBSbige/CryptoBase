@@ -4,6 +4,7 @@ using CryptoBase.Ciphers.Modes;
 using CryptoBase.IO;
 using CryptoBase.IO.DataUnits;
 using Microsoft.Win32.SafeHandles;
+using System.Security.Cryptography;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.IO;
@@ -44,17 +45,6 @@ internal static class XtsTestUtils
 		}
 
 		return ciphertext;
-	}
-
-	public static async Task AssertBytesEqual(byte[] actual, byte[] expected)
-	{
-		int matching = actual.AsSpan().CommonPrefixLength(expected);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(actual.Length).IsEqualTo(expected.Length);
-			await Assert.That(matching).IsEqualTo(Math.Min(actual.Length, expected.Length));
-		}
 	}
 
 	/// <summary>Verifies that the target decrypts to the shadow and that the backend matches the oracle ciphertext.</summary>
@@ -280,7 +270,7 @@ internal sealed class TempFile : IDisposable
 	}
 }
 
-/// <summary>Wraps XTS-AES and reports disposal by throwing <see cref="ObjectDisposedException" />.</summary>
+/// <summary>Wraps XTS-AES and reports disposal by throwing <see cref="ObjectDisposedException" />; once <see cref="FailNextEncrypt" /> is set, the next encryption overwrites its destination and throws.</summary>
 internal sealed class TrackingXtsCipher : IDataUnitCipher<TrackingXtsCipher>
 {
 	private readonly XtsMode<AesCipher> _inner;
@@ -293,6 +283,8 @@ internal sealed class TrackingXtsCipher : IDataUnitCipher<TrackingXtsCipher>
 	public bool IsDisposed { get; private set; }
 
 	public bool FailsDisposal { get; set; }
+
+	public bool FailNextEncrypt { get; set; }
 
 	public static int TweakSize => 16;
 
@@ -315,6 +307,14 @@ internal sealed class TrackingXtsCipher : IDataUnitCipher<TrackingXtsCipher>
 	public void Encrypt(scoped ReadOnlySpan<byte> tweak, scoped ReadOnlySpan<byte> source, scoped Span<byte> destination)
 	{
 		ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+		if (FailNextEncrypt)
+		{
+			FailNextEncrypt = false;
+			destination.Fill(0xA5);
+			throw new CryptographicException("Simulated encryption failure.");
+		}
+
 		_inner.Encrypt(tweak, source, destination);
 	}
 

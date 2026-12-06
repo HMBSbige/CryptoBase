@@ -15,7 +15,7 @@ internal static class Curve448Reference
 
 	internal static readonly BigInteger TwistedD = Mod(-39082);
 
-	internal const uint A24 = 39081;
+	private const uint A24 = 39081;
 
 	internal static readonly EdwardsValue Identity = new(0, 1);
 
@@ -36,7 +36,7 @@ internal static class Curve448Reference
 	}
 
 	// p ≡ 3 (mod 4), so a root is value^((p + 1)/4).
-	internal static BigInteger? SquareRoot(BigInteger value)
+	private static BigInteger? SquareRoot(BigInteger value)
 	{
 		BigInteger root = BigInteger.ModPow(Mod(value), (P + 1) / 4, P);
 		return Mod(root * root - value).IsZero ? root : null;
@@ -151,7 +151,9 @@ internal static class Curve448Reference
 		(BigInteger x1, BigInteger y1) = left;
 		(BigInteger x2, BigInteger y2) = right;
 		BigInteger t = Mod(D * x1 * x2 * y1 * y2);
-		return new EdwardsValue(Mod((x1 * y2 + y1 * x2) * Inverse(1 + t)), Mod((y1 * y2 - x1 * x2) * Inverse(1 - t)));
+		// 1/(1 ± t) = (1 ∓ t)/(1 − t²), with one inversion for both.
+		BigInteger inverse = Inverse(1 - t * t);
+		return new EdwardsValue(Mod((x1 * y2 + y1 * x2) * (1 - t) * inverse), Mod((y1 * y2 - x1 * x2) * (1 + t) * inverse));
 	}
 
 	// Exception-free only for points of odd order.
@@ -160,7 +162,8 @@ internal static class Curve448Reference
 		(BigInteger x1, BigInteger y1) = left;
 		(BigInteger x2, BigInteger y2) = right;
 		BigInteger t = Mod(TwistedD * x1 * x2 * y1 * y2);
-		return new EdwardsValue(Mod((x1 * y2 + y1 * x2) * Inverse(1 + t)), Mod((y1 * y2 + x1 * x2) * Inverse(1 - t)));
+		BigInteger inverse = Inverse(1 - t * t);
+		return new EdwardsValue(Mod((x1 * y2 + y1 * x2) * (1 - t) * inverse), Mod((y1 * y2 + x1 * x2) * (1 + t) * inverse));
 	}
 
 	internal static EdwardsValue Negate(EdwardsValue point)
@@ -269,19 +272,7 @@ internal static class Curve448Reference
 
 	internal static BigInteger RandomBelow(Random random, BigInteger bound)
 	{
-		byte[] bytes = new byte[bound.GetByteCount(isUnsigned: true)];
-		BigInteger mask = (BigInteger.One << (int)bound.GetBitLength()) - 1;
-
-		while (true)
-		{
-			random.NextBytes(bytes);
-			BigInteger value = new BigInteger(bytes, isUnsigned: true) & mask;
-
-			if (value < bound)
-			{
-				return value;
-			}
-		}
+		return ECReference.RandomBelow(random, bound);
 	}
 
 	internal static EdwardsValue RandomPoint(Random random)

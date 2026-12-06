@@ -94,7 +94,7 @@ internal static class HashAlgorithmTestUtils
 			}
 		}
 
-		throw new InvalidOperationException($@"No test vector for a {source.Length}-byte source.");
+		throw new InvalidOperationException($"No test vector for a {source.Length}-byte source.");
 	}
 
 	internal static Task VerifyBoundary<T>(int length, Func<byte[], byte[]> oracle) where T : unmanaged, IHashCore<T>

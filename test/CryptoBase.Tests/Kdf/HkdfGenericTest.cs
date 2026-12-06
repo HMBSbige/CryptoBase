@@ -6,6 +6,7 @@ using CryptoBase.Platform;
 using CryptoBase.Tests.Wycheproof;
 using static CryptoBase.Tests.Kdf.KdfTestUtils;
 using static CryptoBase.Tests.TestUtils;
+using HkdfInput = CryptoBase.Tests.Kdf.HkdfTest.HkdfInput;
 
 namespace CryptoBase.Tests.Kdf;
 
@@ -22,26 +23,26 @@ public class HkdfGenericTest<TMac> where TMac : class, IMacAlgorithm<TMac>
 		yield return
 		(
 			string.Concat(Enumerable.Repeat("0b", 22)),
-			@"000102030405060708090a0b0c",
-			@"f0f1f2f3f4f5f6f7f8f9",
-			@"077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5",
-			@"3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+			"000102030405060708090a0b0c",
+			"f0f1f2f3f4f5f6f7f8f9",
+			"077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5",
+			"3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
 		);
 		yield return
 		(
 			RangeHex(0x00, 80),
 			RangeHex(0x60, 80),
 			RangeHex(0xb0, 80),
-			@"06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244",
-			@"b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87"
+			"06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244",
+			"b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87"
 		);
 		yield return
 		(
 			string.Concat(Enumerable.Repeat("0b", 22)),
 			string.Empty,
 			string.Empty,
-			@"19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04",
-			@"8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+			"19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04",
+			"8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
 		);
 
 		static string RangeHex(int start, int count)
@@ -75,7 +76,7 @@ public class HkdfGenericTest<TMac> where TMac : class, IMacAlgorithm<TMac>
 	}
 
 	[Test]
-	[MethodDataSource(typeof(WycheproofHkdfTest), nameof(WycheproofHkdfTest.Vectors), Arguments = ["hkdf_sha256_test.json"])]
+	[WycheproofVectors<HkdfTestVector>("hkdf_sha256_test.json")]
 	public async Task WycheproofVector(HkdfTestVector vector)
 	{
 		byte[] prk = new byte[MacLength];
@@ -155,7 +156,7 @@ public class HkdfGenericTest<TMac> where TMac : class, IMacAlgorithm<TMac>
 		await Assert.That(() => Hkdf<TMac>.Extract(ikm, salt, shortPrk)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("prk");
 		await Assert.That(shortPrk).All(static value => value is DestinationSentinel);
 
-		await Assert.That(() => Hkdf<TMac>.Expand(prk, Array.Empty<byte>(), info)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("output");
+		await Assert.That(() => Hkdf<TMac>.Expand(prk, [], info)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("output");
 
 		byte[] output = [DestinationSentinel];
 		await Assert.That(() => Hkdf<TMac>.Expand(shortPrk, output, info)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("prk");
@@ -164,7 +165,7 @@ public class HkdfGenericTest<TMac> where TMac : class, IMacAlgorithm<TMac>
 		await Assert.That(() => Hkdf<TMac>.Expand(prk, oversizedOutput, info)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("output");
 		await Assert.That(oversizedOutput).All(static value => value is DestinationSentinel);
 
-		await Assert.That(() => Hkdf<TMac>.DeriveKey(ikm, Array.Empty<byte>(), salt, info)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("output");
+		await Assert.That(() => Hkdf<TMac>.DeriveKey(ikm, [], salt, info)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("output");
 
 		await Assert.That(() => Hkdf<TMac>.DeriveKey(ikm, oversizedOutput, salt, info)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("output");
 		await Assert.That(oversizedOutput).All(static value => value is DestinationSentinel);
@@ -191,81 +192,66 @@ public class HkdfGenericTest<TMac> where TMac : class, IMacAlgorithm<TMac>
 	}
 
 	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 10)]
-	[Arguments(10, 0)]
-	public async Task SupportsIkmAndPrkOverlap(int ikmOffset, int prkOffset)
-	{
-		byte[] ikm = CreateData(73, 11);
-		byte[] salt = CreateData(37, 29);
-		byte[] expected = new byte[MacLength];
-		Hkdf.Extract<Sha256Core>(ikm, salt, expected);
-
-		byte[] buffer = CreateOverlapBuffer(ikm, ikmOffset, prkOffset, MacLength);
-		int written = Hkdf<TMac>.Extract(buffer.AsSpan(ikmOffset, ikm.Length), salt, buffer.AsSpan(prkOffset, MacLength));
-
-		await Assert.That(written).IsEqualTo(MacLength);
-		await Assert.That(buffer.AsMemory(prkOffset, MacLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 10)]
-	[Arguments(10, 0)]
-	public async Task SupportsSaltAndPrkOverlap(int saltOffset, int prkOffset)
-	{
-		byte[] ikm = CreateData(73, 11);
-		byte[] salt = CreateData(37, 29);
-		byte[] expected = new byte[MacLength];
-		Hkdf.Extract<Sha256Core>(ikm, salt, expected);
-
-		byte[] buffer = CreateOverlapBuffer(salt, saltOffset, prkOffset, MacLength);
-		int written = Hkdf<TMac>.Extract(ikm, buffer.AsSpan(saltOffset, salt.Length), buffer.AsSpan(prkOffset, MacLength));
-
-		await Assert.That(written).IsEqualTo(MacLength);
-		await Assert.That(buffer.AsMemory(prkOffset, MacLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
-	[MatrixDataSource]
-	public async Task SupportsInfoAndOutputOverlap([Matrix(20, 32, 64, 97)] int outputLength, [Matrix(0, 10)] int infoOffset, [Matrix(0, 10)] int outputOffset)
+	[MethodDataSource(typeof(HkdfTest), nameof(HkdfTest.OverlapCases))]
+	public async Task SupportsInputAndOutputOverlap(HkdfInput input, int outputLength, int inputOffset, int outputOffset)
 	{
 		byte[] ikm = CreateData(73, 11);
 		byte[] salt = CreateData(37, 29);
 		byte[] prk = CreateData(MacLength, 13);
 		byte[] info = CreateData(257, 19);
-
 		byte[] expected = new byte[outputLength];
-		Hkdf.Expand<Sha256Core>(prk, expected, info);
-		byte[] buffer = CreateOverlapBuffer(info, infoOffset, outputOffset, outputLength);
-		Hkdf<TMac>.Expand(prk, buffer.AsSpan(outputOffset, outputLength), buffer.AsSpan(infoOffset, info.Length));
-		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 
-		Hkdf.DeriveKey<Sha256Core>(ikm, expected, salt, info);
-		buffer = CreateOverlapBuffer(info, infoOffset, outputOffset, outputLength);
-		Hkdf<TMac>.DeriveKey(ikm, buffer.AsSpan(outputOffset, outputLength), salt, buffer.AsSpan(infoOffset, info.Length));
-		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
+		switch (input)
+		{
+			case HkdfInput.ExtractIkm or HkdfInput.ExtractSalt:
+				Hkdf.Extract<Sha256Core>(ikm, salt, expected);
+				break;
+			case HkdfInput.ExpandPrk or HkdfInput.ExpandInfo:
+				Hkdf.Expand<Sha256Core>(prk, expected, info);
+				break;
+			default:
+				Hkdf.DeriveKey<Sha256Core>(ikm, expected, salt, info);
+				break;
+		}
 
-	[Test]
-	[Arguments(0, 0)]
-	[Arguments(0, 10)]
-	[Arguments(10, 0)]
-	public async Task SupportsIkmAndSaltAndOutputOverlapInDeriveKey(int inputOffset, int outputOffset)
-	{
-		const int outputLength = 97;
-		byte[] ikm = CreateData(73, 11);
-		byte[] salt = CreateData(37, 29);
-		byte[] info = CreateData(23, 47);
-		byte[] expected = new byte[outputLength];
-		Hkdf.DeriveKey<Sha256Core>(ikm, expected, salt, info);
+		byte[] overlapped = input switch
+		{
+			HkdfInput.ExtractIkm or HkdfInput.DeriveKeyIkm => ikm,
+			HkdfInput.ExtractSalt or HkdfInput.DeriveKeySalt => salt,
+			HkdfInput.ExpandPrk => prk,
+			_ => info
+		};
+		byte[] buffer = CreateOverlapBuffer(overlapped, inputOffset, outputOffset, outputLength);
+		ReadOnlySpan<byte> shared = buffer.AsSpan(inputOffset, overlapped.Length);
+		Span<byte> output = buffer.AsSpan(outputOffset, outputLength);
+		int written = outputLength;
 
-		byte[] buffer = CreateOverlapBuffer(ikm, inputOffset, outputOffset, outputLength);
-		Hkdf<TMac>.DeriveKey(buffer.AsSpan(inputOffset, ikm.Length), buffer.AsSpan(outputOffset, outputLength), salt, info);
-		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		switch (input)
+		{
+			case HkdfInput.ExtractIkm:
+				written = Hkdf<TMac>.Extract(shared, salt, output);
+				break;
+			case HkdfInput.ExtractSalt:
+				written = Hkdf<TMac>.Extract(ikm, shared, output);
+				break;
+			case HkdfInput.ExpandPrk:
+				Hkdf<TMac>.Expand(shared, output, info);
+				break;
+			case HkdfInput.ExpandInfo:
+				Hkdf<TMac>.Expand(prk, output, shared);
+				break;
+			case HkdfInput.DeriveKeyIkm:
+				Hkdf<TMac>.DeriveKey(shared, output, salt, info);
+				break;
+			case HkdfInput.DeriveKeySalt:
+				Hkdf<TMac>.DeriveKey(ikm, output, shared, info);
+				break;
+			default:
+				Hkdf<TMac>.DeriveKey(ikm, output, salt, shared);
+				break;
+		}
 
-		buffer = CreateOverlapBuffer(salt, inputOffset, outputOffset, outputLength);
-		Hkdf<TMac>.DeriveKey(ikm, buffer.AsSpan(outputOffset, outputLength), buffer.AsSpan(inputOffset, salt.Length), info);
+		await Assert.That(written).IsEqualTo(outputLength);
 		await Assert.That(buffer.AsMemory(outputOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}
 

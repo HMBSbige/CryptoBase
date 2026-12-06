@@ -14,13 +14,13 @@ namespace CryptoBase.Tests.Kems.MLKem;
 internal static class MLKemTestUtils
 {
 	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_key")]
-	public static extern ref MLKemKey<MLKem512Parameters> KeyOf(MLKem512 kem);
+	private static extern ref MLKemKey<MLKem512Parameters> KeyOf(MLKem512 kem);
 
 	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_key")]
-	public static extern ref MLKemKey<MLKem768Parameters> KeyOf(MLKem768 kem);
+	private static extern ref MLKemKey<MLKem768Parameters> KeyOf(MLKem768 kem);
 
 	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_key")]
-	public static extern ref MLKemKey<MLKem1024Parameters> KeyOf(MLKem1024 kem);
+	private static extern ref MLKemKey<MLKem1024Parameters> KeyOf(MLKem1024 kem);
 
 	// The number of nonzero elements or set flags in each field of the key an instance holds; arrays receives the arrays it references.
 	public static Dictionary<string, int> KeyContents<T>(T kem, List<short[]> arrays) where T : class, IKem<T>

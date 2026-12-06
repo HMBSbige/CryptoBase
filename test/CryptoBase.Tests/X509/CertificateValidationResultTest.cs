@@ -225,12 +225,12 @@ public class CertificateValidationResultTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => CertificateValidationResult.Create(null!, [], CertificatePathEnd.None)).ThrowsExactly<ArgumentNullException>().WithParameterName("errors");
-			await Assert.That(() => CertificateValidationResult.Create([], null!, CertificatePathEnd.None)).ThrowsExactly<ArgumentNullException>().WithParameterName("path");
-			await Assert.That(() => CertificateValidationResult.Create([(CertificateValidationError)99], [], CertificatePathEnd.None)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("errors");
+			await Assert.That(static () => CertificateValidationResult.Create(null!, [], CertificatePathEnd.None)).ThrowsExactly<ArgumentNullException>().WithParameterName("errors");
+			await Assert.That(static () => CertificateValidationResult.Create([], null!, CertificatePathEnd.None)).ThrowsExactly<ArgumentNullException>().WithParameterName("path");
+			await Assert.That(static () => CertificateValidationResult.Create([(CertificateValidationError)99], [], CertificatePathEnd.None)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("errors");
 			await Assert.That(() => CertificateValidationResult.Create([], [certificate], (CertificatePathEnd)4)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("pathEnd");
 			await Assert.That(() => CertificateValidationResult.Create([], [certificate, null!], CertificatePathEnd.TrustAnchor)).ThrowsExactly<ArgumentException>().WithParameterName("path");
-			await Assert.That(() => CertificateValidationResult.Create([], [], CertificatePathEnd.TrustAnchor)).ThrowsExactly<ArgumentException>().WithParameterName("pathEnd");
+			await Assert.That(static () => CertificateValidationResult.Create([], [], CertificatePathEnd.TrustAnchor)).ThrowsExactly<ArgumentException>().WithParameterName("pathEnd");
 			await Assert.That(() => CertificateValidationResult.Create([], [certificate], CertificatePathEnd.None)).ThrowsExactly<ArgumentException>().WithParameterName("pathEnd");
 		}
 	}

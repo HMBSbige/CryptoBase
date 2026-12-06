@@ -289,9 +289,9 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 				await Assert.That(() => key.VerifyPreHash(Resize(hash, delta), signature, Sha512Oid)).Throws<ArgumentException>().WithParameterName("hash");
 			}
 
-			await Assert.That(() => T.ImportPrivateSeed([])).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => T.ImportPrivateKey([])).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => T.ImportPublicKey([])).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => T.ImportPrivateSeed([])).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => T.ImportPrivateKey([])).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(static () => T.ImportPublicKey([])).Throws<ArgumentException>().WithParameterName("source");
 			await Assert.That(() => key.Sign(message, signature, longContext)).Throws<ArgumentOutOfRangeException>().WithParameterName("context");
 			await Assert.That(() => key.Verify(message, signature, longContext)).Throws<ArgumentOutOfRangeException>().WithParameterName("context");
 			await Assert.That(() => key.SignPreHash(hash, signature, Sha512Oid, longContext)).Throws<ArgumentOutOfRangeException>().WithParameterName("context");

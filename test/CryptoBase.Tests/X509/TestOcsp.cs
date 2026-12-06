@@ -21,6 +21,15 @@ internal static class TestOcsp
 
 	public static readonly byte[] EcdsaSha256 = Sequence(Oid("1.2.840.10045.4.3.2"));
 
+	// The CA of OcspVectors.
+	public static readonly Certificate CA = Certificate.DecodePem(OcspVectors.CA);
+
+	// A response of OcspVectors, every one of which is of the basic type.
+	public static OcspResponse.Basic Vector(string response)
+	{
+		return OcspResponse.Decode(Convert.FromBase64String(response)) as OcspResponse.Basic ?? throw new InvalidOperationException("The vector is not of the basic type.");
+	}
+
 	public static byte[] Revoked(DateTimeOffset time, byte? reason = null)
 	{
 		return Tlv(0xA1, [.. Time(time, generalized: true), .. reason is { } value ? Tlv(0xA0, [0x0A, 0x01, value]) : []]);

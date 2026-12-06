@@ -4,7 +4,6 @@ using CryptoBase.Ciphers.Modes.Ctr;
 using CryptoBase.Tests.Ciphers.Modes;
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.X86;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Ciphers.Blocks.SM4;
@@ -15,39 +14,6 @@ public class SM4GfniTest
 	public static void SkipWhenUnavailable()
 	{
 		Skip.Unless(SM4Gfni.IsSupported, "GFNI is required.");
-	}
-
-	[Test]
-	[Arguments(4)]
-	[Arguments(8)]
-	[Arguments(16)]
-	[Arguments(32)]
-	[Arguments(64)]
-	public Task PartialAndFullBatchesMatchIndependentReference(int width)
-	{
-		return SM4KernelTestUtils.BatchesMatchIndependentReference<SM4Gfni>(width);
-	}
-
-	[Test]
-	public Task Sbox128CoversEveryByteValueInEveryPosition()
-	{
-		return SM4KernelTestUtils.SubstituteMatchesIndependentReference<Vector128<byte>>(SM4Gfni.Substitute);
-	}
-
-	[Test]
-	public Task Sbox256CoversEveryByteValueInEveryPosition()
-	{
-		Skip.Unless(Gfni.V256.IsSupported, "GFNI with 256-bit vectors is required.");
-
-		return SM4KernelTestUtils.SubstituteMatchesIndependentReference<Vector256<byte>>(SM4Gfni.Substitute);
-	}
-
-	[Test]
-	public Task Sbox512CoversEveryByteValueInEveryPosition()
-	{
-		Skip.Unless(Gfni.V512.IsSupported, "GFNI with 512-bit vectors is required.");
-
-		return SM4KernelTestUtils.SubstituteMatchesIndependentReference<Vector512<byte>>(SM4Gfni.Substitute);
 	}
 
 	[Test]

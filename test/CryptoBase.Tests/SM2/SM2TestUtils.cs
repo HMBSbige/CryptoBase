@@ -7,6 +7,7 @@ using System.Buffers.Binary;
 using System.Formats.Asn1;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace CryptoBase.Tests.SM2;
 
@@ -223,32 +224,27 @@ internal static class SM2TestUtils
 	// Whether the key holds the windows of its public key for encryption and key exchange.
 	public static bool HasTable(SM2Key key)
 	{
-		object state = typeof(SM2Key).GetField("_key", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(key)!;
-		return typeof(SM2KeyState).GetField("_table", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(state) is not null;
+		return TableOf(ref StateOf(key)) is not null;
 	}
 
 	// Whether the key holds the windows of its public key for verification, those of SM2VerificationCurve.
 	public static bool HasVerificationTable(SM2Key key)
 	{
-		object state = typeof(SM2Key).GetField("_key", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(key)!;
-		return typeof(SM2KeyState).GetField("_verificationTable", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(state) is not null;
+		return VerificationTableOf(ref StateOf(key)) is not null;
 	}
 
 	// The stage of (1 + d)⁻¹ in the state of the key, and the value that the state holds for it, plain: (1 + d)⁻¹·R mod n once it is ready, 0 before.
-	// They are read through reflection, so also after disposal.
+	// They are read past SM2Key.GetState, so also after disposal.
 	public static (int Stage, BigInteger Inverse) InverseOf(SM2Key key)
 	{
-		object state = typeof(SM2Key).GetField("_key", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(key)!;
-		int stage = (int)typeof(SM2KeyState).GetField("_inverseStage", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(state)!;
-		FieldElement<SM2Order> inverse = (FieldElement<SM2Order>)typeof(SM2KeyState).GetField("_inverse", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(state)!;
-		return (stage, Value(in inverse));
+		ref SM2KeyState state = ref StateOf(key);
+		return (StoredInverseStage(ref state), Value(in StoredInverse(ref state)));
 	}
 
 	// Sets the stage of (1 + d)⁻¹ in the state of the key, in place.
 	public static void SetInverseStage(SM2Key key, int stage)
 	{
-		ref SM2KeyState state = ref key.GetState();
-		typeof(SM2KeyState).GetField("_inverseStage", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValueDirect(__makeref(state), stage);
+		StoredInverseStage(ref StateOf(key)) = stage;
 	}
 
 	// The constant of SM2KeyState for a stage of (1 + d)⁻¹.
@@ -256,4 +252,19 @@ internal static class SM2TestUtils
 	{
 		return (int)typeof(SM2KeyState).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()!;
 	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_key")]
+	private static extern ref SM2KeyState StateOf(SM2Key key);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_table")]
+	private static extern ref ECPointTable<SM2Curve, SM2Field52, SM2Order>? TableOf(ref SM2KeyState state);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_verificationTable")]
+	private static extern ref ECPointTable<SM2VerificationCurve, SM2Field52, SM2Order>? VerificationTableOf(ref SM2KeyState state);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_inverseStage")]
+	private static extern ref int StoredInverseStage(ref SM2KeyState state);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_inverse")]
+	private static extern ref FieldElement<SM2Order> StoredInverse(ref SM2KeyState state);
 }

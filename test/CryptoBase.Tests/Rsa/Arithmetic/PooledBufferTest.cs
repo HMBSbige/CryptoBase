@@ -53,7 +53,7 @@ public class PooledBufferTest
 				failures.Add("1^3 mod a 16384-bit modulus");
 			}
 
-			using RSA rsa = RSA.Create(4096);
+			using RSA rsa = RsaTestUtils.CreateBclKey(4096);
 			RSAParameters parameters = rsa.ExportParameters(true);
 			Poison();
 			using RsaPrivateOperation key = RsaPrivateOperation.Create(RsaPublicOperation.Create(parameters.Modulus, parameters.Exponent), parameters.D, parameters.P, parameters.Q, parameters.DP, parameters.DQ, parameters.InverseQ);

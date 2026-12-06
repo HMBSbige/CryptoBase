@@ -18,8 +18,8 @@ public class Salsa20Test
 		"0D74DB42A91077DE",
 		"F5FAD53F79F9DF58C4AEA0D0ED9A9601F278112CA7180D565B420A48019670EAF24CE493A86263F677B46ACE1924773D2BB25571E1AA8593758FC382B1280B71"
 	)]
-	public async Task VerifiedFirstBlockForBothKeySizes(string keyHex, string nonceHex, string expectedHex)
+	public Task VerifiedFirstBlockForBothKeySizes(string keyHex, string nonceHex, string expectedHex)
 	{
-		await VerifyStreamVector(new Salsa20Cipher(Convert.FromHexString(keyHex), Convert.FromHexString(nonceHex)), new byte[64], Convert.FromHexString(expectedHex));
+		return VerifyStreamVector(new Salsa20Cipher(Convert.FromHexString(keyHex), Convert.FromHexString(nonceHex)), new byte[64], Convert.FromHexString(expectedHex));
 	}
 }

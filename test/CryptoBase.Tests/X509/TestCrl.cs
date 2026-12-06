@@ -7,14 +7,12 @@ namespace CryptoBase.Tests.X509;
 
 internal static class TestCrl
 {
-	public const string AuthorityKeyIdentifierOid = "2.5.29.35";
 	public const string IssuerAlternativeNameOid = "2.5.29.18";
 	public const string CrlNumberOid = "2.5.29.20";
 	public const string DeltaCrlIndicatorOid = "2.5.29.27";
 	public const string IssuingDistributionPointOid = "2.5.29.28";
 	public const string ReasonCodeOid = "2.5.29.21";
 	public const string InvalidityDateOid = "2.5.29.24";
-	public const string CrlDistributionPointsOid = "2.5.29.31";
 	public const string PrivateOid = "1.3.6.1.4.1.55738.666.1";
 
 	public static readonly byte[] Critical = [0x01, 0x01, 0xFF];

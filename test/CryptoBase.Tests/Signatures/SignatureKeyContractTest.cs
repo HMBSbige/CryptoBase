@@ -23,6 +23,7 @@ namespace CryptoBase.Tests.Signatures;
 public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 {
 	// Every instance verifies what every instance with the private key signs, whichever encoding it was imported from.
+	// A deterministic algorithm signs alike with the generated key and the imported one.
 	[Test]
 	public async Task ImportedKeysSignAndVerifyAlike()
 	{
@@ -33,16 +34,22 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 
 		foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
 		{
-			foreach (T signer in (T[])[generated, fromPrivateKey])
-			{
-				byte[] signature = Sign(signer, algorithm, message);
+			byte[] generatedSignature = Sign(generated, algorithm, message);
+			byte[] importedSignature = Sign(fromPrivateKey, algorithm, message);
 
-				using (Assert.Multiple())
+			using (Assert.Multiple())
+			{
+				foreach (byte[] signature in (byte[][])[generatedSignature, importedSignature])
 				{
 					foreach (T verifier in (T[])[generated, fromPrivateKey, fromSubjectPublicKeyInfo])
 					{
 						await Assert.That(verifier.Verify(algorithm, message, signature)).IsTrue();
 					}
+				}
+
+				if (IsDeterministic<T>(algorithm))
+				{
+					await Assert.That(importedSignature).IsEquivalentTo(generatedSignature, CollectionOrdering.Matching);
 				}
 			}
 		}

@@ -16,14 +16,14 @@ public sealed class CavpRecord
 	// The section headers in effect for this record, such as "L" or "Outputlen"; a header without a value maps to "".
 	public IReadOnlyDictionary<string, string> Headers { get; }
 
-	public IReadOnlyDictionary<string, string> Fields { get; }
+	private IReadOnlyDictionary<string, string> Fields { get; }
 
 	public bool Contains(string name)
 	{
 		return Fields.ContainsKey(name);
 	}
 
-	public string GetString(string name)
+	private string GetString(string name)
 	{
 		return Fields.TryGetValue(name, out string? value) ? value : throw new KeyNotFoundException($"The record has no '{name}' field.");
 	}

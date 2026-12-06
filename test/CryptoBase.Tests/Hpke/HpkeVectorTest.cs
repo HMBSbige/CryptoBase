@@ -176,9 +176,4 @@ public class HpkeVectorTest
 	{
 		return (vector.Kdf ?? throw new InvalidOperationException($"{vector} has no KDF."), vector.Aead ?? throw new InvalidOperationException($"{vector} has no AEAD."));
 	}
-
-	private static byte[] Required(byte[]? value)
-	{
-		return value ?? throw new InvalidOperationException("The vector lacks a value the test needs.");
-	}
 }

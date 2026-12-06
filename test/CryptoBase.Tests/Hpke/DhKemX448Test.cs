@@ -2,18 +2,15 @@ using CryptoBase.Hpke;
 using CryptoBase.KeyAgreements.Xdh;
 using CryptoBase.Tests.Wycheproof;
 using System.Numerics;
-using System.Security.Cryptography;
 using static CryptoBase.Tests.EllipticCurves.Curve448.Curve448Reference;
 using static CryptoBase.Tests.Hpke.HpkeTestUtils;
 using static CryptoBase.Tests.Kems.KemTestUtils;
-using static CryptoBase.Tests.KeyAgreements.Xdh.X448TestUtils;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hpke;
 
 public class DhKemX448Test
 {
-	private static readonly byte[] SuiteId = [.. "KEM"u8, 0x00, 0x21];
 	private static readonly byte[] Five = EncodeInteger(5);
 
 	// RFC 9180, Sec. 7.1.3.
@@ -26,7 +23,7 @@ public class DhKemX448Test
 		{
 			foreach (byte[] ikm in inputs)
 			{
-				byte[] privateKey = HKDF.Expand(HashAlgorithmName.SHA512, LabeledExtract("dkp_prk"u8, ikm), 56, LabeledInfo("sk"u8, [], 56));
+				byte[] privateKey = LabeledExpand<DhKemX448>(LabeledExtract<DhKemX448>("dkp_prk"u8, ikm), "sk"u8, [], 56);
 				using DhKemX448 derived = DhKemX448.DeriveKeyPair(ikm);
 
 				await Assert.That(ExportDecapsulationKey(derived)).IsEquivalentTo(privateKey, CollectionOrdering.Matching).Because($"ikm of {ikm.Length} bytes");
@@ -84,7 +81,7 @@ public class DhKemX448Test
 		byte[] reduced = EncodeInteger(P + 2);
 		byte[][] encodings = [canonical, reduced, EncodeInteger(6), EncodeInteger(P + 6), EncodeInteger((BigInteger.One << 448) - 1)];
 		byte[] ikmE = CreateDeterministicSource(56);
-		byte[] ephemeralKey = HKDF.Expand(HashAlgorithmName.SHA512, LabeledExtract("dkp_prk"u8, ikmE), 56, LabeledInfo("sk"u8, [], 56));
+		byte[] ephemeralKey = LabeledExpand<DhKemX448>(LabeledExtract<DhKemX448>("dkp_prk"u8, ikmE), "sk"u8, [], 56);
 		List<byte[]> sharedSecrets = [];
 
 		using (Assert.Multiple())
@@ -95,7 +92,7 @@ public class DhKemX448Test
 			{
 				using DhKemX448 recipient = DhKemX448.ImportEncapsulationKey(encoding);
 				(byte[] enc, byte[] sharedSecret) = Encapsulate(recipient, ikmE);
-				byte[] expected = ExtractAndExpand(X448Function(ephemeralKey, encoding), [.. enc, .. encoding]);
+				byte[] expected = ExtractAndExpand<DhKemX448>(X448Function(ephemeralKey, encoding), [.. enc, .. encoding]);
 				sharedSecrets.Add(sharedSecret);
 
 				await Assert.That(ExportEncapsulationKey(recipient)).IsEquivalentTo(encoding, CollectionOrdering.Matching);
@@ -125,42 +122,12 @@ public class DhKemX448Test
 				using DhKemX448 sender = DhKemX448.ImportEncapsulationKey(senderKey);
 				(bool result, byte[] output) = TryDecapsulate(recipient, enc);
 				(bool authResult, byte[] authOutput) = TryAuthDecapsulate(recipient, enc, sender);
-				byte[] expectedAuth = ExtractAndExpand([.. X448Function(privateKey, enc), .. X448Function(privateKey, senderKey)], [.. enc, .. publicKey, .. senderKey]);
+				byte[] expectedAuth = ExtractAndExpand<DhKemX448>([.. X448Function(privateKey, enc), .. X448Function(privateKey, senderKey)], [.. enc, .. publicKey, .. senderKey]);
 				string because = $"{Convert.ToHexString(enc)} from {Convert.ToHexString(senderKey)}";
 
 				await Assert.That((result, authResult)).IsEqualTo((true, true)).Because(because);
-				await Assert.That(output).IsEquivalentTo(ExtractAndExpand(X448Function(privateKey, enc), [.. enc, .. publicKey]), CollectionOrdering.Matching).Because(because);
+				await Assert.That(output).IsEquivalentTo(ExtractAndExpand<DhKemX448>(X448Function(privateKey, enc), [.. enc, .. publicKey]), CollectionOrdering.Matching).Because(because);
 				await Assert.That(authOutput).IsEquivalentTo(expectedAuth, CollectionOrdering.Matching).Because(because);
-			}
-		}
-	}
-
-	[Test]
-	public async Task PointsOfSmallOrderAreRejected()
-	{
-		using DhKemX448 recipient = DhKemX448.GenerateKey();
-		using DhKemX448 sender = DhKemX448.GenerateKey();
-		byte[] info = "info"u8.ToArray();
-		byte[] psk = CreateDeterministicSource(32);
-		byte[] pskId = "psk_id"u8.ToArray();
-
-		using (Assert.Multiple())
-		{
-			foreach (byte[] publicKey in SmallOrderPublicKeys())
-			{
-				string because = Convert.ToHexString(publicKey);
-				(bool result, byte[] output) = TryDecapsulate(recipient, publicKey);
-				(bool authResult, byte[] authOutput) = TryAuthDecapsulate(recipient, publicKey, sender);
-
-				await Assert.That(() => DhKemX448.ImportEncapsulationKey(publicKey)).Throws<ArgumentException>().WithParameterName("source").Because(because);
-				await Assert.That((result, authResult)).IsEqualTo((false, false)).Because(because);
-				await Assert.That(output).All(static value => value is DestinationSentinel).Because(because);
-				await Assert.That(authOutput).All(static value => value is DestinationSentinel).Because(because);
-
-				foreach (HpkeTestMode mode in Enum.GetValues<HpkeTestMode>())
-				{
-					await Assert.That(TryCreateRecipient(mode, recipient, sender, HpkeKdfId.HkdfSha512, HpkeAeadId.ChaCha20Poly1305, publicKey, info, psk, pskId)).IsNull().Because($"{because} in {mode}");
-				}
 			}
 		}
 	}
@@ -233,25 +200,5 @@ public class DhKemX448Test
 				await Assert.That(() => DhKemX448.ImportDecapsulationKey(form)).Throws<ArgumentException>().WithParameterName("source").Because(because);
 			}
 		}
-	}
-
-	private static byte[] LabeledExtract(ReadOnlySpan<byte> label, byte[] ikm)
-	{
-		return HKDF.Extract(HashAlgorithmName.SHA512, [.. "HPKE-v1"u8, .. SuiteId, .. label, .. ikm], []);
-	}
-
-	private static byte[] LabeledInfo(ReadOnlySpan<byte> label, byte[] info, int length)
-	{
-		return [(byte)(length >> 8), (byte)length, .. "HPKE-v1"u8, .. SuiteId, .. label, .. info];
-	}
-
-	private static byte[] ExtractAndExpand(byte[] dh, byte[] kemContext)
-	{
-		return HKDF.Expand(HashAlgorithmName.SHA512, LabeledExtract("eae_prk"u8, dh), 64, LabeledInfo("shared_secret"u8, kemContext, 64));
-	}
-
-	private static byte[] Required(byte[]? value)
-	{
-		return value ?? throw new InvalidOperationException("The vector lacks a value the test needs.");
 	}
 }

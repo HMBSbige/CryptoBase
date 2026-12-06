@@ -5,15 +5,28 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Ciphers.Aead;
 
+// The tag length only changes the B0 flags and the truncation of the tag; AesCcmTest covers the key lengths and the associated data length encodings.
 public class AesCcm8Test
 {
 	private const int TagLength = 8;
 
 	[Test]
-	[MatrixDataSource]
-	public async Task MessagesMatchReference([Matrix(16, 24, 32)] int keyLength, [MatrixMethod<AesCcmTest>(nameof(AesCcmTest.MessageLengths))] int length, [Matrix(0, 29, 0xFF0A)] int associatedDataLength)
+	[MethodDataSource(typeof(AesCcmTest), nameof(AesCcmTest.MessageLengths))]
+	public Task MessagesMatchReference(int length)
 	{
-		byte[] key = CreateDeterministicSource(keyLength);
+		return AssertMessage(length, 29);
+	}
+
+	[Test]
+	[MatrixDataSource]
+	public Task AssociatedDataMatchesReference([Matrix(0, 0xFF0A)] int associatedDataLength, [Matrix(0, 1, 16, 17, 32, 33, 4097)] int length)
+	{
+		return AssertMessage(length, associatedDataLength);
+	}
+
+	private static async Task AssertMessage(int length, int associatedDataLength)
+	{
+		byte[] key = CreateDeterministicSource(16);
 		byte[] nonce = CreateDeterministicSource(Ccm8Mode<AesCipher>.NonceSize);
 		byte[] associatedData = CreateDeterministicSource(associatedDataLength);
 		byte[] plaintext = CreateDeterministicSource(length);

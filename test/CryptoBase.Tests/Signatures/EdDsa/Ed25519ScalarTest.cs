@@ -18,10 +18,13 @@ public class Ed25519ScalarTest
 	{
 		Random random = new(1);
 		BigInteger two252 = BigInteger.One << 252;
-		List<BigInteger> values = [0, 1, L - 1, L, L + 1, 2 * L, Two256 - 1, Two256, Two256 + 1, Two256 * L - 1, Two256 * L, (Two256 - 1) * L, Two512 - L, Two512 - 1];
-		values.AddRange([two252 - 1, two252, two252 + 1, two252 * L - 1, two252 * L, two252 * L + L - 1, (BigInteger.One << 260) - 1, (BigInteger.One << 386) - 1, Two512 - two252, (Two256 - 1) * Two256, 2 * L - 1 + two252 * (two252 - 1)]);
-		values.AddRange(Enumerable.Range(0, 200).Select(_ => RandomBelow(random, Two512)));
-		values.AddRange(Enumerable.Range(0, 100).Select(_ => PatternedValue(random, 8)));
+		List<BigInteger> values =
+		[
+			0, 1, L - 1, L, L + 1, 2 * L, Two256 - 1, Two256, Two256 + 1, Two256 * L - 1, Two256 * L, (Two256 - 1) * L, Two512 - L, Two512 - 1,
+			two252 - 1, two252, two252 + 1, two252 * L - 1, two252 * L, two252 * L + L - 1, (BigInteger.One << 260) - 1, (BigInteger.One << 386) - 1, Two512 - two252, (Two256 - 1) * Two256, 2 * L - 1 + two252 * (two252 - 1),
+			.. Enumerable.Range(0, 200).Select(_ => RandomBelow(random, Two512)),
+			.. Enumerable.Range(0, 100).Select(_ => PatternedValue(random, 8))
+		];
 		List<string> failures = [];
 
 		foreach (BigInteger value in values)
@@ -42,9 +45,12 @@ public class Ed25519ScalarTest
 	public async Task ToMontgomeryReducesAnyValue()
 	{
 		Random random = new(2);
-		List<BigInteger> values = [0, 1, L - 1, L, L + 1, 15 * L, Two256 - L, Two256 - 1, (BigInteger.One << 254) + 8, (BigInteger.One << 255) - 8];
-		values.AddRange(Enumerable.Range(0, 200).Select(_ => RandomBelow(random, Two256)));
-		values.AddRange(Enumerable.Range(0, 100).Select(_ => PatternedValue(random, 4)));
+		List<BigInteger> values =
+		[
+			0, 1, L - 1, L, L + 1, 15 * L, Two256 - L, Two256 - 1, (BigInteger.One << 254) + 8, (BigInteger.One << 255) - 8,
+			.. Enumerable.Range(0, 200).Select(_ => RandomBelow(random, Two256)),
+			.. Enumerable.Range(0, 100).Select(_ => PatternedValue(random, 4))
+		];
 		List<string> failures = [];
 
 		foreach (BigInteger value in values)
@@ -107,8 +113,11 @@ public class Ed25519ScalarTest
 	{
 		Random random = new(4);
 		// The limbs of L are, from the top, 2^60, 0, 0x14DEF9DEA2F79CD6 and 0x5812631A5CF5D3ED, so values that share the top limbs of L reach every comparison.
-		List<BigInteger> values = [0, 1, L - 1, L, L + 1, L - (BigInteger.One << 64), L + (BigInteger.One << 64), L - (BigInteger.One << 128), L + (BigInteger.One << 128), (BigInteger.One << 252) - 1, BigInteger.One << 252, Two256 - 1];
-		values.AddRange(Enumerable.Range(0, 100).Select(_ => RandomBelow(random, 2 * L)));
+		List<BigInteger> values =
+		[
+			0, 1, L - 1, L, L + 1, L - (BigInteger.One << 64), L + (BigInteger.One << 64), L - (BigInteger.One << 128), L + (BigInteger.One << 128), (BigInteger.One << 252) - 1, BigInteger.One << 252, Two256 - 1,
+			.. Enumerable.Range(0, 100).Select(_ => RandomBelow(random, 2 * L))
+		];
 		List<string> failures = [];
 
 		foreach (BigInteger value in values)

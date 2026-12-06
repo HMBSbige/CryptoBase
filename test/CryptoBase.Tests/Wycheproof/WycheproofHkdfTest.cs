@@ -7,34 +7,29 @@ namespace CryptoBase.Tests.Wycheproof;
 
 public class WycheproofHkdfTest
 {
-	public static IEnumerable<HkdfTestVector> Vectors(string fileName)
-	{
-		return WycheproofVectors.Load<HkdfTestVector>(fileName);
-	}
-
 	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = ["hkdf_sha1_test.json"])]
+	[WycheproofVectors<HkdfTestVector>("hkdf_sha1_test.json")]
 	public Task HkdfSha1(HkdfTestVector vector)
 	{
 		return Verify<Sha1Core>(vector);
 	}
 
 	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = ["hkdf_sha256_test.json"])]
+	[WycheproofVectors<HkdfTestVector>("hkdf_sha256_test.json")]
 	public Task HkdfSha256(HkdfTestVector vector)
 	{
 		return Verify<Sha256Core>(vector);
 	}
 
 	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = ["hkdf_sha384_test.json"])]
+	[WycheproofVectors<HkdfTestVector>("hkdf_sha384_test.json")]
 	public Task HkdfSha384(HkdfTestVector vector)
 	{
 		return Verify<Sha384Core>(vector);
 	}
 
 	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = ["hkdf_sha512_test.json"])]
+	[WycheproofVectors<HkdfTestVector>("hkdf_sha512_test.json")]
 	public Task HkdfSha512(HkdfTestVector vector)
 	{
 		return Verify<Sha512Core>(vector);

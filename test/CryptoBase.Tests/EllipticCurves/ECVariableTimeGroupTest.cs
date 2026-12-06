@@ -12,7 +12,7 @@ public class ECVariableTimeGroupTest
 
 	// The affine right input cannot be the point at infinity.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task MixedAddMatchesTheReference(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -34,7 +34,7 @@ public class ECVariableTimeGroupTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ResultMayOverwriteTheLeftInput(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -108,7 +108,7 @@ public class ECVariableTimeGroupTest
 
 	[Test]
 	[MatrixDataSource]
-	public async Task OddMultiplesHoldEachOddMultiple([MatrixMethod<CurveCase>(nameof(CurveCase.All))] CurveCase curve, [Matrix] PointKind kind)
+	public async Task OddMultiplesHoldEachOddMultiple([MatrixMethod<CurveCase>(nameof(CurveCase.Curves))] CurveCase curve, [Matrix] PointKind kind)
 	{
 		ECReference reference = curve.Reference;
 		BigInteger n = curve.Order;
@@ -125,11 +125,7 @@ public class ECVariableTimeGroupTest
 		CurvePoint[] multiples = curve.OddMultiplesVariableTime(point, OddMultipleCount);
 		CurvePoint?[] expected = reference.Multiply(point, [.. Enumerable.Range(0, OddMultipleCount).Select(static j => (BigInteger)(2 * j + 1))]);
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(multiples.Length).IsEqualTo(expected.Length);
-			await Assert.That(Enumerable.Range(0, Math.Min(multiples.Length, expected.Length)).Where(i => multiples[i] != expected[i])).IsEmpty();
-		}
+		await Assert.That(multiples).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}
 
 	// The digits of u1 add multiples of G before those of u2 add multiples of Q at the same position.
@@ -210,7 +206,7 @@ public class ECVariableTimeGroupTest
 	// an x near p − n leaves r + n ≥ p, as does r = x + p − n, whose r + n ≡ x would match without the bound.
 	// r may be 0, which SM2 verification passes for r − e: the least x from 0 is 0 itself on P-256 and SM2, which have a point there.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task XModOrderEqualsMatchesTheReference(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -265,7 +261,7 @@ public class ECVariableTimeGroupTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(n < p && p < 2 * n).IsTrue();
+			await Assert.That(p).IsGreaterThan(n).And.IsLessThan(2 * n);
 			await Assert.That(above.X).IsLessThan(p);
 			await Assert.That(wrapping > 0).IsEqualTo(curve.ScalarLimbRange < 2 * n);
 			await Assert.That(failures).IsEmpty();
@@ -316,16 +312,12 @@ public class ECVariableTimeGroupTest
 
 		CurvePoint?[] multiples = reference.Multiply(point, scalars);
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(table.Length).IsEqualTo(multiples.Length);
-			await Assert.That(Enumerable.Range(0, Math.Min(table.Length, multiples.Length)).Where(i => table[i] != multiples[i])).IsEmpty();
-		}
+		await Assert.That(table).IsEquivalentTo(multiples, CollectionOrdering.Matching);
 	}
 
 	// The table path recodes each part of u2 from the bits of that part alone.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task RecodeGivesTheNaf(CurveCase curve)
 	{
 		int length = curve.PointTablePartLength;

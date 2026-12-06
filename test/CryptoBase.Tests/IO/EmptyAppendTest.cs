@@ -10,7 +10,7 @@ using CryptoBase.Hashes.Sha3;
 using CryptoBase.Hashes.SM3;
 using CryptoBase.Macs.Hmac;
 using CryptoBase.Tests.Hashes.Blake3;
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.IO;
@@ -35,8 +35,6 @@ public class EmptyAppendTest
 		[3000, Read, 16384 + 5, Read, 7, ReadAndReset, Read],
 		[16384, 16384, 1, Read, 2, Read, 40000, ReadAndReset, 1024, Read]
 	];
-
-	private static readonly FieldInfo ChunkModeField = typeof(Blake3HashAlgorithm).GetField("_chunkMode", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
 	// The cores, each with its run; EveryHashCoreIsCovered keeps them complete.
 	private static readonly Dictionary<Type, Func<int[], bool, List<byte[]>>> HashAlgorithmRuns = new()
@@ -174,7 +172,7 @@ public class EmptyAppendTest
 
 		List<byte[]> outputs = Run(hasher.Append, algorithm.GetCurrentHash, algorithm.GetHashAndReset, Blake3HashAlgorithm.HashLength, operations, appendEmpty, operation =>
 		{
-			bool isChunkMode = (bool)ChunkModeField.GetValue(hasher)!;
+			bool isChunkMode = ChunkMode(hasher);
 			chunkMode |= isChunkMode;
 			groupModeAfterRead |= afterRead && operation > 0 && !isChunkMode;
 			afterRead = operation is Read;
@@ -184,6 +182,9 @@ public class EmptyAppendTest
 		sawGroupModeAfterRead |= groupModeAfterRead;
 		return outputs;
 	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_chunkMode")]
+	private static extern ref bool ChunkMode(Blake3HashAlgorithm hasher);
 
 	private delegate void AppendSpan(ReadOnlySpan<byte> source);
 

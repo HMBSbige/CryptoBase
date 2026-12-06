@@ -1,18 +1,15 @@
 using CryptoBase.Hpke;
-using System.Security.Cryptography;
 using static CryptoBase.Tests.EllipticCurves.Curve25519.Curve25519Reference;
 using static CryptoBase.Tests.Hpke.HpkeTestUtils;
 using static CryptoBase.Tests.Kems.KemTestUtils;
-using static CryptoBase.Tests.KeyAgreements.Xdh.X25519TestUtils;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hpke;
 
-// What DHKEM(X25519) adds to DhKemTest: DeriveKeyPair without rejection sampling, decapsulation keys kept unclamped, and public keys taken in any encoding except those of small order.
+// What DHKEM(X25519) adds to DhKemTest: DeriveKeyPair without rejection sampling, decapsulation keys kept unclamped, and public keys taken in any encoding.
 // Expected values come from the platform's HKDF and the reference ladder.
 public class DhKemX25519Test
 {
-	private static readonly byte[] SuiteId = [.. "KEM"u8, 0x00, 0x20];
 	private static readonly byte[] Nine = EncodeInteger(9);
 
 	// RFC 9180, Section 7.1.3: sk = LabeledExpand(LabeledExtract("", "dkp_prk", ikm), "sk", "", 32), for any length of ikm.
@@ -26,7 +23,7 @@ public class DhKemX25519Test
 		{
 			foreach (byte[] ikm in inputs)
 			{
-				byte[] privateKey = HKDF.Expand(HashAlgorithmName.SHA256, LabeledExtract("dkp_prk"u8, ikm), 32, LabeledInfo("sk"u8, [], 32));
+				byte[] privateKey = LabeledExpand<DhKemX25519>(LabeledExtract<DhKemX25519>("dkp_prk"u8, ikm), "sk"u8, [], 32);
 				using DhKemX25519 derived = DhKemX25519.DeriveKeyPair(ikm);
 
 				await Assert.That(ExportDecapsulationKey(derived)).IsEquivalentTo(privateKey, CollectionOrdering.Matching).Because($"ikm of {ikm.Length} bytes");
@@ -88,7 +85,7 @@ public class DhKemX25519Test
 		byte[] reducedWithTopBit = (byte[])reduced.Clone();
 		reducedWithTopBit[31] |= 0x80;
 		byte[] ikmE = CreateDeterministicSource(32);
-		byte[] ephemeralKey = HKDF.Expand(HashAlgorithmName.SHA256, LabeledExtract("dkp_prk"u8, ikmE), 32, LabeledInfo("sk"u8, [], 32));
+		byte[] ephemeralKey = LabeledExpand<DhKemX25519>(LabeledExtract<DhKemX25519>("dkp_prk"u8, ikmE), "sk"u8, [], 32);
 
 		using (Assert.Multiple())
 		{
@@ -96,7 +93,7 @@ public class DhKemX25519Test
 			{
 				using DhKemX25519 recipient = DhKemX25519.ImportEncapsulationKey(encoding);
 				(byte[] enc, byte[] sharedSecret) = Encapsulate(recipient, ikmE);
-				byte[] expected = ExtractAndExpand(X25519Function(ephemeralKey, encoding), [.. enc, .. encoding]);
+				byte[] expected = ExtractAndExpand<DhKemX25519>(X25519Function(ephemeralKey, encoding), [.. enc, .. encoding]);
 
 				await Assert.That(ExportEncapsulationKey(recipient)).IsEquivalentTo(encoding, CollectionOrdering.Matching);
 				await Assert.That(enc).IsEquivalentTo(X25519Function(ephemeralKey, Nine), CollectionOrdering.Matching);
@@ -110,38 +107,6 @@ public class DhKemX25519Test
 		}
 	}
 
-	// Every encoding of a point whose order divides 8, the bit 255 and u ≥ p forms included.
-	// None is an encapsulation key or a ciphertext in any mode.
-	[Test]
-	public async Task PointsOfSmallOrderAreRejected()
-	{
-		using DhKemX25519 recipient = DhKemX25519.GenerateKey();
-		using DhKemX25519 sender = DhKemX25519.GenerateKey();
-		byte[] info = "info"u8.ToArray();
-		byte[] psk = CreateDeterministicSource(32);
-		byte[] pskId = "psk_id"u8.ToArray();
-
-		using (Assert.Multiple())
-		{
-			foreach (byte[] publicKey in SmallOrderPublicKeys())
-			{
-				string because = Convert.ToHexString(publicKey);
-				(bool result, byte[] output) = TryDecapsulate(recipient, publicKey);
-				(bool authResult, byte[] authOutput) = TryAuthDecapsulate(recipient, publicKey, sender);
-
-				await Assert.That(() => DhKemX25519.ImportEncapsulationKey(publicKey)).Throws<ArgumentException>().WithParameterName("source").Because(because);
-				await Assert.That((result, authResult)).IsEqualTo((false, false)).Because(because);
-				await Assert.That(output).All(static value => value is DestinationSentinel).Because(because);
-				await Assert.That(authOutput).All(static value => value is DestinationSentinel).Because(because);
-
-				foreach (HpkeTestMode mode in Enum.GetValues<HpkeTestMode>())
-				{
-					await Assert.That(TryCreateRecipient(mode, recipient, sender, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, publicKey, info, psk, pskId)).IsNull().Because($"{because} in {mode}");
-				}
-			}
-		}
-	}
-
 	// decodeScalar25519 of RFC 7748, Section 5.
 	private static byte[] Clamp(byte[] privateKey)
 	{
@@ -149,25 +114,5 @@ public class DhKemX25519Test
 		clamped[0] &= 0xF8;
 		clamped[31] = (byte)(clamped[31] & 0x7F | 0x40);
 		return clamped;
-	}
-
-	private static byte[] LabeledExtract(ReadOnlySpan<byte> label, byte[] ikm)
-	{
-		return HKDF.Extract(HashAlgorithmName.SHA256, [.. "HPKE-v1"u8, .. SuiteId, .. label, .. ikm], []);
-	}
-
-	private static byte[] LabeledInfo(ReadOnlySpan<byte> label, byte[] info, int length)
-	{
-		return [(byte)(length >> 8), (byte)length, .. "HPKE-v1"u8, .. SuiteId, .. label, .. info];
-	}
-
-	private static byte[] ExtractAndExpand(byte[] dh, byte[] kemContext)
-	{
-		return HKDF.Expand(HashAlgorithmName.SHA256, LabeledExtract("eae_prk"u8, dh), 32, LabeledInfo("shared_secret"u8, kemContext, 32));
-	}
-
-	private static byte[] Required(byte[]? value)
-	{
-		return value ?? throw new InvalidOperationException("The vector lacks a value the test needs.");
 	}
 }

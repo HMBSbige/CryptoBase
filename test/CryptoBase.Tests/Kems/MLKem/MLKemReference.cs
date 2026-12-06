@@ -27,7 +27,7 @@ internal static class MLKemReference
 		return (int)result;
 	}
 
-	public static int BitReverse7(int value)
+	private static int BitReverse7(int value)
 	{
 		int result = 0;
 
@@ -39,7 +39,7 @@ internal static class MLKemReference
 		return result;
 	}
 
-	public static int Zeta(int i)
+	private static int Zeta(int i)
 	{
 		return Power(17, BitReverse7(i));
 	}
@@ -245,7 +245,7 @@ internal static class MLKemReference
 	}
 
 	// Algorithm 7, over as many SHAKE128 blocks as it takes.
-	public static int[] SampleNtt(ReadOnlySpan<byte> seed)
+	private static int[] SampleNtt(ReadOnlySpan<byte> seed)
 	{
 		for (int blocks = 1; ; ++blocks)
 		{

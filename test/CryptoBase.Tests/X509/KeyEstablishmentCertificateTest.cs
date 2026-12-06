@@ -91,7 +91,7 @@ public class KeyEstablishmentCertificateTest
 	[Arguments(1024)]
 	public async Task Rfc9935CertificatesValidateForEmailProtection(int parameterSet)
 	{
-		Certificate certificate = Certificate.DecodePem(ReadResource($"rfc9935-mlkem{parameterSet}-certificate.pem"));
+		Certificate certificate = ReadCertificate($"rfc9935-mlkem{parameterSet}-certificate.pem");
 		byte[] subjectPublicKeyInfo = PemBlock(ReadResource($"rfc9935-mlkem{parameterSet}.pem"), "PUBLIC KEY");
 		(PublicKeyAlgorithm algorithm, string issuer) = parameterSet switch
 		{
@@ -99,7 +99,7 @@ public class KeyEstablishmentCertificateTest
 			768 => (PublicKeyAlgorithm.MLKem768, "rfc9881-mldsa65.pem"),
 			_ => (PublicKeyAlgorithm.MLKem1024, "rfc9881-mldsa87.pem")
 		};
-		Certificate anchor = Certificate.DecodePem(ReadResource(issuer));
+		Certificate anchor = ReadCertificate(issuer);
 
 		using IDerKey key = parameterSet switch
 		{
@@ -192,7 +192,8 @@ public class KeyEstablishmentCertificateTest
 
 			// IssuerKeyAlgorithms, which cannot have such a type, adds no error of its own.
 			await AssertInvalid(await Validate([root.Certificate], [leaf, intermediate], algorithmPolicy: new CertificateAlgorithmPolicy { IssuerKeyAlgorithms = [PublicKeyAlgorithm.EcP256] }), [CertificateValidationError.NotValidForUsage], CertificatePathEnd.TrustAnchor, leaf, intermediate, root.Certificate);
-			await Assert.That(anchors.TrustAnchorSubjects is [var subject] && subject.Span.SequenceEqual(root.Certificate.Subject.Span)).IsTrue();
+			ReadOnlyMemory<byte> subject = await Assert.That(anchors.TrustAnchorSubjects).HasSingleItem();
+			await Assert.That(subject).IsEquivalentTo(root.Certificate.Subject.ToArray(), CollectionOrdering.Matching);
 		}
 	}
 

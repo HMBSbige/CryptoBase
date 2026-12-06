@@ -1,9 +1,6 @@
 #pragma warning disable SYSLIB5006
 
-using CryptoBase.Hashes;
-using CryptoBase.Hashes.Sha3;
 using CryptoBase.Signatures.MLDsa;
-using System.Buffers.Binary;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.Signatures.MLDsa.MLDsaTestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -205,42 +202,19 @@ internal sealed class MLDsaBclTest<T> where T : class, IMLDsa<T>
 
 internal sealed class MLDsaBclTest
 {
-	// ExpandS squeezes more than two SHAKE256 blocks for a polynomial only for η = 4, and rarely, so a seed is searched for that needs them in some polynomial of s1 or s2.
+	// ExpandS squeezes more than two SHAKE256 blocks for a polynomial only for η = 4, and rarely.
+	// MLDsaTest.ExpandSContinuesAStreamThatFallsShort checks that each of these seeds needs them in one polynomial of s1 or s2.
 	[Test]
-	public async Task SecretsThatNeedMoreBlocksMatchThePlatform()
+	[Arguments("dde351508bd727157e0810bb8a594f620ab46670b2ca6f14a1fe6dfeaa6edd96")]
+	[Arguments("f407c06404e99af47d0c19f3a4db8ccf4d7963a4fc9dc263c2fba3f64ac3ebe3")]
+	[Arguments("3a33d0cef9aa04d56310f61dc4dff174d7d7138c04e8686c23433d44d272d65b")]
+	public async Task SecretsThatNeedMoreBlocksMatchThePlatform(string seedHex)
 	{
 		SkipUnlessSupported();
 
-		byte[] seed = SeedNeedingMoreSecretBlocks(6, 5);
+		byte[] seed = Convert.FromHexString(seedHex);
 		using MLDsa65 key = MLDsa65.ImportPrivateSeed(seed);
 		using BclMLDsa bcl = BclMLDsa.ImportMLDsaPrivateSeed(MLDsaAlgorithm.MLDsa65, seed);
 		await Assert.That(ExportPrivateKey(key)).IsEquivalentTo(bcl.ExportMLDsaPrivateKey(), CollectionOrdering.Matching);
-	}
-
-	// The first of the seeds ξ = 0, 1, 2, ... (little-endian) for which two SHAKE256 blocks of some stream of ExpandS hold fewer than 256 coefficients in [−4, 4], with η = 4.
-	private static byte[] SeedNeedingMoreSecretBlocks(int k, int l)
-	{
-		byte[] expanded = new byte[128];
-		byte[] blocks = new byte[2 * 136];
-
-		for (int counter = 0; counter < 1_000_000; ++counter)
-		{
-			byte[] seed = new byte[32];
-			BinaryPrimitives.WriteInt32LittleEndian(seed, counter);
-			Xof<Shake256Core>.HashData([.. seed, (byte)k, (byte)l], expanded);
-
-			for (int nonce = 0; nonce < k + l; ++nonce)
-			{
-				Xof<Shake256Core>.HashData([.. expanded.AsSpan(32, 64), (byte)nonce, 0], blocks);
-				int accepted = blocks.Sum(static b => (b & 15) < 9 ? 1 : 0) + blocks.Sum(static b => b >> 4 < 9 ? 1 : 0);
-
-				if (accepted < 256)
-				{
-					return seed;
-				}
-			}
-		}
-
-		throw new InvalidOperationException("No seed found that needs more blocks.");
 	}
 }

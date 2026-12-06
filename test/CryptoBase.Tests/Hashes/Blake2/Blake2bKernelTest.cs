@@ -23,60 +23,48 @@ public class Blake2bKernelTest
 
 	private static readonly ulong[] FinalFlags = [0, ulong.MaxValue];
 
-	public static IEnumerable<(int BlockCount, UInt128 Counter, ulong FinalFlag)> KernelCases()
+	[Test]
+	public async Task EveryKernelIsListed()
 	{
+		await Assert.That(Blake2bKernelCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(ImplementationsOf(typeof(IBlake2bKernel)));
+	}
+
+	[Test]
+	[MethodDataSource(typeof(Blake2bKernelCase), nameof(Blake2bKernelCase.All))]
+	public async Task MatchesReference(Blake2bKernelCase kernel)
+	{
+		SkipUnlessSupported(kernel);
+
+		List<string> failures = [];
+
 		foreach (int blockCount in BlockCounts)
 		{
+			byte[] buffer = CreateDeterministicSource(blockCount * BlockSize + 1);
+			ReadOnlySpan<byte> unalignedBlocks = buffer.AsSpan(1);
+
 			foreach (UInt128 counter in Counters)
 			{
 				foreach (ulong finalFlag in FinalFlags)
 				{
-					yield return (blockCount, counter, finalFlag);
+					ulong[] expected = CreateState(blockCount, counter, finalFlag);
+					ulong[] actual = (ulong[])expected.Clone();
+
+					for (int i = 0; i < blockCount; ++i)
+					{
+						Blake2bReference.Compress(expected, unalignedBlocks.Slice(i * BlockSize, BlockSize), counter + (uint)(i * BlockSize), finalFlag);
+					}
+
+					kernel.Compress(actual, unalignedBlocks, counter, finalFlag);
+
+					if (!actual.AsSpan().SequenceEqual(expected))
+					{
+						failures.Add($"{blockCount} blocks, counter {counter:X}, final flag {finalFlag:X}");
+					}
 				}
 			}
 		}
-	}
 
-	[Test]
-	[MethodDataSource(nameof(KernelCases))]
-	public Task ScalarMatchesReference(int blockCount, UInt128 counter, ulong finalFlag)
-	{
-		return VerifyKernel<Blake2bScalar>(blockCount, counter, finalFlag);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(KernelCases))]
-	public Task Vector128MatchesReference(int blockCount, UInt128 counter, ulong finalFlag)
-	{
-		Skip.Unless(Blake2bVector128.IsSupported, "SSE2 is required.");
-
-		return VerifyKernel<Blake2bVector128>(blockCount, counter, finalFlag);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(KernelCases))]
-	public Task Vector256MatchesReference(int blockCount, UInt128 counter, ulong finalFlag)
-	{
-		Skip.Unless(Blake2bVector256.IsSupported, "AVX2 is required.");
-
-		return VerifyKernel<Blake2bVector256>(blockCount, counter, finalFlag);
-	}
-
-	private static async Task VerifyKernel<TKernel>(int blockCount, UInt128 counter, ulong finalFlag) where TKernel : IBlake2bKernel
-	{
-		byte[] buffer = CreateDeterministicSource(blockCount * BlockSize + 1);
-		ReadOnlyMemory<byte> unalignedBlocks = buffer.AsMemory(1);
-		ulong[] expected = CreateState(blockCount, counter, finalFlag);
-		ulong[] actual = (ulong[])expected.Clone();
-
-		for (int i = 0; i < blockCount; ++i)
-		{
-			Blake2bReference.Compress(expected, unalignedBlocks.Span.Slice(i * BlockSize, BlockSize), counter + (uint)(i * BlockSize), finalFlag);
-		}
-
-		TKernel.Compress(ref actual[0], unalignedBlocks.Span, counter, finalFlag);
-
-		await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		await Assert.That(failures).IsEmpty();
 	}
 
 	private static ulong[] CreateState(int blockCount, UInt128 counter, ulong finalFlag)

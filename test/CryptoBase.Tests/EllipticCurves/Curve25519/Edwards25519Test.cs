@@ -41,6 +41,8 @@ public class Edwards25519Test
 			points.Add(RandomPoint(random));
 		}
 
+		EdwardsNielsPoint[] niels = new EdwardsNielsPoint[1];
+
 		foreach (EdwardsValue left in points)
 		{
 			EdwardsPoint p = ToPoint(left, 1 + RandomBelow(random, P - 1));
@@ -51,23 +53,24 @@ public class Edwards25519Test
 
 			foreach (EdwardsValue right in points)
 			{
+				EdwardsValue expectedSum = Add(left, right);
+				EdwardsValue expectedDifference = Add(left, Negate(right));
 				EdwardsPoint q = ToPoint(right, 1 + RandomBelow(random, P - 1));
 				Edwards25519.ToCached(in q, out EdwardsCachedPoint cached);
 				Edwards25519.Add(in p, in cached, out EdwardsCompletedPoint completed);
 				Edwards25519.ToExtended(in completed, out EdwardsPoint sum);
 				Edwards25519.Subtract(in p, in cached, out completed);
 				Edwards25519.ToExtended(in completed, out EdwardsPoint difference);
-				Check(failures, $"Add {Show(left)}, {Show(right)}", sum, Add(left, right));
-				Check(failures, $"Subtract {Show(left)}, {Show(right)}", difference, Add(left, Negate(right)));
+				Check(failures, "Add", left, right, sum, expectedSum);
+				Check(failures, "Subtract", left, right, difference, expectedDifference);
 
-				EdwardsNielsPoint[] niels = new EdwardsNielsPoint[1];
 				Edwards25519.ToNielsVariableTime([q], niels);
 				Edwards25519.AddNiels(in p, in niels[0], out completed);
 				Edwards25519.ToExtended(in completed, out sum);
 				Edwards25519.SubtractNiels(in p, in niels[0], out completed);
 				Edwards25519.ToExtended(in completed, out difference);
-				Check(failures, $"AddNiels {Show(left)}, {Show(right)}", sum, Add(left, right));
-				Check(failures, $"SubtractNiels {Show(left)}, {Show(right)}", difference, Add(left, Negate(right)));
+				Check(failures, "AddNiels", left, right, sum, expectedSum);
+				Check(failures, "SubtractNiels", left, right, difference, expectedDifference);
 			}
 		}
 
@@ -256,11 +259,18 @@ public class Edwards25519Test
 
 	private static void Check(List<string> failures, string operation, in EdwardsPoint actual, EdwardsValue expected)
 	{
-		EdwardsValue? value = ToValue(actual);
-
-		if (value != expected)
+		if (!Represents(actual, expected))
 		{
-			failures.Add($"{operation} gave {Show(value)}, expected {Show(expected)}");
+			failures.Add($"{operation} gave {Show(ToValue(actual))}, expected {Show(expected)}");
+		}
+	}
+
+	// As above for an operation of left and right, named only on failure.
+	private static void Check(List<string> failures, string operation, EdwardsValue left, EdwardsValue right, in EdwardsPoint actual, EdwardsValue expected)
+	{
+		if (!Represents(actual, expected))
+		{
+			failures.Add($"{operation} {Show(left)}, {Show(right)} gave {Show(ToValue(actual))}, expected {Show(expected)}");
 		}
 	}
 }

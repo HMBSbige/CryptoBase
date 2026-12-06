@@ -116,6 +116,11 @@ public sealed record Fp12Value(Fp2Value[] C)
 		return new Fp12Value(left.C.Zip(right.C, static (x, y) => x - y).ToArray());
 	}
 
+	public static Fp12Value operator -(Fp12Value value)
+	{
+		return new Fp12Value(value.C.Select(static x => -x).ToArray());
+	}
+
 	internal Fp12Value Pow(BigInteger exponent)
 	{
 		Fp12Value result = One;
@@ -316,7 +321,7 @@ internal static class SM9Reference
 			throw new ArgumentException($"Expected {count} values, got {digits.Length} hex digits.", nameof(hex));
 		}
 
-		return Enumerable.Range(0, count).Select(i => BigInteger.Parse(string.Concat("0", digits.AsSpan(64 * i, 64)), NumberStyles.HexNumber)).ToArray();
+		return Enumerable.Range(0, count).Select(i => BigInteger.Parse($"0{digits.AsSpan(64 * i, 64)}", NumberStyles.HexNumber)).ToArray();
 	}
 
 	internal static G1Value G1(string x, string y)
@@ -597,7 +602,7 @@ internal static class SM9Reference
 		}
 
 		f *= LineAndAdd(ref t, frobenius, xp, yp);
-		(Fp12Value X, Fp12Value Y) negated = (frobenius2.X, Fp12Value.One - Fp12Value.One - frobenius2.Y);
+		(Fp12Value X, Fp12Value Y) negated = (frobenius2.X, -frobenius2.Y);
 		f *= LineAndAdd(ref t, negated, xp, yp);
 		return f.Pow((BigInteger.Pow(P, 12) - 1) / N);
 	}

@@ -13,9 +13,9 @@ public class PlatformSha256Test
 {
 	// FIPS 180-2, appendix B
 	[Test]
-	[Arguments(@"", @"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")]
-	[Arguments(@"abc", @"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")]
-	[Arguments(@"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", @"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")]
+	[Arguments("", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")]
+	[Arguments("abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")]
+	[Arguments("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")]
 	public async Task Vector(string value, string expected)
 	{
 		await HashAlgorithmTestUtils<ManagedSha256>.VerifyHashVector(value, expected, 32);
@@ -92,7 +92,7 @@ public class PlatformSha256Test
 		Action<PlatformSha256>[] operations =
 		[
 			hashAlgorithm => hashAlgorithm.Append(source),
-			hashAlgorithm => hashAlgorithm.Reset(),
+			static hashAlgorithm => hashAlgorithm.Reset(),
 			hashAlgorithm => hashAlgorithm.GetCurrentHash(destination),
 			hashAlgorithm => hashAlgorithm.GetHashAndReset(destination),
 		];

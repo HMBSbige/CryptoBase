@@ -16,7 +16,7 @@ public class SM2InteropTest
 	// An ECPrivateKey with the curve and the public key, as an EC PRIVATE KEY or SM2 PRIVATE KEY block holds it.
 	private static readonly byte[] ECPrivateKey = Hex("30770201010420FF43D8DAF6177147291CF12497B160B008BC941A90B2A1DC3E3D596CF5BC95AEA00A06082A811CCF5501822DA144034200046F3E8899A89B90ED470106D684468D2D4A2124B70F1BB880D27FCFB3101DF0F001A54CD9063C0F8026A90B69D2DB9AD040AC27BECE601021B54F909847A7FEC7");
 
-	private static readonly byte[] Message = "message"u8.ToArray();
+	private static ReadOnlySpan<byte> Message => "message"u8;
 
 	private static readonly byte[] AliceId = "ALICE123@YAHOO.COM"u8.ToArray();
 

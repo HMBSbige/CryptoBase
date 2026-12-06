@@ -133,8 +133,8 @@ internal sealed class CobblestoneTest<TCipher> where TCipher : class, ICobblesto
 		{
 			await Assert.That(TCipher.GetCiphertextLength(0)).IsEqualTo(HeaderSize + TagSize);
 			await Assert.That(TCipher.GetCiphertextLength(maxMessageLength)).IsEqualTo(maxCiphertextLength);
-			await Assert.That(() => TCipher.GetCiphertextLength(-1)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("plaintextLength");
-			await Assert.That(() => TCipher.GetCiphertextLength(maxMessageLength + 1)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("plaintextLength");
+			await Assert.That(static () => TCipher.GetCiphertextLength(-1)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("plaintextLength");
+			await Assert.That(static () => TCipher.GetCiphertextLength(maxMessageLength + 1)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("plaintextLength");
 
 			// Too short for a header and a tag, ending on a chunk boundary or inside a tag, or too long.
 			foreach (long invalid in (long[])[-1, 0, HeaderSize, HeaderSize + TagSize - 1, HeaderSize + ChunkSize + TagSize, HeaderSize + ChunkSize + 2 * TagSize - 1, maxCiphertextLength + 1, long.MaxValue])

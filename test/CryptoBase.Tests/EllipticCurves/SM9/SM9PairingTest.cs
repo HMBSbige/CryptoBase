@@ -33,13 +33,13 @@ public class SM9PairingTest
 	// The pairing values of the examples: e(P1, Ppub-s), e(S, P) of the verification, e(RA, deB) and e(RB, deA) of the key exchange, e(Ppub-e, P2) of the encapsulation, and e(C, deB) and e(C1, deB) of the decapsulation and decryption.
 	public static IEnumerable<Func<(G1Value P, G2Value Q, string Expected)>> Examples()
 	{
-		yield return () => (P1, SignPublic, SignG);
-		yield return () => (Signature, VerifyP, VerifyU);
-		yield return () => (ExchangePointA, ExchangeKeyB, ExchangeG1);
-		yield return () => (ExchangePointB, ExchangeKeyA, ExchangeG2);
-		yield return () => (EncryptPublic, P2, EncryptG);
-		yield return () => (EncapsulateC, EncryptKey, EncapsulateW);
-		yield return () => (EncryptC1, EncryptKey, EncryptW);
+		yield return static () => (P1, SignPublic, SignG);
+		yield return static () => (Signature, VerifyP, VerifyU);
+		yield return static () => (ExchangePointA, ExchangeKeyB, ExchangeG1);
+		yield return static () => (ExchangePointB, ExchangeKeyA, ExchangeG2);
+		yield return static () => (EncryptPublic, P2, EncryptG);
+		yield return static () => (EncapsulateC, EncryptKey, EncapsulateW);
+		yield return static () => (EncryptC1, EncryptKey, EncryptW);
 	}
 
 	// The reference follows GM/T 0044.1 B.6.2 literally, so this checks the reading of the standard behind both it and the implementation.

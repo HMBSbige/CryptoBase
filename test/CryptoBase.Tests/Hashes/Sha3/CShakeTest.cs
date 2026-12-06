@@ -6,12 +6,12 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hashes.Sha3;
 
-// XofContractTest covers the IXof contract of Create(), which is SHAKE;
-// these tests cover a function name and customization string, which every operation must keep, and the equivalence with SHAKE when both are empty.
+// XofContractTest covers the IXof contract with this function name and customization string;
+// these tests compare the output with independent oracles, cover cloning, and the equivalence with SHAKE when both strings are empty.
 public class CShakeTest
 {
-	private static readonly byte[] Name = "KMAC"u8.ToArray();
-	private static readonly byte[] Customization = "My Tagged Application"u8.ToArray();
+	internal static readonly byte[] Name = "KMAC"u8.ToArray();
+	internal static readonly byte[] Customization = "My Tagged Application"u8.ToArray();
 
 	[Test]
 	[MethodDataSource(typeof(Sp800_185Samples), nameof(Sp800_185Samples.CShake))]
@@ -105,138 +105,6 @@ public class CShakeTest
 	[Test]
 	[GenerateGenericTest(typeof(CShake128Xof))]
 	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task AppendInPiecesMatchesOneAppend<T>() where T : class, IXof<T>
-	{
-		int rate = XofContractTest.BlockLength<T>();
-		byte[] source = CreateDeterministicSource(7 * rate + 13);
-		byte[] expected = Output<T>(source, 3 * rate + 11);
-		using T xof = Create<T>(Name, Customization);
-
-		foreach (int[] pieceLengths in XofContractTest.PieceLengthPatterns(rate))
-		{
-			for (int i = 0, offset = 0; offset < source.Length; ++i)
-			{
-				int length = Math.Min(pieceLengths[i % pieceLengths.Length], source.Length - offset);
-				xof.Append(source.AsSpan(offset, length));
-				offset += length;
-			}
-
-			await AssertWrites(expected, xof.GetHashAndReset);
-		}
-	}
-
-	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task ReadInPiecesMatchesOneRead<T>() where T : class, IXof<T>
-	{
-		int rate = XofContractTest.BlockLength<T>();
-		byte[] source = CreateDeterministicSource(rate + 1);
-		int outputLength = 4 * rate + 5;
-		byte[] expected = Output<T>(source, outputLength);
-		using T xof = Create<T>(Name, Customization);
-
-		foreach (int[] pieceLengths in XofContractTest.PieceLengthPatterns(rate))
-		{
-			xof.Reset();
-			xof.Append(source);
-			byte[] destination = new byte[outputLength + 2];
-			PrepareDestination(destination);
-
-			for (int i = 0, offset = 0; offset < outputLength; ++i)
-			{
-				int length = Math.Min(pieceLengths[i % pieceLengths.Length], outputLength - offset);
-				xof.Read(destination.AsSpan(1 + offset, length));
-				offset += length;
-			}
-
-			await AssertOutput(destination, 1, expected);
-		}
-	}
-
-	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task GetCurrentHashLeavesStateUnchanged<T>() where T : class, IXof<T>
-	{
-		int rate = XofContractTest.BlockLength<T>();
-		byte[] first = CreateDeterministicSource(rate - 1);
-		byte[] second = CreateDeterministicSource(2 * rate + 9);
-		using T xof = Create<T>(Name, Customization);
-
-		xof.Append(first);
-		await AssertWrites(Output<T>(first, 2 * rate + 3), xof.GetCurrentHash);
-		await AssertWrites(Output<T>(first, 1), xof.GetCurrentHash);
-		xof.GetCurrentHash(Span<byte>.Empty);
-
-		xof.Append(second);
-		await AssertWrites(Output<T>(Concat(first, second), 2 * rate + 3), xof.Read);
-	}
-
-	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task ResetsKeepNameAndCustomization<T>() where T : class, IXof<T>
-	{
-		int rate = XofContractTest.BlockLength<T>();
-		byte[] first = CreateDeterministicSource(rate + 1);
-		byte[] second = CreateDeterministicSource(3);
-		using T xof = Create<T>(Name, Customization);
-
-		xof.Append(first);
-		await AssertWrites(Output<T>(first, rate + 7), xof.GetHashAndReset);
-		await AssertWrites(Output<T>([], rate + 7), xof.GetCurrentHash);
-
-		xof.Append(first);
-		xof.GetHashAndReset(Span<byte>.Empty);
-		xof.Append(second);
-		await AssertWrites(Output<T>(second, rate + 7), xof.Read);
-
-		xof.Reset();
-		await AssertWrites(Output<T>([], 9), xof.GetCurrentHash);
-		xof.Append(first);
-		await AssertWrites(Output<T>(first, rate + 7), xof.Read);
-	}
-
-	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task ReadingRejectsInputUntilReset<T>() where T : class, IXof<T>
-	{
-		int rate = XofContractTest.BlockLength<T>();
-		byte[] first = CreateDeterministicSource(rate + 3);
-		byte[] second = CreateDeterministicSource(7);
-		byte[] expected = Output<T>(Concat(first, second), 2 * rate + 5);
-		using T xof = Create<T>(Name, Customization);
-
-		// An empty read leaves the input open.
-		xof.Append(first);
-		xof.Read(Span<byte>.Empty);
-		xof.Append(second);
-
-		byte[] actual = new byte[expected.Length];
-		xof.Read(actual.AsSpan(0, 5));
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(() => xof.Append(first)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => xof.Append(ReadOnlySpan<byte>.Empty)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => xof.GetCurrentHash(new byte[1])).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => xof.GetHashAndReset(new byte[1])).ThrowsExactly<InvalidOperationException>();
-		}
-
-		xof.Read(Span<byte>.Empty);
-		xof.Read(actual.AsSpan(5));
-		await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
-
-		xof.Reset();
-		xof.Append(second);
-		await AssertWrites(Output<T>(second, rate + 1), xof.Read);
-	}
-
-	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
 	public async Task CloneIsIndependent<T>() where T : class, IXof<T>
 	{
 		int rate = XofContractTest.BlockLength<T>();
@@ -272,34 +140,6 @@ public class CShakeTest
 
 		reading.Dispose();
 		await Assert.That(() => Clone(reading)).ThrowsExactly<ObjectDisposedException>();
-	}
-
-	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task DisposeIsIdempotentAndFinal<T>() where T : class, IXof<T>
-	{
-		T absorbing = Create<T>(Name, Customization);
-		absorbing.Append([1, 2, 3]);
-		T reading = Create<T>(Name, Customization);
-		reading.Read(new byte[1]);
-
-		foreach (T xof in (T[])[absorbing, reading])
-		{
-			xof.Dispose();
-			xof.Dispose();
-
-			using (Assert.Multiple())
-			{
-				await Assert.That(() => xof.Append([1])).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => xof.Read(new byte[1])).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => xof.Read(Span<byte>.Empty)).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => xof.GetCurrentHash(new byte[1])).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => xof.GetHashAndReset(new byte[1])).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(xof.Reset).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => Clone(xof)).ThrowsExactly<ObjectDisposedException>();
-			}
-		}
 	}
 
 	// The prefix is absorbed before the output is written, so the destination may overlap the source.

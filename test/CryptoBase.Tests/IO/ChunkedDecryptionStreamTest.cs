@@ -27,7 +27,7 @@ public class ChunkedDecryptionStreamTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(failure).IsNull();
-			await XtsTestUtils.AssertBytesEqual(output, plaintext);
+			await AssertBytesEqual(output, plaintext);
 
 			// The end stays the end.
 			await Assert.That(stream.Read(new byte[10])).IsZero();
@@ -48,7 +48,7 @@ public class ChunkedDecryptionStreamTest
 
 		await CopyToAsync(stream, output, useAsync);
 
-		await XtsTestUtils.AssertBytesEqual(output.ToArray(), plaintext);
+		await AssertBytesEqual(output.ToArray(), plaintext);
 	}
 
 	// Each case gives the ciphertext length and the plaintext that may come out before the error: the chunks that authenticate.
@@ -96,13 +96,13 @@ public class ChunkedDecryptionStreamTest
 
 	public static IEnumerable<Func<DamageCase>> DamagedMessages()
 	{
-		yield return () => new DamageCase("chunks 0 and 1 swapped", static ciphertext => SwapChunks(ciphertext, 0, 1), 0);
-		yield return () => new DamageCase("chunk 0 in place of chunk 1", static ciphertext => [.. ciphertext.AsSpan(0, GetChunkOffset(1)), .. ciphertext.AsSpan(GetChunkOffset(0), EncryptedChunkSize), .. ciphertext.AsSpan(GetChunkOffset(2))], ChunkSize);
-		yield return () => new DamageCase("chunk 0 body modified", static ciphertext => Flip(ciphertext, GetChunkOffset(0) + 100), 0);
-		yield return () => new DamageCase("chunk 1 tag modified", static ciphertext => Flip(ciphertext, GetChunkOffset(2) - 1), ChunkSize);
-		yield return () => new DamageCase("last chunk modified", static ciphertext => Flip(ciphertext, ciphertext.Length - 1), 2 * ChunkSize);
-		yield return () => new DamageCase("one byte appended", static ciphertext => [.. ciphertext, 0], 2 * ChunkSize);
-		yield return () => new DamageCase("a tag-sized tail appended", static ciphertext => [.. ciphertext, .. ciphertext.AsSpan(ciphertext.Length - TagSize, TagSize)], 2 * ChunkSize);
+		yield return static () => new DamageCase("chunks 0 and 1 swapped", static ciphertext => SwapChunks(ciphertext, 0, 1), 0);
+		yield return static () => new DamageCase("chunk 0 in place of chunk 1", static ciphertext => [.. ciphertext.AsSpan(0, GetChunkOffset(1)), .. ciphertext.AsSpan(GetChunkOffset(0), EncryptedChunkSize), .. ciphertext.AsSpan(GetChunkOffset(2))], ChunkSize);
+		yield return static () => new DamageCase("chunk 0 body modified", static ciphertext => Flip(ciphertext, GetChunkOffset(0) + 100), 0);
+		yield return static () => new DamageCase("chunk 1 tag modified", static ciphertext => Flip(ciphertext, GetChunkOffset(2) - 1), ChunkSize);
+		yield return static () => new DamageCase("last chunk modified", static ciphertext => Flip(ciphertext, ciphertext.Length - 1), 2 * ChunkSize);
+		yield return static () => new DamageCase("one byte appended", static ciphertext => [.. ciphertext, 0], 2 * ChunkSize);
+		yield return static () => new DamageCase("a tag-sized tail appended", static ciphertext => [.. ciphertext, .. ciphertext.AsSpan(ciphertext.Length - TagSize, TagSize)], 2 * ChunkSize);
 	}
 
 	[Test]
@@ -131,7 +131,7 @@ public class ChunkedDecryptionStreamTest
 		foreach ((byte[] candidateKey, byte[] context, byte[] candidate) in ((byte[], byte[], byte[])[])[(NewKey(), MessageContext, ciphertext), (key, [], ciphertext), (key, MessageContext, Flip(ciphertext, 0)), (key, MessageContext, Flip(ciphertext, HeaderSize - 1)), (key, MessageContext, ciphertext.AsSpan(0, HeaderSize - 1).ToArray())])
 		{
 			using MemoryStream inner = new(candidate);
-			await Assert.That(() => (Task)CreateDecryptionStreamAsync<Cobblestone128Cipher>(inner, candidateKey, context, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
+			await Assert.That(Task () => CreateDecryptionStreamAsync<Cobblestone128Cipher>(inner, candidateKey, context, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
 			await Assert.That(inner.CanRead).IsTrue();
 		}
 	}
@@ -149,14 +149,14 @@ public class ChunkedDecryptionStreamTest
 		{
 			(byte[] output, Exception? failure) = await ReadUntilEndOrFailure(stream, [5000], useAsync);
 			await Assert.That(failure).IsNull();
-			await XtsTestUtils.AssertBytesEqual(output, largest);
+			await AssertBytesEqual(output, largest);
 		}
 
 		await using (ChunkedDecryptionStream<LimitedChunkCipher> stream = await CreateDecryptionStreamAsync<LimitedChunkCipher>(new MemoryStream(Encrypt(key, tooLong)), key, MessageContext, useAsync))
 		{
 			(byte[] output, Exception? failure) = await ReadUntilEndOrFailure(stream, [5000], useAsync);
 			await Assert.That(failure).IsTypeOf<AuthenticationTagMismatchException>();
-			await XtsTestUtils.AssertBytesEqual(output, tooLong);
+			await AssertBytesEqual(output, tooLong);
 			await AssertKeepsFailing(stream);
 		}
 	}
@@ -180,7 +180,7 @@ public class ChunkedDecryptionStreamTest
 			await Assert.That(stream.CanRead).IsFalse();
 			await Assert.That(() => stream.Read(new byte[1])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => stream.ReadAsync(new byte[1]).AsTask()).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => stream.Flush()).ThrowsExactly<ObjectDisposedException>();
+			await Assert.That(stream.Flush).ThrowsExactly<ObjectDisposedException>();
 		}
 	}
 
@@ -223,11 +223,11 @@ public class ChunkedDecryptionStreamTest
 			await Assert.That(() => stream.SetLength(0)).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => stream.Write([1], 0, 1)).ThrowsExactly<NotSupportedException>();
 			await Assert.That(() => stream.ReadAsync(new byte[1], cancellation.Token).AsTask()).Throws<OperationCanceledException>();
-			await Assert.That(() => (Task)ChunkedDecryptionStream.CreateAsync<Cobblestone128Cipher>(new MemoryStream(), key, cancellationToken: cancellation.Token)).Throws<OperationCanceledException>();
+			await Assert.That(Task () => ChunkedDecryptionStream.CreateAsync<Cobblestone128Cipher>(new MemoryStream(), key, cancellationToken: cancellation.Token)).Throws<OperationCanceledException>();
 			await Assert.That(() => ChunkedDecryptionStream.Create<Cobblestone128Cipher>(null!, key)).ThrowsExactly<ArgumentNullException>().WithParameterName("inner");
 			await Assert.That(() => ChunkedDecryptionStream.Create<Cobblestone128Cipher>(new WriteOnlyMemoryStream(), key)).ThrowsExactly<ArgumentException>().WithParameterName("inner");
 			await Assert.That(() => ChunkedDecryptionStream.Create<Cobblestone128Cipher>(inner, key.AsSpan(1))).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
-			await Assert.That(() => (Task)ChunkedDecryptionStream.CreateAsync<Cobblestone128Cipher>(inner, key.AsMemory(1))).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
+			await Assert.That(Task () => ChunkedDecryptionStream.CreateAsync<Cobblestone128Cipher>(inner, key.AsMemory(1))).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
 		}
 
 		// Flush does nothing on a read-only stream, and the failed calls changed nothing.
@@ -244,7 +244,7 @@ public class ChunkedDecryptionStreamTest
 
 			if (inner.Length < HeaderSize)
 			{
-				await Assert.That(() => (Task)CreateAsync(inner, key, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
+				await Assert.That(Task () => CreateAsync(inner, key, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
 				return;
 			}
 
@@ -252,7 +252,7 @@ public class ChunkedDecryptionStreamTest
 			(byte[] output, Exception? failure) = await ReadUntilEndOrFailure(stream, [readSize], useAsync);
 
 			await Assert.That(failure).IsTypeOf<AuthenticationTagMismatchException>();
-			await XtsTestUtils.AssertBytesEqual(output, intact);
+			await AssertBytesEqual(output, intact);
 			await AssertKeepsFailing(stream);
 		}
 	}

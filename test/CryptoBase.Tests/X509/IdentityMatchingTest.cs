@@ -23,48 +23,48 @@ public class IdentityMatchingTest
 
 	public static IEnumerable<Func<(string Case, byte[][] Names, string HostName, bool Matches)>> Rfc9525Cases()
 	{
-		yield return () => ("equal", [DnsName("example.com")], "example.com", true);
-		yield return () => ("letters of either case", [DnsName("EXAMPLE.com")], "example.COM", true);
-		yield return () => ("the dot of the root in the host name", [DnsName("example.com")], "example.com.", true);
-		yield return () => ("a subdomain", [DnsName("example.com")], "www.example.com", false);
-		yield return () => ("the parent", [DnsName("www.example.com")], "example.com", false);
-		yield return () => ("a suffix within a label", [DnsName("example.com")], "badexample.com", false);
-		yield return () => ("more labels", [DnsName("example.com")], "example.com.evil", false);
-		yield return () => ("A-labels of either case", [DnsName("XN--BCHER-KVA.EXAMPLE")], "bücher.example", true);
-		yield return () => ("a wildcard for one label", [DnsName("*.example.com")], "a.example.com", true);
-		yield return () => ("a wildcard with letters of either case", [DnsName("*.EXAMPLE.com")], "A.example.COM.", true);
-		yield return () => ("a wildcard for no label", [DnsName("*.example.com")], "example.com", false);
-		yield return () => ("a wildcard for two labels", [DnsName("*.example.com")], "a.b.example.com", false);
-		yield return () => ("a wildcard of another parent", [DnsName("*.example.com")], "a.example.org", false);
-		yield return () => ("a wildcard before one label", [DnsName("*.example")], "a.example", true);
-		yield return () => ("a wildcard for a host of one label", [DnsName("*.example")], "example", false);
-		yield return () => ("a wildcard for an A-label", [DnsName("*.xn--bcher-kva.example")], "xn--caf-dma.xn--bcher-kva.example", true);
-		yield return () => ("a wildcard for a U-label", [DnsName("*.xn--bcher-kva.example")], "café.bücher.example", true);
-		yield return () => ("a wildcard before labels of 63 characters", [DnsName($"*.{Label63}.example")], $"{Label63}.{Label63}.example", true);
-		yield return () => ("a wildcard alone", [DnsName("*")], "localhost", false);
-		yield return () => ("a wildcard before an empty label", [DnsName("*.")], "a", false);
-		yield return () => ("two wildcards", [DnsName("*.*.example.com")], "a.b.example.com", false);
-		yield return () => ("a wildcard in the second label", [DnsName("a.*.example.com")], "a.b.example.com", false);
-		yield return () => ("a wildcard ending a label", [DnsName("f*.example.com")], "foo.example.com", false);
-		yield return () => ("a wildcard starting a label", [DnsName("*oo.example.com")], "foo.example.com", false);
-		yield return () => ("a wildcard in an A-label", [DnsName("xn--*.example.com")], "xn--bcher-kva.example.com", false);
-		yield return () => ("a double wildcard", [DnsName("**.example.com")], "a.example.com", false);
-		yield return () => ("a wildcard with the dot of the root", [DnsName("*.example.com.")], "a.example.com", false);
-		yield return () => ("an entry with the dot of the root", [DnsName("example.com.")], "example.com", false);
-		yield return () => ("an entry with the dot of the root, and a host name with it", [DnsName("example.com.")], "example.com.", false);
-		yield return () => ("an entry with an empty first label", [DnsName(".example.com")], "a.example.com", false);
-		yield return () => ("an entry of a space, which RFC 5280 forbids", [DnsName(" ")], "example.com", false);
-		yield return () => ("an empty entry", [DnsName("")], "example.com", false);
-		yield return () => ("an entry with a NUL", [DnsName("example.com\0.evil.example")], "example.com", false);
-		yield return () => ("a wildcard before a numeric last label", [DnsName("*.2.1")], "a.0.2.1.example", false);
-		yield return () => ("an IP address in a dNSName", [DnsName("192.0.2.1")], "192.0.2.1", false);
-		yield return () => ("an IPv4 address", [IPAddressName("192.0.2.1")], "192.0.2.1", true);
-		yield return () => ("another IPv4 address", [IPAddressName("192.0.2.1")], "192.0.2.2", false);
-		yield return () => ("an IPv6 address in brackets", [IPAddressName("2001:db8::1")], "[2001:DB8::1]", true);
-		yield return () => ("an IPv4-mapped IPv6 address for an IPv4 address", [IPAddressName("::ffff:192.0.2.1")], "192.0.2.1", false);
-		yield return () => ("an IPv4 address for an IPv4-mapped IPv6 address", [IPAddressName("192.0.2.1")], "::ffff:192.0.2.1", false);
-		yield return () => ("a DNS name among IP addresses", [IPAddressName("192.0.2.1"), DnsName("example.com"), IPAddressName("2001:db8::1")], "example.com", true);
-		yield return () => ("other alternatives", [Tlv(0x86, "https://example.com/"u8.ToArray()), Tlv(0x81, "user@example.com"u8.ToArray()), Tlv(0xA0, Oid("1.3.6.1.5.5.7.8.7"), Tlv(0xA0, Tlv(0x16, "_https.example.com"u8.ToArray()))), Tlv(0xA4, Name("CN=example.com"))], "example.com", false);
+		yield return static () => ("equal", [DnsName("example.com")], "example.com", true);
+		yield return static () => ("letters of either case", [DnsName("EXAMPLE.com")], "example.COM", true);
+		yield return static () => ("the dot of the root in the host name", [DnsName("example.com")], "example.com.", true);
+		yield return static () => ("a subdomain", [DnsName("example.com")], "www.example.com", false);
+		yield return static () => ("the parent", [DnsName("www.example.com")], "example.com", false);
+		yield return static () => ("a suffix within a label", [DnsName("example.com")], "badexample.com", false);
+		yield return static () => ("more labels", [DnsName("example.com")], "example.com.evil", false);
+		yield return static () => ("A-labels of either case", [DnsName("XN--BCHER-KVA.EXAMPLE")], "bücher.example", true);
+		yield return static () => ("a wildcard for one label", [DnsName("*.example.com")], "a.example.com", true);
+		yield return static () => ("a wildcard with letters of either case", [DnsName("*.EXAMPLE.com")], "A.example.COM.", true);
+		yield return static () => ("a wildcard for no label", [DnsName("*.example.com")], "example.com", false);
+		yield return static () => ("a wildcard for two labels", [DnsName("*.example.com")], "a.b.example.com", false);
+		yield return static () => ("a wildcard of another parent", [DnsName("*.example.com")], "a.example.org", false);
+		yield return static () => ("a wildcard before one label", [DnsName("*.example")], "a.example", true);
+		yield return static () => ("a wildcard for a host of one label", [DnsName("*.example")], "example", false);
+		yield return static () => ("a wildcard for an A-label", [DnsName("*.xn--bcher-kva.example")], "xn--caf-dma.xn--bcher-kva.example", true);
+		yield return static () => ("a wildcard for a U-label", [DnsName("*.xn--bcher-kva.example")], "café.bücher.example", true);
+		yield return static () => ("a wildcard before labels of 63 characters", [DnsName($"*.{Label63}.example")], $"{Label63}.{Label63}.example", true);
+		yield return static () => ("a wildcard alone", [DnsName("*")], "localhost", false);
+		yield return static () => ("a wildcard before an empty label", [DnsName("*.")], "a", false);
+		yield return static () => ("two wildcards", [DnsName("*.*.example.com")], "a.b.example.com", false);
+		yield return static () => ("a wildcard in the second label", [DnsName("a.*.example.com")], "a.b.example.com", false);
+		yield return static () => ("a wildcard ending a label", [DnsName("f*.example.com")], "foo.example.com", false);
+		yield return static () => ("a wildcard starting a label", [DnsName("*oo.example.com")], "foo.example.com", false);
+		yield return static () => ("a wildcard in an A-label", [DnsName("xn--*.example.com")], "xn--bcher-kva.example.com", false);
+		yield return static () => ("a double wildcard", [DnsName("**.example.com")], "a.example.com", false);
+		yield return static () => ("a wildcard with the dot of the root", [DnsName("*.example.com.")], "a.example.com", false);
+		yield return static () => ("an entry with the dot of the root", [DnsName("example.com.")], "example.com", false);
+		yield return static () => ("an entry with the dot of the root, and a host name with it", [DnsName("example.com.")], "example.com.", false);
+		yield return static () => ("an entry with an empty first label", [DnsName(".example.com")], "a.example.com", false);
+		yield return static () => ("an entry of a space, which RFC 5280 forbids", [DnsName(" ")], "example.com", false);
+		yield return static () => ("an empty entry", [DnsName("")], "example.com", false);
+		yield return static () => ("an entry with a NUL", [DnsName("example.com\0.evil.example")], "example.com", false);
+		yield return static () => ("a wildcard before a numeric last label", [DnsName("*.2.1")], "a.0.2.1.example", false);
+		yield return static () => ("an IP address in a dNSName", [DnsName("192.0.2.1")], "192.0.2.1", false);
+		yield return static () => ("an IPv4 address", [IPAddressName("192.0.2.1")], "192.0.2.1", true);
+		yield return static () => ("another IPv4 address", [IPAddressName("192.0.2.1")], "192.0.2.2", false);
+		yield return static () => ("an IPv6 address in brackets", [IPAddressName("2001:db8::1")], "[2001:DB8::1]", true);
+		yield return static () => ("an IPv4-mapped IPv6 address for an IPv4 address", [IPAddressName("::ffff:192.0.2.1")], "192.0.2.1", false);
+		yield return static () => ("an IPv4 address for an IPv4-mapped IPv6 address", [IPAddressName("192.0.2.1")], "::ffff:192.0.2.1", false);
+		yield return static () => ("a DNS name among IP addresses", [IPAddressName("192.0.2.1"), DnsName("example.com"), IPAddressName("2001:db8::1")], "example.com", true);
+		yield return static () => ("other alternatives", [Tlv(0x86, "https://example.com/"u8.ToArray()), Tlv(0x81, "user@example.com"u8.ToArray()), Tlv(0xA0, Oid("1.3.6.1.5.5.7.8.7"), Tlv(0xA0, Tlv(0x16, "_https.example.com"u8.ToArray()))), Tlv(0xA4, Name("CN=example.com"))], "example.com", false);
 	}
 
 	[Test]
@@ -85,24 +85,24 @@ public class IdentityMatchingTest
 			yield return () => (name, DnsName(name));
 		}
 
-		yield return () => ("EXAMPLE.COM.", DnsName("example.com"));
-		yield return () => ($"{LongestName}.", DnsName(LongestName));
+		yield return static () => ("EXAMPLE.COM.", DnsName("example.com"));
+		yield return static () => ($"{LongestName}.", DnsName(LongestName));
 
 		// U-labels, among them IDN test domains of IANA.
-		yield return () => ("bücher.example", DnsName("xn--bcher-kva.example"));
-		yield return () => ("Bücher.EXAMPLE.", DnsName("xn--bcher-kva.example"));
-		yield return () => ("faß.de", DnsName("xn--fa-hia.de"));
-		yield return () => ("παράδειγμα.δοκιμή", DnsName("xn--hxajbheg2az3al.xn--jxalpdlp"));
-		yield return () => ("пример.испытание", DnsName("xn--e1afmkfd.xn--80akhbyknj4f"));
-		yield return () => ("例子.测试", DnsName("xn--fsqu00a.xn--0zwm56d"));
-		yield return () => ("उदाहरण.परीक्षा", DnsName("xn--p1b6ci4b4b3a.xn--11b5bs3a9aj6g"));
-		yield return () => ("مثال.إختبار", DnsName("xn--mgbh0fb.xn--kgbechtv"));
+		yield return static () => ("bücher.example", DnsName("xn--bcher-kva.example"));
+		yield return static () => ("Bücher.EXAMPLE.", DnsName("xn--bcher-kva.example"));
+		yield return static () => ("faß.de", DnsName("xn--fa-hia.de"));
+		yield return static () => ("παράδειγμα.δοκιμή", DnsName("xn--hxajbheg2az3al.xn--jxalpdlp"));
+		yield return static () => ("пример.испытание", DnsName("xn--e1afmkfd.xn--80akhbyknj4f"));
+		yield return static () => ("例子.测试", DnsName("xn--fsqu00a.xn--0zwm56d"));
+		yield return static () => ("उदाहरण.परीक्षा", DnsName("xn--p1b6ci4b4b3a.xn--11b5bs3a9aj6g"));
+		yield return static () => ("مثال.إختبار", DnsName("xn--mgbh0fb.xn--kgbechtv"));
 
 		// U-labels among labels in ASCII, which stay as they are, A-labels included.
-		yield return () => ("例子.xn--0zwm56d", DnsName("xn--fsqu00a.xn--0zwm56d"));
-		yield return () => ("xn--fsqu00a.测试", DnsName("xn--fsqu00a.xn--0zwm56d"));
-		yield return () => ("XN--FSQU00A.测试.", DnsName("xn--fsqu00a.xn--0zwm56d"));
-		yield return () => ("café.xn--bcher-kva.example", DnsName("xn--caf-dma.xn--bcher-kva.example"));
+		yield return static () => ("例子.xn--0zwm56d", DnsName("xn--fsqu00a.xn--0zwm56d"));
+		yield return static () => ("xn--fsqu00a.测试", DnsName("xn--fsqu00a.xn--0zwm56d"));
+		yield return static () => ("XN--FSQU00A.测试.", DnsName("xn--fsqu00a.xn--0zwm56d"));
+		yield return static () => ("café.xn--bcher-kva.example", DnsName("xn--caf-dma.xn--bcher-kva.example"));
 
 		foreach ((string name, string address) in ((string, string)[])[("0.0.0.0", "0.0.0.0"), ("255.255.255.255", "255.255.255.255"), ("192.0.2.1", "192.0.2.1"), ("::", "::"), ("::1", "::1"), ("[::1]", "::1"), ("1::", "1::"), ("2001:DB8::1", "2001:db8::1"), ("2001:db8:0:0:0:0:0:1", "2001:db8::1"), ("1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7:8"), ("1:2:3:4:5:6:7::", "1:2:3:4:5:6:7:0"), ("::2:3:4:5:6:7:8", "0:2:3:4:5:6:7:8"), ("1:2:3:4:5:6:192.0.2.1", "1:2:3:4:5:6:c000:201"), ("::ffff:192.0.2.1", "::ffff:192.0.2.1"), ("::192.0.2.1", "::c000:201"), ("0000:00:0::0001", "::1")])
 		{
@@ -242,63 +242,63 @@ public class IdentityMatchingTest
 		const string invalid = "ArgumentException";
 
 		// The same result.
-		yield return () => ("equal", GeneralNames(DnsName("example.com")), "example.com", match, match);
-		yield return () => ("letters of either case and the dot of the root", GeneralNames(DnsName("example.com")), "EXAMPLE.com.", match, match);
-		yield return () => ("a wildcard", GeneralNames(DnsName("*.example.com")), "a.example.com", match, match);
-		yield return () => ("a wildcard for two labels", GeneralNames(DnsName("*.example.com")), "a.b.example.com", mismatch, mismatch);
-		yield return () => ("a wildcard for no label", GeneralNames(DnsName("*.example.com")), "example.com", mismatch, mismatch);
-		yield return () => ("a partial wildcard", GeneralNames(DnsName("f*.example.com")), "foo.example.com", mismatch, mismatch);
-		yield return () => ("a wildcard alone", GeneralNames(DnsName("*")), "a", mismatch, mismatch);
-		yield return () => ("a wildcard for an A-label", GeneralNames(DnsName("*.xn--bcher-kva.example")), "xn--caf-dma.xn--bcher-kva.example", match, match);
-		yield return () => ("an entry with a NUL", GeneralNames(DnsName("example.com\0.evil")), "example.com", mismatch, mismatch);
-		yield return () => ("an empty entry", GeneralNames(DnsName("")), "example.com", mismatch, mismatch);
-		yield return () => ("an IP address in a dNSName", GeneralNames(DnsName("192.0.2.1")), "192.0.2.1", mismatch, mismatch);
-		yield return () => ("an IPv4 address", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.1", match, match);
-		yield return () => ("an IPv6 address in brackets", GeneralNames(IPAddressName("2001:db8::1")), "[2001:db8::1]", match, match);
-		yield return () => ("an IPv4-mapped IPv6 address", GeneralNames(IPAddressName("::ffff:192.0.2.1")), "192.0.2.1", mismatch, mismatch);
-		yield return () => ("a space", GeneralNames(DnsName("example.com")), "exa mple.com", invalid, invalid);
-		yield return () => ("an empty label", GeneralNames(DnsName("example.com")), "a..b", invalid, invalid);
-		yield return () => ("a label of 64 characters", GeneralNames(DnsName("example.com")), $"{Label63}a.example", invalid, invalid);
-		yield return () => ("a port", GeneralNames(DnsName("example.com")), "example.com:443", invalid, invalid);
-		yield return () => ("a dNSName that is not ASCII", GeneralNames(Tlv(0x82, [0x61, 0x80])), "example.com", malformed, malformed);
-		yield return () => ("an iPAddress with a mask", GeneralNames(Tlv(0x87, [192, 0, 2, 0, 255, 255, 255, 0])), "example.com", malformed, malformed);
-		yield return () => ("an unknown tag", GeneralNames(DnsName("example.com"), Tlv(0x89, [0x00])), "example.com", malformed, malformed);
+		yield return static () => ("equal", GeneralNames(DnsName("example.com")), "example.com", match, match);
+		yield return static () => ("letters of either case and the dot of the root", GeneralNames(DnsName("example.com")), "EXAMPLE.com.", match, match);
+		yield return static () => ("a wildcard", GeneralNames(DnsName("*.example.com")), "a.example.com", match, match);
+		yield return static () => ("a wildcard for two labels", GeneralNames(DnsName("*.example.com")), "a.b.example.com", mismatch, mismatch);
+		yield return static () => ("a wildcard for no label", GeneralNames(DnsName("*.example.com")), "example.com", mismatch, mismatch);
+		yield return static () => ("a partial wildcard", GeneralNames(DnsName("f*.example.com")), "foo.example.com", mismatch, mismatch);
+		yield return static () => ("a wildcard alone", GeneralNames(DnsName("*")), "a", mismatch, mismatch);
+		yield return static () => ("a wildcard for an A-label", GeneralNames(DnsName("*.xn--bcher-kva.example")), "xn--caf-dma.xn--bcher-kva.example", match, match);
+		yield return static () => ("an entry with a NUL", GeneralNames(DnsName("example.com\0.evil")), "example.com", mismatch, mismatch);
+		yield return static () => ("an empty entry", GeneralNames(DnsName("")), "example.com", mismatch, mismatch);
+		yield return static () => ("an IP address in a dNSName", GeneralNames(DnsName("192.0.2.1")), "192.0.2.1", mismatch, mismatch);
+		yield return static () => ("an IPv4 address", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.1", match, match);
+		yield return static () => ("an IPv6 address in brackets", GeneralNames(IPAddressName("2001:db8::1")), "[2001:db8::1]", match, match);
+		yield return static () => ("an IPv4-mapped IPv6 address", GeneralNames(IPAddressName("::ffff:192.0.2.1")), "192.0.2.1", mismatch, mismatch);
+		yield return static () => ("a space", GeneralNames(DnsName("example.com")), "exa mple.com", invalid, invalid);
+		yield return static () => ("an empty label", GeneralNames(DnsName("example.com")), "a..b", invalid, invalid);
+		yield return static () => ("a label of 64 characters", GeneralNames(DnsName("example.com")), $"{Label63}a.example", invalid, invalid);
+		yield return static () => ("a port", GeneralNames(DnsName("example.com")), "example.com:443", invalid, invalid);
+		yield return static () => ("a dNSName that is not ASCII", GeneralNames(Tlv(0x82, [0x61, 0x80])), "example.com", malformed, malformed);
+		yield return static () => ("an iPAddress with a mask", GeneralNames(Tlv(0x87, [192, 0, 2, 0, 255, 255, 255, 0])), "example.com", malformed, malformed);
+		yield return static () => ("an unknown tag", GeneralNames(DnsName("example.com"), Tlv(0x89, [0x00])), "example.com", malformed, malformed);
 
 		// RFC 9525, Sec. 6.3: U-labels are converted to A-labels.
-		yield return () => ("a U-label", GeneralNames(DnsName("xn--bcher-kva.example")), "bücher.example", match, mismatch);
+		yield return static () => ("a U-label", GeneralNames(DnsName("xn--bcher-kva.example")), "bücher.example", match, mismatch);
 
 		// Notations of IPv4 addresses other than dotted decimal (RFC 3986, Sec. 3.2.2) are neither IP addresses nor DNS names (RFC 9525, Sec. 7.4).
-		yield return () => ("a dotted address with two parts", GeneralNames(IPAddressName("127.0.0.1")), "127.1", invalid, match);
-		yield return () => ("a dotted address of one number", GeneralNames(IPAddressName("0.0.0.1")), "1", invalid, match);
-		yield return () => ("a dotted address in octal", GeneralNames(IPAddressName("192.0.2.1")), "0300.0.2.1", invalid, match);
-		yield return () => ("a dotted address in hexadecimal", GeneralNames(IPAddressName("192.0.2.1")), "0xC0.0.2.1", invalid, match);
-		yield return () => ("a dotted address with a leading zero", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.01", invalid, match);
-		yield return () => ("an address as one number", GeneralNames(IPAddressName("192.0.2.1")), "3221225985", invalid, match);
+		yield return static () => ("a dotted address with two parts", GeneralNames(IPAddressName("127.0.0.1")), "127.1", invalid, match);
+		yield return static () => ("a dotted address of one number", GeneralNames(IPAddressName("0.0.0.1")), "1", invalid, match);
+		yield return static () => ("a dotted address in octal", GeneralNames(IPAddressName("192.0.2.1")), "0300.0.2.1", invalid, match);
+		yield return static () => ("a dotted address in hexadecimal", GeneralNames(IPAddressName("192.0.2.1")), "0xC0.0.2.1", invalid, match);
+		yield return static () => ("a dotted address with a leading zero", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.01", invalid, match);
+		yield return static () => ("an address as one number", GeneralNames(IPAddressName("192.0.2.1")), "3221225985", invalid, match);
 
 		// A port and a zone are not part of an IP address.
-		yield return () => ("an IPv6 address with a port", GeneralNames(IPAddressName("2001:db8::1")), "[2001:db8::1]:443", invalid, match);
-		yield return () => ("an IPv6 address with a zone", GeneralNames(IPAddressName("fe80::1")), "fe80::1%1", invalid, mismatch);
+		yield return static () => ("an IPv6 address with a port", GeneralNames(IPAddressName("2001:db8::1")), "[2001:db8::1]:443", invalid, match);
+		yield return static () => ("an IPv6 address with a zone", GeneralNames(IPAddressName("fe80::1")), "fe80::1%1", invalid, mismatch);
 
 		// A numeric last label makes neither an IP address nor a DNS name.
-		yield return () => ("an IPv4 address with a trailing dot", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.1.", invalid, mismatch);
-		yield return () => ("an IPv4 address beyond 255", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.256", invalid, mismatch);
-		yield return () => ("a numeric top-level domain", GeneralNames(DnsName("example.123")), "example.123", invalid, match);
+		yield return static () => ("an IPv4 address with a trailing dot", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.1.", invalid, mismatch);
+		yield return static () => ("an IPv4 address beyond 255", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.256", invalid, mismatch);
+		yield return static () => ("a numeric top-level domain", GeneralNames(DnsName("example.123")), "example.123", invalid, match);
 
 		// Underscores, which the preferred name syntax lacks, are allowed, as they are in names outside the Web PKI.
-		yield return () => ("an underscore", GeneralNames(DnsName("a_b.example")), "a_b.example", match, match);
-		yield return () => ("a wildcard with an underscore", GeneralNames(DnsName("*.a_b.example")), "c.a_b.example", match, match);
+		yield return static () => ("an underscore", GeneralNames(DnsName("a_b.example")), "a_b.example", match, match);
+		yield return static () => ("a wildcard with an underscore", GeneralNames(DnsName("*.a_b.example")), "c.a_b.example", match, match);
 
 		// The preferred name syntax (RFC 5280, Sec. 4.2.1.6) has no hyphen at the end of a label, no trailing dot and at most 253 characters.
-		yield return () => ("a hyphen at the end of a label", GeneralNames(DnsName("a-.example")), "a-.example", invalid, match);
-		yield return () => ("an entry with the dot of the root", GeneralNames(DnsName("trailing.example.")), "trailing.example", mismatch, match);
-		yield return () => ("a wildcard with the dot of the root", GeneralNames(DnsName("*.example.com.")), "a.example.com", mismatch, match);
-		yield return () => ("a name of 254 characters", GeneralNames(DnsName("example.com")), $"{LongestName}a", invalid, mismatch);
+		yield return static () => ("a hyphen at the end of a label", GeneralNames(DnsName("a-.example")), "a-.example", invalid, match);
+		yield return static () => ("an entry with the dot of the root", GeneralNames(DnsName("trailing.example.")), "trailing.example", mismatch, match);
+		yield return static () => ("a wildcard with the dot of the root", GeneralNames(DnsName("*.example.com.")), "a.example.com", mismatch, match);
+		yield return static () => ("a name of 254 characters", GeneralNames(DnsName("example.com")), $"{LongestName}a", invalid, mismatch);
 
 		// U-labels must be in the form that IDNA keeps.
-		yield return () => ("a U-label in upper case", GeneralNames(DnsName("xn--bcher-kva.example")), "BÜCHER.example", invalid, mismatch);
+		yield return static () => ("a U-label in upper case", GeneralNames(DnsName("xn--bcher-kva.example")), "BÜCHER.example", invalid, mismatch);
 
 		// GeneralNames ::= SEQUENCE SIZE (1..MAX) OF GeneralName (RFC 5280, Sec. 4.2.1.6).
-		yield return () => ("no names", GeneralNames(), "example.com", malformed, mismatch);
+		yield return static () => ("no names", GeneralNames(), "example.com", malformed, mismatch);
 	}
 
 	[Test]
@@ -365,23 +365,23 @@ public class IdentityMatchingTest
 	// The emailAddress attributes of the subject count only without a subject alternative name extension, as for name constraints (RFC 5280, Sec. 4.2.1.10); Names is null for none.
 	public static IEnumerable<Func<(string Case, byte[] Subject, byte[][]? Names, string EmailAddress, bool Matches)>> MailAddressCases()
 	{
-		yield return () => ("an rfc822Name", Name("CN=Subject"), [Rfc822Name("alice@example.com")], "alice@example.com", true);
-		yield return () => ("the domain in another case", Name("CN=Subject"), [Rfc822Name("alice@EXAMPLE.com")], "alice@example.COM", true);
-		yield return () => ("the local part in another case", Name("CN=Subject"), [Rfc822Name("Alice@example.com")], "alice@example.com", false);
-		yield return () => ("a quoted local part, compared as written", Name("CN=Subject"), [Rfc822Name("\"alice\"@example.com")], "alice@example.com", false);
-		yield return () => ("a subdomain", Name("CN=Subject"), [Rfc822Name("alice@example.com")], "alice@mail.example.com", false);
-		yield return () => ("an rfc822Name of a host alone", Name("CN=Subject"), [Rfc822Name("example.com")], "alice@example.com", false);
-		yield return () => ("the second rfc822Name", Name("CN=Subject"), [Rfc822Name("bob@example.com"), Rfc822Name("alice@example.com")], "alice@example.com", true);
-		yield return () => ("an A-label against a U-label", Name("CN=Subject"), [Rfc822Name("alice@xn--bcher-kva.example")], "alice@bücher.example", true);
-		yield return () => ("an SmtpUTF8Mailbox", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@xn--bcher-kva.example")], "üser@bücher.example", true);
-		yield return () => ("an SmtpUTF8Mailbox with a U-label, which RFC 9598 forbids", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@bücher.example")], "üser@bücher.example", false);
-		yield return () => ("an SmtpUTF8Mailbox with an ASCII local part, which RFC 9598 forbids", Name("CN=Subject"), [SmtpUtf8Mailbox("alice@example.com")], "alice@example.com", false);
-		yield return () => ("an SmtpUTF8Mailbox with the local part in another case", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@example.com")], "üSER@example.com", false);
-		yield return () => ("an otherName of another type", Name("CN=Subject"), [OtherName()], "alice@example.com", false);
-		yield return () => ("a dNSName", Name("CN=Subject"), [DnsName("example.com")], "alice@example.com", false);
-		yield return () => ("an emailAddress attribute of the subject", Name("E=alice@example.com, CN=Subject"), null, "alice@example.com", true);
-		yield return () => ("another emailAddress attribute", Name("E=bob@example.com, CN=Subject"), null, "alice@example.com", false);
-		yield return () => ("an emailAddress attribute beside the extension", Name("E=alice@example.com, CN=Subject"), [DnsName("example.com")], "alice@example.com", false);
+		yield return static () => ("an rfc822Name", Name("CN=Subject"), [Rfc822Name("alice@example.com")], "alice@example.com", true);
+		yield return static () => ("the domain in another case", Name("CN=Subject"), [Rfc822Name("alice@EXAMPLE.com")], "alice@example.COM", true);
+		yield return static () => ("the local part in another case", Name("CN=Subject"), [Rfc822Name("Alice@example.com")], "alice@example.com", false);
+		yield return static () => ("a quoted local part, compared as written", Name("CN=Subject"), [Rfc822Name("\"alice\"@example.com")], "alice@example.com", false);
+		yield return static () => ("a subdomain", Name("CN=Subject"), [Rfc822Name("alice@example.com")], "alice@mail.example.com", false);
+		yield return static () => ("an rfc822Name of a host alone", Name("CN=Subject"), [Rfc822Name("example.com")], "alice@example.com", false);
+		yield return static () => ("the second rfc822Name", Name("CN=Subject"), [Rfc822Name("bob@example.com"), Rfc822Name("alice@example.com")], "alice@example.com", true);
+		yield return static () => ("an A-label against a U-label", Name("CN=Subject"), [Rfc822Name("alice@xn--bcher-kva.example")], "alice@bücher.example", true);
+		yield return static () => ("an SmtpUTF8Mailbox", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@xn--bcher-kva.example")], "üser@bücher.example", true);
+		yield return static () => ("an SmtpUTF8Mailbox with a U-label, which RFC 9598 forbids", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@bücher.example")], "üser@bücher.example", false);
+		yield return static () => ("an SmtpUTF8Mailbox with an ASCII local part, which RFC 9598 forbids", Name("CN=Subject"), [SmtpUtf8Mailbox("alice@example.com")], "alice@example.com", false);
+		yield return static () => ("an SmtpUTF8Mailbox with the local part in another case", Name("CN=Subject"), [SmtpUtf8Mailbox("üser@example.com")], "üSER@example.com", false);
+		yield return static () => ("an otherName of another type", Name("CN=Subject"), [OtherName()], "alice@example.com", false);
+		yield return static () => ("a dNSName", Name("CN=Subject"), [DnsName("example.com")], "alice@example.com", false);
+		yield return static () => ("an emailAddress attribute of the subject", Name("E=alice@example.com, CN=Subject"), null, "alice@example.com", true);
+		yield return static () => ("another emailAddress attribute", Name("E=bob@example.com, CN=Subject"), null, "alice@example.com", false);
+		yield return static () => ("an emailAddress attribute beside the extension", Name("E=alice@example.com, CN=Subject"), [DnsName("example.com")], "alice@example.com", false);
 	}
 
 	[Test]

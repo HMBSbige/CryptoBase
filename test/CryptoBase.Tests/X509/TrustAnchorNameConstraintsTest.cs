@@ -43,84 +43,84 @@ public class TrustAnchorNameConstraintsTest
 	public static IEnumerable<Func<(string Case, byte[][]? Permitted, byte[][]? Excluded, byte[][] Names, CertificateValidationError? Error)>> Cases()
 	{
 		// dNSName: the subtree with zero or more labels on the left, ignoring case; the empty subtree is every name.
-		yield return () => ("DNS name equal to the subtree", [DnsName("example.com")], null, [DnsName("example.com")], null);
-		yield return () => ("DNS name below the subtree", [DnsName("example.com")], null, [DnsName("www.EXAMPLE.com")], null);
-		yield return () => ("DNS name that only ends with the subtree", [DnsName("example.com")], null, [DnsName("notexample.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("DNS name with the subtree in the middle", [DnsName("example.com")], null, [DnsName("example.com.evil.test")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("one of two DNS names outside", [DnsName("example.com")], null, [DnsName("example.com"), DnsName("example.net")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("excluded DNS name", null, [DnsName("example.com")], [DnsName("www.example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("excluded beats permitted", [DnsName("example.com")], [DnsName("bad.example.com")], [DnsName("a.bad.example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("empty excluded DNS subtree", null, [DnsName("")], [DnsName("example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("empty excluded DNS subtree with an IP address", null, [DnsName("")], [IPAddressName("192.0.2.1")], null);
-		yield return () => ("constraint of another form", [IPAddressRange("192.0.2.0/24")], null, [DnsName("example.com")], null);
+		yield return static () => ("DNS name equal to the subtree", [DnsName("example.com")], null, [DnsName("example.com")], null);
+		yield return static () => ("DNS name below the subtree", [DnsName("example.com")], null, [DnsName("www.EXAMPLE.com")], null);
+		yield return static () => ("DNS name that only ends with the subtree", [DnsName("example.com")], null, [DnsName("notexample.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("DNS name with the subtree in the middle", [DnsName("example.com")], null, [DnsName("example.com.evil.test")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("one of two DNS names outside", [DnsName("example.com")], null, [DnsName("example.com"), DnsName("example.net")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("excluded DNS name", null, [DnsName("example.com")], [DnsName("www.example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("excluded beats permitted", [DnsName("example.com")], [DnsName("bad.example.com")], [DnsName("a.bad.example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("empty excluded DNS subtree", null, [DnsName("")], [DnsName("example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("empty excluded DNS subtree with an IP address", null, [DnsName("")], [IPAddressName("192.0.2.1")], null);
+		yield return static () => ("constraint of another form", [IPAddressRange("192.0.2.0/24")], null, [DnsName("example.com")], null);
 
 		// A wildcard is permitted if every name that it stands for is, and excluded if any is.
-		yield return () => ("wildcard below a permitted subtree", [DnsName("example.com")], null, [DnsName("*.example.com")], null);
-		yield return () => ("wildcard wider than a permitted subtree", [DnsName("www.example.com")], null, [DnsName("*.example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("wildcard that stands for an excluded name", [DnsName("example.com")], [DnsName("bar.example.com")], [DnsName("*.example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("wildcard that stands for no excluded name", [DnsName("example.com")], [DnsName("a.bar.example.com")], [DnsName("*.example.com")], null);
+		yield return static () => ("wildcard below a permitted subtree", [DnsName("example.com")], null, [DnsName("*.example.com")], null);
+		yield return static () => ("wildcard wider than a permitted subtree", [DnsName("www.example.com")], null, [DnsName("*.example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("wildcard that stands for an excluded name", [DnsName("example.com")], [DnsName("bar.example.com")], [DnsName("*.example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("wildcard that stands for no excluded name", [DnsName("example.com")], [DnsName("a.bar.example.com")], [DnsName("*.example.com")], null);
 
 		// iPAddress: an address and a mask, of the same family.
-		yield return () => ("IPv4 address in the range", [IPAddressRange("192.0.2.0/24")], null, [IPAddressName("192.0.2.77")], null);
-		yield return () => ("IPv4 address outside the range", [IPAddressRange("192.0.2.0/24")], null, [IPAddressName("192.0.3.1")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("IPv4 address in a range that is not on an octet", [IPAddressRange("192.0.2.128/25")], null, [IPAddressName("192.0.2.200")], null);
-		yield return () => ("IPv4 address just outside a range that is not on an octet", [IPAddressRange("192.0.2.128/25")], null, [IPAddressName("192.0.2.127")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("IPv6 address in the range", [IPAddressRange("2001:db8::/32")], null, [IPAddressName("2001:db8:1::1")], null);
-		yield return () => ("IPv4 address with an IPv6 range alone", [IPAddressRange("2001:db8::/32")], null, [IPAddressName("192.0.2.1")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("excluded IPv6 address", null, [IPAddressRange("2001:db8::/32")], [IPAddressName("2001:db8::1")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("every IPv4 address excluded", null, [IPAddressRange("0.0.0.0/0")], [IPAddressName("198.51.100.1")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("IPv4 address in the range", [IPAddressRange("192.0.2.0/24")], null, [IPAddressName("192.0.2.77")], null);
+		yield return static () => ("IPv4 address outside the range", [IPAddressRange("192.0.2.0/24")], null, [IPAddressName("192.0.3.1")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("IPv4 address in a range that is not on an octet", [IPAddressRange("192.0.2.128/25")], null, [IPAddressName("192.0.2.200")], null);
+		yield return static () => ("IPv4 address just outside a range that is not on an octet", [IPAddressRange("192.0.2.128/25")], null, [IPAddressName("192.0.2.127")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("IPv6 address in the range", [IPAddressRange("2001:db8::/32")], null, [IPAddressName("2001:db8:1::1")], null);
+		yield return static () => ("IPv4 address with an IPv6 range alone", [IPAddressRange("2001:db8::/32")], null, [IPAddressName("192.0.2.1")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("excluded IPv6 address", null, [IPAddressRange("2001:db8::/32")], [IPAddressName("2001:db8::1")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("every IPv4 address excluded", null, [IPAddressRange("0.0.0.0/0")], [IPAddressName("198.51.100.1")], CertificateValidationError.NotValidForUsage);
 
 		// rfc822Name: a mailbox, whose local part is exact and host ignores case; a host; or a domain below a leading period.
-		yield return () => ("the permitted mailbox", [Rfc822Name("root@example.com")], null, [Rfc822Name("root@EXAMPLE.com")], null);
-		yield return () => ("another case of the mailbox", [Rfc822Name("root@example.com")], null, [Rfc822Name("Root@example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("a mailbox at the permitted host", [Rfc822Name("example.com")], null, [Rfc822Name("anyone@example.com")], null);
-		yield return () => ("a mailbox below the permitted host", [Rfc822Name("example.com")], null, [Rfc822Name("anyone@mail.example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("a mailbox in the permitted domain", [Rfc822Name(".example.com")], null, [Rfc822Name("anyone@mail.example.com")], null);
-		yield return () => ("a mailbox at the host of the permitted domain", [Rfc822Name(".example.com")], null, [Rfc822Name("anyone@example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("an asterisk is literal", [Rfc822Name("*@example.com")], null, [Rfc822Name("user@example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("an excluded mailbox", null, [Rfc822Name("bad@example.com")], [Rfc822Name("bad@example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("an address that is not a mailbox", [Rfc822Name("example.com")], null, [Rfc822Name("bad@address@example.com")], CertificateValidationError.Malformed);
-		yield return () => ("a mailbox at a domain with an underscore", [Rfc822Name(".example.com")], null, [Rfc822Name("user@mail_box.example.com")], CertificateValidationError.Malformed);
-		yield return () => ("a mailbox at a reserved LDH label, which RFC 9598 forbids", [Rfc822Name(".example.com")], null, [Rfc822Name("user@ab--cd.example.com")], CertificateValidationError.Malformed);
-		yield return () => ("a mailbox at an A-label in uppercase", [Rfc822Name("xn--bcher-kva.example")], null, [Rfc822Name("user@XN--bcher-kva.example")], null);
-		yield return () => ("a quoted local part with \"@\" at the permitted host", [Rfc822Name("example.com")], null, [Rfc822Name("\"a@b\"@example.com")], null);
-		yield return () => ("the quoted form of an excluded mailbox", null, [Rfc822Name("bad@example.com")], [Rfc822Name("\"b\\ad\"@example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("the quoted form of a permitted mailbox", [Rfc822Name("root@example.com")], null, [Rfc822Name("\"root\"@example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("a quoted local part with a DQUOTE that is not quoted", [Rfc822Name("example.com")], null, [Rfc822Name("\"a\"b\"@example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("the permitted mailbox", [Rfc822Name("root@example.com")], null, [Rfc822Name("root@EXAMPLE.com")], null);
+		yield return static () => ("another case of the mailbox", [Rfc822Name("root@example.com")], null, [Rfc822Name("Root@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("a mailbox at the permitted host", [Rfc822Name("example.com")], null, [Rfc822Name("anyone@example.com")], null);
+		yield return static () => ("a mailbox below the permitted host", [Rfc822Name("example.com")], null, [Rfc822Name("anyone@mail.example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("a mailbox in the permitted domain", [Rfc822Name(".example.com")], null, [Rfc822Name("anyone@mail.example.com")], null);
+		yield return static () => ("a mailbox at the host of the permitted domain", [Rfc822Name(".example.com")], null, [Rfc822Name("anyone@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("an asterisk is literal", [Rfc822Name("*@example.com")], null, [Rfc822Name("user@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("an excluded mailbox", null, [Rfc822Name("bad@example.com")], [Rfc822Name("bad@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("an address that is not a mailbox", [Rfc822Name("example.com")], null, [Rfc822Name("bad@address@example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("a mailbox at a domain with an underscore", [Rfc822Name(".example.com")], null, [Rfc822Name("user@mail_box.example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("a mailbox at a reserved LDH label, which RFC 9598 forbids", [Rfc822Name(".example.com")], null, [Rfc822Name("user@ab--cd.example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("a mailbox at an A-label in uppercase", [Rfc822Name("xn--bcher-kva.example")], null, [Rfc822Name("user@XN--bcher-kva.example")], null);
+		yield return static () => ("a quoted local part with \"@\" at the permitted host", [Rfc822Name("example.com")], null, [Rfc822Name("\"a@b\"@example.com")], null);
+		yield return static () => ("the quoted form of an excluded mailbox", null, [Rfc822Name("bad@example.com")], [Rfc822Name("\"b\\ad\"@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("the quoted form of a permitted mailbox", [Rfc822Name("root@example.com")], null, [Rfc822Name("\"root\"@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("a quoted local part with a DQUOTE that is not quoted", [Rfc822Name("example.com")], null, [Rfc822Name("\"a\"b\"@example.com")], CertificateValidationError.Malformed);
 
 		// rfc822Name subtrees also constrain an SmtpUTF8Mailbox, by its domain in A-labels alone, without the local part of either (RFC 9598, Sec. 6).
-		yield return () => ("SmtpUTF8Mailbox at the permitted host", [Rfc822Name("EXAMPLE.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
-		yield return () => ("SmtpUTF8Mailbox with a quoted local part", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"\u674E \u660E\"@example.com")], null);
-		yield return () => ("SmtpUTF8Mailbox with an uppercase letter in its domain, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser@Example.com")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox with a byte order mark, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\uFEFFuser@example.com")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox with a quoted ASCII local part, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"a b\"@example.com")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox with a quoted pair of a character beyond ASCII, which RFC 6531 does not allow", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"\\\u00FC\"@example.com")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox at another host", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.net")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("SmtpUTF8Mailbox in the permitted domain", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@mail.example.com")], null);
-		yield return () => ("SmtpUTF8Mailbox at the host of the permitted domain", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("SmtpUTF8Mailbox at the host of a permitted mailbox", [Rfc822Name("root@example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
-		yield return () => ("SmtpUTF8Mailbox at a permitted A-label host", [Rfc822Name("xn--bcher-kva.example")], null, [SmtpUtf8Mailbox("\u00FCser@xn--bcher-kva.example")], null);
-		yield return () => ("SmtpUTF8Mailbox at a U-label host, which RFC 9598 forbids", [Rfc822Name("xn--bcher-kva.example")], null, [SmtpUtf8Mailbox("\u00FCser@b\u00FCcher.example")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox with an ASCII local part, which RFC 9598 forbids, at the host of a permitted mailbox", [Rfc822Name("root@example.com")], null, [SmtpUtf8Mailbox("anyone@example.com")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox outside an excluded rfc822Name subtree", null, [Rfc822Name("example.net")], [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
-		yield return () => ("SmtpUTF8Mailbox at the host of an excluded mailbox", null, [Rfc822Name("root@example.com")], [SmtpUtf8Mailbox("\u00FCser@example.com")], CertificateValidationError.NotValidForUsage);
-		yield return () => ("SmtpUTF8Mailbox that is not a mail address", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox whose local part is not a Dot-string", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FC ser@example.com")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox at a domain with an underscore", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@mail_box.example.com")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox at a reserved LDH label, which RFC 9598 forbids", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@ab--cd.example.com")], CertificateValidationError.Malformed);
-		yield return () => ("SmtpUTF8Mailbox without an rfc822Name subtree", [DnsName("example.com")], null, [DnsName("example.com"), SmtpUtf8Mailbox("\u00FCser@example.com")], null);
-		yield return () => ("otherName of another type under an rfc822Name subtree", [Rfc822Name("example.com")], null, [OtherName()], null);
+		yield return static () => ("SmtpUTF8Mailbox at the permitted host", [Rfc822Name("EXAMPLE.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
+		yield return static () => ("SmtpUTF8Mailbox with a quoted local part", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"\u674E \u660E\"@example.com")], null);
+		yield return static () => ("SmtpUTF8Mailbox with an uppercase letter in its domain, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser@Example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox with a byte order mark, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\uFEFFuser@example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox with a quoted ASCII local part, which RFC 9598 forbids", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"a b\"@example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox with a quoted pair of a character beyond ASCII, which RFC 6531 does not allow", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\"\\\u00FC\"@example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox at another host", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.net")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("SmtpUTF8Mailbox in the permitted domain", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@mail.example.com")], null);
+		yield return static () => ("SmtpUTF8Mailbox at the host of the permitted domain", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("SmtpUTF8Mailbox at the host of a permitted mailbox", [Rfc822Name("root@example.com")], null, [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
+		yield return static () => ("SmtpUTF8Mailbox at a permitted A-label host", [Rfc822Name("xn--bcher-kva.example")], null, [SmtpUtf8Mailbox("\u00FCser@xn--bcher-kva.example")], null);
+		yield return static () => ("SmtpUTF8Mailbox at a U-label host, which RFC 9598 forbids", [Rfc822Name("xn--bcher-kva.example")], null, [SmtpUtf8Mailbox("\u00FCser@b\u00FCcher.example")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox with an ASCII local part, which RFC 9598 forbids, at the host of a permitted mailbox", [Rfc822Name("root@example.com")], null, [SmtpUtf8Mailbox("anyone@example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox outside an excluded rfc822Name subtree", null, [Rfc822Name("example.net")], [SmtpUtf8Mailbox("\u00FCser@example.com")], null);
+		yield return static () => ("SmtpUTF8Mailbox at the host of an excluded mailbox", null, [Rfc822Name("root@example.com")], [SmtpUtf8Mailbox("\u00FCser@example.com")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("SmtpUTF8Mailbox that is not a mail address", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FCser")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox whose local part is not a Dot-string", [Rfc822Name("example.com")], null, [SmtpUtf8Mailbox("\u00FC ser@example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox at a domain with an underscore", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@mail_box.example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox at a reserved LDH label, which RFC 9598 forbids", [Rfc822Name(".example.com")], null, [SmtpUtf8Mailbox("\u00FCser@ab--cd.example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("SmtpUTF8Mailbox without an rfc822Name subtree", [DnsName("example.com")], null, [DnsName("example.com"), SmtpUtf8Mailbox("\u00FCser@example.com")], null);
+		yield return static () => ("otherName of another type under an rfc822Name subtree", [Rfc822Name("example.com")], null, [OtherName()], null);
 
 		// The forms that the validator does not match fail a name of that form, and only a name of that form.
-		yield return () => ("excluded otherName and an otherName", [DnsName("example.com")], [OtherName()], [DnsName("example.com"), OtherName()], CertificateValidationError.NotValidForUsage);
-		yield return () => ("excluded otherName without one", [DnsName("example.com")], [OtherName()], [DnsName("example.com")], null);
-		yield return () => ("uniformResourceIdentifier subtree without a URI", [UniformResourceIdentifier(".example.com")], null, [DnsName("example.com")], null);
-		yield return () => ("uniformResourceIdentifier subtree and a URI", [UniformResourceIdentifier(".example.com")], null, [DnsName("example.com"), UniformResourceIdentifier("https://www.example.com/")], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("excluded otherName and an otherName", [DnsName("example.com")], [OtherName()], [DnsName("example.com"), OtherName()], CertificateValidationError.NotValidForUsage);
+		yield return static () => ("excluded otherName without one", [DnsName("example.com")], [OtherName()], [DnsName("example.com")], null);
+		yield return static () => ("uniformResourceIdentifier subtree without a URI", [UniformResourceIdentifier(".example.com")], null, [DnsName("example.com")], null);
+		yield return static () => ("uniformResourceIdentifier subtree and a URI", [UniformResourceIdentifier(".example.com")], null, [DnsName("example.com"), UniformResourceIdentifier("https://www.example.com/")], CertificateValidationError.NotValidForUsage);
 
 		// A DNS name that is not one, under a DNS subtree, cannot be checked; under subtrees of other forms it does not matter.
-		yield return () => ("invalid DNS name", [DnsName("example.com")], null, [DnsName("-bad.example.com")], CertificateValidationError.Malformed);
-		yield return () => ("leading period in a DNS name", [DnsName("example.com")], null, [DnsName(".example.com")], CertificateValidationError.Malformed);
-		yield return () => ("invalid DNS name under an IP subtree", [IPAddressRange("192.0.2.0/24")], null, [DnsName("-bad.example.com")], null);
+		yield return static () => ("invalid DNS name", [DnsName("example.com")], null, [DnsName("-bad.example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("leading period in a DNS name", [DnsName("example.com")], null, [DnsName(".example.com")], CertificateValidationError.Malformed);
+		yield return static () => ("invalid DNS name under an IP subtree", [IPAddressRange("192.0.2.0/24")], null, [DnsName("-bad.example.com")], null);
 	}
 
 	[Test]
@@ -147,7 +147,7 @@ public class TrustAnchorNameConstraintsTest
 	public async Task OnlyTheConstrainedMailAddressesIdentifyTheCertificate()
 	{
 		using Authority root = Authority.CreateRoot(more: [NameConstraints([Rfc822Name("example.com")])]);
-		Certificate leaf = root.IssueLeaf("E=ceo@example.net, CN=Leaf", [SubjectAlternativeNames(false, [Rfc822Name("alice@example.com")])]);
+		Certificate leaf = root.IssueLeaf("E=ceo@example.net, CN=Leaf", [SubjectAlternativeNames(false, Rfc822Name("alice@example.com"))]);
 
 		using (Assert.Multiple())
 		{
@@ -159,20 +159,20 @@ public class TrustAnchorNameConstraintsTest
 	// The extension must keep to its syntax: DNS subtrees without a wildcard, a leading period or a trailing dot, IP subtrees of an address and a contiguous mask, mailboxes that are valid, one list at least, no list empty and no minimum or maximum.
 	public static IEnumerable<Func<(string Case, byte[] Value)>> MalformedConstraints()
 	{
-		yield return () => ("wildcard DNS subtree", Sequence(Tlv(0xA0, Sequence(DnsName("*.example.com")))));
-		yield return () => ("DNS subtree with a leading period", Sequence(Tlv(0xA0, Sequence(DnsName(".example.com")))));
-		yield return () => ("DNS subtree with a trailing dot", Sequence(Tlv(0xA0, Sequence(DnsName("example.com.")))));
-		yield return () => ("IP subtree without a mask", Sequence(Tlv(0xA0, Sequence(IPAddressName("192.0.2.1")))));
-		yield return () => ("IP subtree with a mask that is not contiguous", Sequence(Tlv(0xA0, Sequence(Tlv(0x87, [192, 0, 2, 0, 255, 0, 255, 0])))));
-		yield return () => ("IP subtree with a mask of a gap", Sequence(Tlv(0xA0, Sequence(Tlv(0x87, [192, 0, 2, 0, 255, 255, 0xF4, 0])))));
-		yield return () => ("rfc822 subtree of two at signs", Sequence(Tlv(0xA0, Sequence(Rfc822Name("invalid@invalid@example.com")))));
-		yield return () => ("rfc822 subtree with an underscore", Sequence(Tlv(0xA0, Sequence(Rfc822Name(".mail_box.example.com")))));
-		yield return () => ("no lists", Sequence());
-		yield return () => ("an empty list", Sequence(Tlv(0xA0)));
-		yield return () => ("both lists empty", Sequence(Tlv(0xA0), Tlv(0xA1)));
-		yield return () => ("a minimum of zero, which DER leaves out", Sequence(Tlv(0xA0, Sequence(DnsName("example.com"), [0x80, 0x01, 0x00]))));
-		yield return () => ("a maximum", Sequence(Tlv(0xA0, Sequence(DnsName("example.com"), [0x81, 0x01, 0x01]))));
-		yield return () => ("an otherName subtree that is primitive", Sequence(Tlv(0xA1, Sequence([0x80, 0x01, 0x00]))));
+		yield return static () => ("wildcard DNS subtree", Sequence(Tlv(0xA0, Sequence(DnsName("*.example.com")))));
+		yield return static () => ("DNS subtree with a leading period", Sequence(Tlv(0xA0, Sequence(DnsName(".example.com")))));
+		yield return static () => ("DNS subtree with a trailing dot", Sequence(Tlv(0xA0, Sequence(DnsName("example.com.")))));
+		yield return static () => ("IP subtree without a mask", Sequence(Tlv(0xA0, Sequence(IPAddressName("192.0.2.1")))));
+		yield return static () => ("IP subtree with a mask that is not contiguous", Sequence(Tlv(0xA0, Sequence(Tlv(0x87, [192, 0, 2, 0, 255, 0, 255, 0])))));
+		yield return static () => ("IP subtree with a mask of a gap", Sequence(Tlv(0xA0, Sequence(Tlv(0x87, [192, 0, 2, 0, 255, 255, 0xF4, 0])))));
+		yield return static () => ("rfc822 subtree of two at signs", Sequence(Tlv(0xA0, Sequence(Rfc822Name("invalid@invalid@example.com")))));
+		yield return static () => ("rfc822 subtree with an underscore", Sequence(Tlv(0xA0, Sequence(Rfc822Name(".mail_box.example.com")))));
+		yield return static () => ("no lists", Sequence());
+		yield return static () => ("an empty list", Sequence(Tlv(0xA0)));
+		yield return static () => ("both lists empty", Sequence(Tlv(0xA0), Tlv(0xA1)));
+		yield return static () => ("a minimum of zero, which DER leaves out", Sequence(Tlv(0xA0, Sequence(DnsName("example.com"), [0x80, 0x01, 0x00]))));
+		yield return static () => ("a maximum", Sequence(Tlv(0xA0, Sequence(DnsName("example.com"), [0x81, 0x01, 0x01]))));
+		yield return static () => ("an otherName subtree that is primitive", Sequence(Tlv(0xA1, Sequence([0x80, 0x01, 0x00]))));
 	}
 
 	[Test]
@@ -232,30 +232,30 @@ public class TrustAnchorNameConstraintsTest
 		const string notPermitted = "do not permit";
 
 		// Case folding and normalization, which the comparison does not make, could put these in the excluded subtree.
-		yield return () => ("excluded, another case outside ASCII", null, Organization("É"), Organization("é"), CertificateValidationError.NotValidForUsage, might);
-		yield return () => ("excluded, a full-width form", null, Organization("ＡＢＣ"), Organization("ABC"), CertificateValidationError.NotValidForUsage, might);
-		yield return () => ("excluded, a decomposed form", null, Organization("\u00E9"), Organization("e\u0301"), CertificateValidationError.NotValidForUsage, might);
-		yield return () => ("excluded, the subtree of ASCII and the name beyond it", null, Organization("abc"), Organization("É"), CertificateValidationError.NotValidForUsage, might);
-		yield return () => ("excluded, other unstable characters between the same ends", null, Organization("Möller GmbH"), Organization("Müller GmbH"), CertificateValidationError.NotValidForUsage, might);
+		yield return static () => ("excluded, another case outside ASCII", null, Organization("É"), Organization("é"), CertificateValidationError.NotValidForUsage, might);
+		yield return static () => ("excluded, a full-width form", null, Organization("ＡＢＣ"), Organization("ABC"), CertificateValidationError.NotValidForUsage, might);
+		yield return static () => ("excluded, a decomposed form", null, Organization("\u00E9"), Organization("e\u0301"), CertificateValidationError.NotValidForUsage, might);
+		yield return static () => ("excluded, the subtree of ASCII and the name beyond it", null, Organization("abc"), Organization("É"), CertificateValidationError.NotValidForUsage, might);
+		yield return static () => ("excluded, other unstable characters between the same ends", null, Organization("Möller GmbH"), Organization("Müller GmbH"), CertificateValidationError.NotValidForUsage, might);
 
 		// What the comparison decides exactly.
-		yield return () => ("excluded, the identical name", null, Organization("é"), Organization("é"), CertificateValidationError.NotValidForUsage, certain);
-		yield return () => ("excluded, different ideographs", null, Organization("北京"), Organization("上海"), null, null);
-		yield return () => ("excluded, an unstable character and another end", null, Organization("Evil Corp"), Organization("Müller GmbH"), null, null);
-		yield return () => ("excluded, the same ideographs", null, Organization("北京"), Organization("北京"), CertificateValidationError.NotValidForUsage, certain);
-		yield return () => ("excluded, another type of attribute", null, Organization("É"), Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x0C, System.Text.Encoding.UTF8.GetBytes("é"))))), null, null);
-		yield return () => ("excluded, a longer subtree", null, Sequence(Tlv(0x31, Sequence(Oid("2.5.4.10"), Tlv(0x0C, System.Text.Encoding.UTF8.GetBytes("É")))), Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x13, [(byte)'x'])))), Organization("é"), null, null);
+		yield return static () => ("excluded, the identical name", null, Organization("é"), Organization("é"), CertificateValidationError.NotValidForUsage, certain);
+		yield return static () => ("excluded, different ideographs", null, Organization("北京"), Organization("上海"), null, null);
+		yield return static () => ("excluded, an unstable character and another end", null, Organization("Evil Corp"), Organization("Müller GmbH"), null, null);
+		yield return static () => ("excluded, the same ideographs", null, Organization("北京"), Organization("北京"), CertificateValidationError.NotValidForUsage, certain);
+		yield return static () => ("excluded, another type of attribute", null, Organization("É"), Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x0C, "é"u8.ToArray())))), null, null);
+		yield return static () => ("excluded, a longer subtree", null, Sequence(Tlv(0x31, Sequence(Oid("2.5.4.10"), Tlv(0x0C, "É"u8.ToArray()))), Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x13, [(byte)'x'])))), Organization("é"), null, null);
 
 		// A permitted subtree stays exact, as a comparison that fails only leaves the name outside it.
-		yield return () => ("permitted, another case outside ASCII", Organization("É"), null, Organization("é"), CertificateValidationError.NotValidForUsage, notPermitted);
-		yield return () => ("permitted, the identical name", Organization("é"), null, Organization("é"), null, null);
-		yield return () => ("permitted, the same ideographs", Organization("北京"), null, Organization("北京"), null, null);
-		yield return () => ("permitted, different ideographs", Organization("北京"), null, Organization("上海"), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("permitted, another case outside ASCII", Organization("É"), null, Organization("é"), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("permitted, the identical name", Organization("é"), null, Organization("é"), null, null);
+		yield return static () => ("permitted, the same ideographs", Organization("北京"), null, Organization("北京"), null, null);
+		yield return static () => ("permitted, different ideographs", Organization("北京"), null, Organization("上海"), CertificateValidationError.NotValidForUsage, notPermitted);
 
 		// RFC 4518, Sec. 2.6.1, keeps a space that a combining mark follows, so that a name cannot add one to enter a permitted subtree.
-		yield return () => ("permitted, a space at the start before a combining mark", Organization("\u0301a"), null, Organization(" \u0301a"), CertificateValidationError.NotValidForUsage, notPermitted);
-		yield return () => ("permitted, a second space before a combining mark", Organization("x \u0301"), null, Organization("x  \u0301"), CertificateValidationError.NotValidForUsage, notPermitted);
-		yield return () => ("permitted, spaces at the end after a combining mark", Organization("x\u0301"), null, Organization("x\u0301  "), null, null);
+		yield return static () => ("permitted, a space at the start before a combining mark", Organization("\u0301a"), null, Organization(" \u0301a"), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("permitted, a second space before a combining mark", Organization("x \u0301"), null, Organization("x  \u0301"), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("permitted, spaces at the end after a combining mark", Organization("x\u0301"), null, Organization("x\u0301  "), null, null);
 	}
 
 	// RFC 5280, Sec. 7.1, asks for all of RFC 4518, and the comparison leaves out its case folding and normalization: a name that it could not compare exactly must not escape an excluded subtree.
@@ -292,34 +292,34 @@ public class TrustAnchorNameConstraintsTest
 		const string certain = "which the name constraints of";
 		const string ignored = "differs from the subtree only in characters that the preparation of RFC 4518 ignores";
 
-		yield return () => ("permitted, the same label", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "com"), null, null);
-		yield return () => ("permitted, another case", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "COM"), null, null);
-		yield return () => ("permitted, a space at the end", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "com "), CertificateValidationError.NotValidForUsage, notPermitted);
-		yield return () => ("permitted, a space at the end in UTF8String", DomainComponent(ia5String, "com"), null, DomainComponent(utf8String, "com "), CertificateValidationError.NotValidForUsage, notPermitted);
-		yield return () => ("permitted, a space among the attributes of a relative name", Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(CommonNameType, printableString, "x"))), null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(CommonNameType, printableString, "x"))), CertificateValidationError.NotValidForUsage, notPermitted);
-		yield return () => ("excluded, the same label", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "com"), CertificateValidationError.NotValidForUsage, certain);
-		yield return () => ("excluded, another case in UTF8String", null, DomainComponent(ia5String, "com"), DomainComponent(utf8String, "COM"), CertificateValidationError.NotValidForUsage, certain);
+		yield return static () => ("permitted, the same label", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "com"), null, null);
+		yield return static () => ("permitted, another case", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "COM"), null, null);
+		yield return static () => ("permitted, a space at the end", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "com "), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("permitted, a space at the end in UTF8String", DomainComponent(ia5String, "com"), null, DomainComponent(utf8String, "com "), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("permitted, a space among the attributes of a relative name", Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(CommonNameType, printableString, "x"))), null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(CommonNameType, printableString, "x"))), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("excluded, the same label", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "com"), CertificateValidationError.NotValidForUsage, certain);
+		yield return static () => ("excluded, another case in UTF8String", null, DomainComponent(ia5String, "com"), DomainComponent(utf8String, "COM"), CertificateValidationError.NotValidForUsage, certain);
 
 		// LDAP compares the type by caseIgnoreIA5Match (RFC 4519), which ignores insignificant spaces (RFC 4517, Sec. 4.2.7), so that a label that differs only in what RFC 4518 removes must not escape an excluded subtree.
-		yield return () => ("excluded, a space at the end", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "com "), CertificateValidationError.NotValidForUsage, ignored);
-		yield return () => ("excluded, a control code", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "c\u0001om"), CertificateValidationError.NotValidForUsage, ignored);
-		yield return () => ("excluded, a space among the attributes of a relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(CommonNameType, printableString, "x"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(CommonNameType, printableString, "x"))), CertificateValidationError.NotValidForUsage, ignored);
-		yield return () => ("excluded, a space beside a domain component outside ASCII", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(DomainComponentType, ia5String, "x"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(DomainComponentType, utf8String, "É"))), CertificateValidationError.NotValidForUsage, ignored);
-		yield return () => ("excluded, a space in the last relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "example"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "example "))), CertificateValidationError.NotValidForUsage, ignored);
+		yield return static () => ("excluded, a space at the end", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "com "), CertificateValidationError.NotValidForUsage, ignored);
+		yield return static () => ("excluded, a control code", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "c\u0001om"), CertificateValidationError.NotValidForUsage, ignored);
+		yield return static () => ("excluded, a space among the attributes of a relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(CommonNameType, printableString, "x"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(CommonNameType, printableString, "x"))), CertificateValidationError.NotValidForUsage, ignored);
+		yield return static () => ("excluded, a space beside a domain component outside ASCII", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(DomainComponentType, ia5String, "x"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(DomainComponentType, utf8String, "É"))), CertificateValidationError.NotValidForUsage, ignored);
+		yield return static () => ("excluded, a space in the last relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "example"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "example "))), CertificateValidationError.NotValidForUsage, ignored);
 
 		// Labels that differ in other characters stay outside the subtree.
-		yield return () => ("excluded, another label", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "org"), null, null);
-		yield return () => ("excluded, a label split by a space", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "co m"), null, null);
-		yield return () => ("excluded, another label in the last relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "example"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "examplex"))), null, null);
+		yield return static () => ("excluded, another label", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "org"), null, null);
+		yield return static () => ("excluded, a label split by a space", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "co m"), null, null);
+		yield return static () => ("excluded, another label in the last relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "example"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "examplex"))), null, null);
 	}
 
 	// RFC 5280, Sec. 7.3: domainComponent values match by a case-insensitive exact match, which a non-canonical label cannot pass to enter a permitted subtree;
 	// an excluded subtree also holds what the preparation of RFC 4518 would make equal, so that such a label cannot escape it either.
 	[Test]
 	[MethodDataSource(nameof(DomainComponentCases))]
-	public async Task ComparesDomainComponentsByACaseInsensitiveExactMatch(string @case, byte[]? permitted, byte[]? excluded, byte[] subject, CertificateValidationError? error, string? message)
+	public Task ComparesDomainComponentsByACaseInsensitiveExactMatch(string @case, byte[]? permitted, byte[]? excluded, byte[] subject, CertificateValidationError? error, string? message)
 	{
-		await AssertDirectoryNameSubtree(@case, permitted, excluded, subject, error, message);
+		return AssertDirectoryNameSubtree(@case, permitted, excluded, subject, error, message);
 	}
 
 	// A leaf with the subject, under a root whose name constraints have the directoryName subtree, fails with the error and a message that holds the text, or is valid.
@@ -545,9 +545,9 @@ public class TrustAnchorNameConstraintsTest
 	// The leaf has a subject alternative name, so that its emailAddress attributes are not matched as rfc822Name.
 	[Test]
 	[MethodDataSource(nameof(CaseIgnoreCases))]
-	public async Task ComparesEmailAddressesAndUnstructuredNamesByACaseInsensitiveExactMatch(string @case, byte[]? permitted, byte[]? excluded, byte[] subject, CertificateValidationError? error, string? message)
+	public Task ComparesEmailAddressesAndUnstructuredNamesByACaseInsensitiveExactMatch(string @case, byte[]? permitted, byte[]? excluded, byte[] subject, CertificateValidationError? error, string? message)
 	{
-		await AssertDirectoryNameSubtree(@case, permitted, excluded, subject, error, message);
+		return AssertDirectoryNameSubtree(@case, permitted, excluded, subject, error, message);
 	}
 
 	private static byte[] Organization(string value)
@@ -568,7 +568,7 @@ public class TrustAnchorNameConstraintsTest
 	// A SET OF in DER order, its elements sorted as unsigned bytes.
 	private static byte[] Rdn(params byte[][] attributes)
 	{
-		return Tlv(0x31, [.. attributes.OrderBy(static attribute => attribute, Comparer<byte[]>.Create(static (a, b) => a.AsSpan().SequenceCompareTo(b)))]);
+		return Tlv(0x31, [.. attributes.Order(Comparer<byte[]>.Create(static (a, b) => a.AsSpan().SequenceCompareTo(b)))]);
 	}
 
 	private static byte[] Attribute(string type, byte tag, string value)

@@ -6,7 +6,7 @@ namespace CryptoBase.Tests.Hashes.SM3;
 // The compression function and the hash of the SM3 standard, Sec. 5, written out word by word.
 public static class SM3Reference
 {
-	public static readonly uint[] InitialValue = [0x7380166F, 0x4914B2B9, 0x172442D7, 0xDA8A0600, 0xA96F30BC, 0x163138AA, 0xE38DEE4D, 0xB0FB0E4E];
+	private static readonly uint[] InitialValue = [0x7380166F, 0x4914B2B9, 0x172442D7, 0xDA8A0600, 0xA96F30BC, 0x163138AA, 0xE38DEE4D, 0xB0FB0E4E];
 
 	public static void Compress(uint[] v, ReadOnlySpan<uint> block)
 	{

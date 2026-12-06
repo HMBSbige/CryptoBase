@@ -1,8 +1,8 @@
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures.Ecdsa;
+using CryptoBase.Tests.Rsa;
 using CryptoBase.X509;
 using System.Collections;
-using System.Collections.Concurrent;
 using System.Formats.Asn1;
 using System.Net;
 using System.Net.Sockets;
@@ -18,10 +18,18 @@ internal static class X509TestUtils
 	public const string ClientAuthenticationOid = "1.3.6.1.5.5.7.3.2";
 	public const string EmailProtectionOid = "1.3.6.1.5.5.7.3.4";
 	public const string CodeSigningOid = "1.3.6.1.5.5.7.3.3";
+	public const string Sha1Oid = "1.3.14.3.2.26";
 	public const string Sha256Oid = "2.16.840.1.101.3.4.2.1";
 	public const string Sha384Oid = "2.16.840.1.101.3.4.2.2";
 	public const string Sha512Oid = "2.16.840.1.101.3.4.2.3";
 	public const string Mgf1Oid = "1.2.840.113549.1.1.8";
+	public const string SubjectKeyIdentifierOid = "2.5.29.14";
+	public const string BasicConstraintsOid = "2.5.29.19";
+	public const string CrlDistributionPointsOid = "2.5.29.31";
+	public const string AuthorityKeyIdentifierOid = "2.5.29.35";
+	public const string FreshestCrlOid = "2.5.29.46";
+	public const string NoRevAvailOid = "2.5.29.56";
+	public const string AuthorityInformationAccessOid = "1.3.6.1.5.5.7.1.1";
 	public const byte Utf8StringTag = 0x0C;
 	public const byte PrintableStringTag = 0x13;
 
@@ -43,15 +51,6 @@ internal static class X509TestUtils
 
 		return list is ICollection<T> { IsReadOnly: true } && store is not IList { IsReadOnly: false, Count: > 0 };
 	}
-
-	public static readonly SignatureAlgorithm[] RsaAlgorithms =
-	[
-		SignatureAlgorithm.RsaPkcs1Sha256, SignatureAlgorithm.RsaPkcs1Sha384, SignatureAlgorithm.RsaPkcs1Sha512,
-		SignatureAlgorithm.RsaPssSha256, SignatureAlgorithm.RsaPssSha384, SignatureAlgorithm.RsaPssSha512
-	];
-
-	// The private keys of each size, generated once, so that tests do not wait for key generation.
-	private static readonly ConcurrentDictionary<int, RSAParameters> RsaKeys = new();
 
 	public static byte[] Name(string distinguishedName)
 	{
@@ -148,6 +147,20 @@ internal static class X509TestUtils
 		return SelfSigned(key, SignatureAlgorithm.EcdsaSha256);
 	}
 
+	// The certificate with the last byte of its signature changed.
+	public static Certificate Tampered(Certificate certificate)
+	{
+		byte[] encoded = certificate.Encoded.ToArray();
+		encoded[^1] ^= 0x01;
+		return Certificate.Decode(encoded);
+	}
+
+	// A certificate of the PEM files that the tests embed.
+	public static Certificate ReadCertificate(string file)
+	{
+		return Certificate.DecodePem(ReadResource(file));
+	}
+
 	public static X509Certificate2 BclSelfSigned(ECDsa key, HashAlgorithmName hash, string subject = "CN=Test", Action<CertificateRequest>? configure = null)
 	{
 		CertificateRequest request = new(subject, key, hash);
@@ -155,40 +168,9 @@ internal static class X509TestUtils
 		return request.CreateSelfSigned(Now.AddDays(-1), Now.AddDays(30));
 	}
 
-	// A new platform RSA object holding the cached key of the size.
-	public static RSA CreateRsa(int bits = 2048)
-	{
-		RSA key = RSA.Create();
-		key.ImportParameters(RsaPrivateParameters(bits));
-		return key;
-	}
-
-	public static RSAParameters RsaPrivateParameters(int bits = 2048)
-	{
-		return RsaKeys.GetOrAdd(bits, static size =>
-		{
-			using RSA key = RSA.Create(size);
-			return key.ExportParameters(true);
-		});
-	}
-
-	public static (HashAlgorithmName Hash, RSASignaturePadding Padding) RsaParametersOf(SignatureAlgorithm algorithm)
-	{
-		return algorithm switch
-		{
-			SignatureAlgorithm.RsaPkcs1Sha256 => (HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1),
-			SignatureAlgorithm.RsaPkcs1Sha384 => (HashAlgorithmName.SHA384, RSASignaturePadding.Pkcs1),
-			SignatureAlgorithm.RsaPkcs1Sha512 => (HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1),
-			SignatureAlgorithm.RsaPssSha256 => (HashAlgorithmName.SHA256, RSASignaturePadding.Pss),
-			SignatureAlgorithm.RsaPssSha384 => (HashAlgorithmName.SHA384, RSASignaturePadding.Pss),
-			SignatureAlgorithm.RsaPssSha512 => (HashAlgorithmName.SHA512, RSASignaturePadding.Pss),
-			_ => throw new ArgumentOutOfRangeException(nameof(algorithm))
-		};
-	}
-
 	public static X509Certificate2 BclSelfSigned(RSA key, SignatureAlgorithm algorithm, string subject = "CN=Test")
 	{
-		(HashAlgorithmName hash, RSASignaturePadding padding) = RsaParametersOf(algorithm);
+		(HashAlgorithmName hash, RSASignaturePadding padding, _) = RsaTestUtils.ParametersOf(algorithm);
 		return new CertificateRequest(subject, key, hash, padding).CreateSelfSigned(Now.AddDays(-1), Now.AddDays(30));
 	}
 
@@ -461,7 +443,7 @@ internal static class X509TestUtils
 	// A certificate of CertificateParts with the extensions, each the DER of an Extension.
 	public static Certificate WithExtensions(params byte[][] extensions)
 	{
-		return Certificate.Decode((new CertificateParts() with { AfterSubjectPublicKeyInfo = [Extensions(extensions)] }).Encode());
+		return Certificate.Decode(new CertificateParts { AfterSubjectPublicKeyInfo = [Extensions(extensions)] }.Encode());
 	}
 
 	// NameConstraints (RFC 5280, Sec. 4.2.1.10) with one dNSName subtree, permitted or excluded.
@@ -535,11 +517,9 @@ internal static class X509TestUtils
 					}
 				}
 			}
-			catch (SocketException)
+			catch (Exception e) when (e is SocketException or ObjectDisposedException)
 			{
-			}
-			catch (ObjectDisposedException)
-			{
+				// Dispose stops the listener, which ends the loop.
 			}
 		}
 	}
@@ -569,20 +549,20 @@ internal static class X509TestUtils
 
 		public byte[][] AfterSignature { get; init; } = [];
 
-		public static byte[] EcdsaSha256 => Sequence(Oid("1.2.840.10045.4.3.2"));
-
 		public static byte[] EcdsaSha384 => Sequence(Oid("1.2.840.10045.4.3.3"));
 
-		private static byte[] DefaultSubjectPublicKeyInfo { get; } = CreateSubjectPublicKeyInfo();
+		private static byte[] EcdsaSha256 => Sequence(Oid("1.2.840.10045.4.3.2"));
 
-		public byte[] TbsCertificate()
-		{
-			return Sequence([.. Version is null ? [] : (byte[][])[Version], SerialNumber, InnerSignature, Issuer, Validity, Subject, SubjectPublicKeyInfo, .. AfterSubjectPublicKeyInfo]);
-		}
+		private static byte[] DefaultSubjectPublicKeyInfo { get; } = CreateSubjectPublicKeyInfo();
 
 		public byte[] Encode()
 		{
 			return Sequence([TbsCertificate(), OuterSignature, SignatureValue, .. AfterSignature]);
+		}
+
+		private byte[] TbsCertificate()
+		{
+			return Sequence([.. Version is null ? [] : (byte[][])[Version], SerialNumber, InnerSignature, Issuer, Validity, Subject, SubjectPublicKeyInfo, .. AfterSubjectPublicKeyInfo]);
 		}
 
 		private static byte[] CreateSubjectPublicKeyInfo()

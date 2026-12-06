@@ -9,23 +9,6 @@ public class AesGcmTest
 {
 	[Test]
 	[MatrixDataSource]
-	public async Task IndependentMessagesMatchBcl
-	(
-		[Matrix(16, 24, 32)] int keyLength,
-		[Matrix(0, 1, 15, 16, 17, 32, 33, 48, 49, 64, 65, 127, 128, 129, 257, 513, 2047, 2048, 2049, 4097, 16385)]
-		int messageLength,
-		[Matrix(0, 7, 15, 16, 17, 126)] int associatedDataLength
-	)
-	{
-		byte[] key = CreateDeterministicSource(keyLength);
-		using GcmMode<AesCipher> gcm = GcmMode<AesCipher>.Create(key);
-		using AesGcm reference = new(key, GcmMode<AesCipher>.TagSize);
-		byte[] nonce = CreateDeterministicSource(12);
-		await AssertMessageMatchesBcl(gcm, reference, nonce, messageLength, associatedDataLength);
-	}
-
-	[Test]
-	[MatrixDataSource]
 	public async Task ReusedInstanceMatchesBcl([Matrix(16, 24, 32)] int keyLength)
 	{
 		byte[] key = CreateDeterministicSource(keyLength);
@@ -41,9 +24,11 @@ public class AesGcmTest
 		}
 	}
 
+	// The fused kernels hash associated data of up to one block together with the final blocks, so 16 is a boundary.
 	[Test]
 	[Arguments(0)]
 	[Arguments(13)]
+	[Arguments(16)]
 	public async Task EveryLengthMatchesBclInPlaceAndRejectsTamperedTags(int associatedDataLength)
 	{
 		byte[] key = CreateDeterministicSource(16);

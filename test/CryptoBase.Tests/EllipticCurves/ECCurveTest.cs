@@ -3,6 +3,7 @@ using CryptoBase.KeyAgreements.Ecdh;
 using CryptoBase.Signatures.Ecdsa;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
@@ -11,9 +12,7 @@ public class ECCurveTest
 	[Test]
 	public async Task EveryCurveIsListed()
 	{
-		Type[] curves = [.. typeof(IECCurve).Assembly.GetTypes().Where(static type => type.GetInterfaces().Contains(typeof(IECCurve)))];
-
-		await Assert.That(CurveCase.All().Select(static curve => curve.CurveType)).IsEquivalentTo(curves);
+		await Assert.That(CurveCase.All().Select(static curve => curve.CurveType)).IsEquivalentTo(ImplementationsOf(typeof(IECCurve)));
 	}
 
 	// The cases name their fields themselves, so this keeps them on the fields that CurveFields.cs picks.
@@ -26,7 +25,7 @@ public class ECCurveTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task TypesMatchTheCurve(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -57,7 +56,7 @@ public class ECCurveTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task GeneratorIsOnTheCurveWithOrderN(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;

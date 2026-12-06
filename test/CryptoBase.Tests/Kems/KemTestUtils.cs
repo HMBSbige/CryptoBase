@@ -57,9 +57,15 @@ internal static class KemTestUtils
 	// The ciphertext with one bit flipped at every byte position in turn, then all zeros and all ones.
 	public static IEnumerable<byte[]> Tampered(byte[] ciphertext)
 	{
-		for (int i = 0; i < ciphertext.Length; ++i)
+		return Tampered(ciphertext, Enumerable.Range(0, ciphertext.Length));
+	}
+
+	// The ciphertext with one bit flipped at each of positions in turn, then all zeros and all ones.
+	public static IEnumerable<byte[]> Tampered(byte[] ciphertext, IEnumerable<int> positions)
+	{
+		foreach (int position in positions)
 		{
-			yield return Flip(ciphertext, i);
+			yield return Flip(ciphertext, position);
 		}
 
 		yield return new byte[ciphertext.Length];

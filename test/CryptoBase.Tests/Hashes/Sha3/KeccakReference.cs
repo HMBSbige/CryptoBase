@@ -12,7 +12,7 @@ internal static class KeccakReference
 	public const byte ShakeDomainSeparator = 0x1F;
 
 	// The suffix bits 00 of SP 800-185, Sec. 3.3, followed by the first pad10*1 bit.
-	public const byte CShakeDomainSeparator = 0x04;
+	private const byte CShakeDomainSeparator = 0x04;
 
 	private const int Width = 5;
 	private const int LaneSize = 64;

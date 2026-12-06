@@ -23,13 +23,31 @@ public class ChaCha20Poly1305Test
 		}
 	}
 
+	// Poly1305 pads the associated data to whole blocks, but its length picks the Poly1305 backend together with the message length:
+	// a long one moves short messages onto the widest backend, so these lengths cover each tail of its block groups.
+	public static IEnumerable<int> AssociatedDataMessageLengths()
+	{
+		return [0, 1, 15, 16, 17, 31, 32, 33, 48, 63, 64, 65, 80, 96, 112, 127, 128, 129, 191, 192, 193, 255, 256, 257, 300];
+	}
+
+	[Test]
+	[MethodDataSource(nameof(MessageCases))]
+	public Task MatchesReferenceAtEveryLength(int length, bool inPlace)
+	{
+		return VerifyReference(13, length, inPlace);
+	}
+
 	[Test]
 	[MatrixDataSource]
-	public async Task MatchesReferenceAtEveryLength([Matrix(0, 13, 4097)] int associatedDataLength, [MatrixMethod<ChaCha20Poly1305Test>(nameof(MessageCases))] (int Length, bool InPlace) scenario)
+	public Task MatchesReferenceWithAssociatedData([Matrix(0, 4097)] int associatedDataLength, [MatrixMethod<ChaCha20Poly1305Test>(nameof(AssociatedDataMessageLengths))] int length)
+	{
+		return VerifyReference(associatedDataLength, length, false);
+	}
+
+	private static async Task VerifyReference(int associatedDataLength, int length, bool inPlace)
 	{
 		Skip.Unless(ChaCha20Poly1305.IsSupported, "The BCL ChaCha20-Poly1305 reference is not supported here.");
 
-		(int length, bool inPlace) = scenario;
 		byte[] key = TestUtils.CreateDeterministicSource(32);
 		byte[] nonce = TestUtils.CreateDeterministicSource(ChaCha20Poly1305Cipher.NonceSize);
 		byte[] associatedData = TestUtils.CreateDeterministicSource(associatedDataLength);

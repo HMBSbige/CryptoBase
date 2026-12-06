@@ -41,7 +41,7 @@ public class ChunkLayoutTest
 	[Test]
 	public async Task SizesThatOverflowAreNotSupported()
 	{
-		await Assert.That(() => ChunkedEncryptionStream.Create<OversizedChunkCipher>(new MemoryStream(), new byte[OversizedChunkCipher.KeySize])).ThrowsExactly<NotSupportedException>();
+		await Assert.That(static () => ChunkedEncryptionStream.Create<OversizedChunkCipher>(new MemoryStream(), new byte[OversizedChunkCipher.KeySize])).ThrowsExactly<NotSupportedException>();
 	}
 
 	private static async Task AssertSameLength(long ciphertextLength)

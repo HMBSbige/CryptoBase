@@ -39,7 +39,7 @@ internal static class MLDsaReference
 		return (int)result;
 	}
 
-	public static int BitReverse8(int value)
+	private static int BitReverse8(int value)
 	{
 		int result = 0;
 
@@ -52,7 +52,7 @@ internal static class MLDsaReference
 	}
 
 	// ζ^BitRev8(k) mod q with ζ = 1753 (Sec. 7.5).
-	public static int Zeta(int k)
+	private static int Zeta(int k)
 	{
 		return Power(1753, BitReverse8(k));
 	}
@@ -199,7 +199,7 @@ internal static class MLDsaReference
 	}
 
 	// Algorithm 37.
-	public static int HighBits(long r, int gamma2)
+	private static int HighBits(long r, int gamma2)
 	{
 		return Decompose(r, gamma2).R1;
 	}
@@ -306,7 +306,7 @@ internal static class MLDsaReference
 	}
 
 	// Algorithm 14.
-	public static int? CoeffFromThreeBytes(byte b0, byte b1, byte b2)
+	private static int? CoeffFromThreeBytes(byte b0, byte b1, byte b2)
 	{
 		int b2Prime = b2;
 
@@ -320,7 +320,7 @@ internal static class MLDsaReference
 	}
 
 	// Algorithm 15.
-	public static int? CoeffFromHalfByte(int b, int eta)
+	private static int? CoeffFromHalfByte(int b, int eta)
 	{
 		if (eta is 2 && b < 15)
 		{

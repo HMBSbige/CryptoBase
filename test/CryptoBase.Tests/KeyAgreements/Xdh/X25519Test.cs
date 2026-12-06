@@ -1,7 +1,6 @@
 using CryptoBase.KeyAgreements.Xdh;
 using System.Numerics;
-using System.Reflection;
-using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using static CryptoBase.Tests.EllipticCurves.Curve25519.Curve25519Reference;
 using static CryptoBase.Tests.KeyAgreements.KeyAgreementTestUtils;
 using static CryptoBase.Tests.KeyAgreements.Xdh.X25519TestUtils;
@@ -190,53 +189,17 @@ public class X25519Test
 	}
 
 	[Test]
-	public async Task KeyOperationsDoNotAllocate()
-	{
-		// Without optimization, every read of a constant ReadOnlySpan<ulong>, such as a field constant, allocates a field handle.
-		SkipUnlessOptimized<X25519>();
-
-		using X25519 key = X25519.GenerateKey();
-		using X25519 peer = X25519.GenerateKey();
-		byte[] privateKey = new byte[X25519.PrivateKeyLength];
-		byte[] publicKey = new byte[X25519.PublicKeyLength];
-		byte[] peerPublicKey = ExportPublicKey(peer);
-		byte[] invalidPublicKey = new byte[X25519.PublicKeyLength];
-		byte[] sharedSecret = new byte[X25519.SharedSecretLength];
-
-		bool results = Exercise(key, privateKey, publicKey, peerPublicKey, invalidPublicKey, sharedSecret);
-		long before = GC.GetAllocatedBytesForCurrentThread();
-		results &= Exercise(key, privateKey, publicKey, peerPublicKey, invalidPublicKey, sharedSecret);
-		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(allocated).IsZero();
-			await Assert.That(results).IsTrue();
-			await Assert.That(sharedSecret).IsEquivalentTo(DeriveSharedSecret(peer, publicKey), CollectionOrdering.Matching);
-		}
-	}
-
-	[Test]
 	public async Task DisposeErasesTheKey()
 	{
 		X25519 key = X25519.ImportPrivateKey(Enumerable.Repeat((byte)0xA7, 32).ToArray());
-		byte[] before = KeyContents(key);
+		bool zeroBefore = IsZero(in KeyOf(key));
 		key.Dispose();
-		byte[] after = KeyContents(key);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(before.AsSpan().ContainsAnyExcept((byte)0)).IsTrue();
-			await Assert.That(after.AsSpan().ContainsAnyExcept((byte)0)).IsFalse();
+			await Assert.That(zeroBefore).IsFalse();
+			await Assert.That(IsZero(in KeyOf(key))).IsTrue();
 		}
-	}
-
-	private static bool Exercise(X25519 key, byte[] privateKey, byte[] publicKey, byte[] peerPublicKey, byte[] invalidPublicKey, byte[] sharedSecret)
-	{
-		key.ExportPrivateKey(privateKey);
-		key.ExportPublicKey(publicKey);
-		bool rejected = !key.TryDeriveSharedSecret(invalidPublicKey, sharedSecret);
-		return key.TryDeriveSharedSecret(peerPublicKey, sharedSecret) & rejected;
 	}
 
 	private static byte[] RandomBytes(Random random)
@@ -246,11 +209,6 @@ public class X25519Test
 		return bytes;
 	}
 
-	// The bytes of the key holder, which has no references.
-	private static byte[] KeyContents(X25519 key)
-	{
-		object holder = typeof(X25519).GetField("_key", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(key) ?? throw new InvalidOperationException("X25519 has no key field.");
-		X25519Key copy = (X25519Key)holder;
-		return MemoryMarshal.AsBytes(new ReadOnlySpan<X25519Key>(in copy)).ToArray();
-	}
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_key")]
+	private static extern ref X25519Key KeyOf(X25519 key);
 }

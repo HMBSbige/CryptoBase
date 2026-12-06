@@ -17,8 +17,6 @@ namespace CryptoBase.Tests.X509;
 
 internal sealed class CertificateIssuanceTest
 {
-	private const string SubjectKeyIdentifierOid = "2.5.29.14";
-	private const string AuthorityKeyIdentifierOid = "2.5.29.35";
 	private const X509KeyUsageFlags CaKeyUsage = X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign;
 
 	private static readonly DateTimeOffset NotBefore = Now.AddDays(-1);
@@ -249,7 +247,8 @@ internal sealed class CertificateIssuanceTest
 	[MethodDataSource(nameof(IssuersThatMayNotSign))]
 	public async Task RejectsIssuersThatMayNotSign(string reason, Template template, byte[] issuerName)
 	{
-		using EcdsaP256 issuerKey = EcdsaP256.ImportPkcs8PrivateKey(ExportPkcs8PrivateKey(EcdsaP256.GenerateKey()));
+		using EcdsaP256 generated = EcdsaP256.GenerateKey();
+		using EcdsaP256 issuerKey = EcdsaP256.ImportPkcs8PrivateKey(ExportPkcs8PrivateKey(generated));
 		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
 		Certificate issuer = Sign(template with { SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(issuerKey) }, issuerName, issuerKey, SignatureAlgorithm.EcdsaSha256);
 

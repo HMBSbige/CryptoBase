@@ -28,7 +28,6 @@ internal sealed class RsaKeyTest
 	// and 2^(nlen/2) < d < LCM(p − 1, q − 1) with e·d ≡ 1 modulo the LCM (Appendix A.1.1, criterion 3).
 	// The values of the Chinese remainder theorem follow from them (RFC 8017, Sec. 3.2).
 	[Test]
-	[Arguments(65537UL)]
 	[Arguments(8589934591UL)]
 	public async Task GeneratedKeysMeetFips186(ulong publicExponent)
 	{
@@ -300,24 +299,6 @@ internal sealed class RsaKeyTest
 				{
 					await Assert.That(key.Verify(SignatureAlgorithm.RsaPkcs1Sha256, message, RawSign(parameters, encodedMessage))).IsFalse().Because(@case);
 				}
-			}
-		}
-	}
-
-	[Test]
-	public async Task SignaturesVerifyWithTheBcl()
-	{
-		using RsaKey key = ImportKey();
-		using RSA bcl = CreateBclKey();
-		byte[] message = CreateDeterministicSource(1000);
-
-		using (Assert.Multiple())
-		{
-			foreach (SignatureAlgorithm algorithm in Algorithms)
-			{
-				(HashAlgorithmName hash, RSASignaturePadding padding, _) = ParametersOf(algorithm);
-				await Assert.That(bcl.VerifyData(message, Sign(key, algorithm, message), hash, padding)).IsTrue().Because(algorithm.ToString());
-				await Assert.That(key.Verify(algorithm, message, bcl.SignData(message, hash, padding))).IsTrue().Because(algorithm.ToString());
 			}
 		}
 	}

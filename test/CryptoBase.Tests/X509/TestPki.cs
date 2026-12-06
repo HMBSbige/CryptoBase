@@ -84,10 +84,10 @@ internal static class TestPki
 		// A CA with a new P-256 key that this one issues, by default with the extensions of a CA and an authority key identifier.
 		public Authority CreateIntermediate(string name = "CN=Intermediate", CertificateExtension[]? extensions = null, DateTimeOffset? notBefore = null, DateTimeOffset? notAfter = null, byte[]? subject = null, CertificateExtension[]? more = null)
 		{
-			EcdsaP256 key = EcdsaP256.GenerateKey();
+			EcdsaP256 intermediateKey = EcdsaP256.GenerateKey();
 			byte[] subjectName = subject ?? X509TestUtils.Name(name);
-			byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key);
-			Certificate certificate = Issue(new Template
+			byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(intermediateKey);
+			Certificate intermediate = Issue(new Template
 			{
 				Subject = subjectName,
 				SubjectPublicKeyInfo = subjectPublicKeyInfo,
@@ -96,17 +96,17 @@ internal static class TestPki
 				Extensions = [.. extensions ?? [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(KeyIdentifier)], .. more ?? []]
 			});
 
-			return new Authority(subjectName, key, certificate);
+			return new Authority(subjectName, intermediateKey, intermediate);
 		}
 
 		// A leaf for a new P-256 key, by default with the DNS name example.com.
 		public Certificate IssueLeaf(string name = "CN=Leaf", CertificateExtension[]? extensions = null, DateTimeOffset? notBefore = null, DateTimeOffset? notAfter = null, CertificateExtension[]? more = null)
 		{
-			using EcdsaP256 key = EcdsaP256.GenerateKey();
+			using EcdsaP256 leafKey = EcdsaP256.GenerateKey();
 			return Issue(new Template
 			{
 				Subject = X509TestUtils.Name(name),
-				SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key),
+				SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(leafKey),
 				NotBefore = notBefore ?? Now.AddDays(-1),
 				NotAfter = notAfter ?? Now.AddDays(30),
 				Extensions = [.. extensions ?? [SubjectAlternativeNames("example.com"), AuthorityKeyIdentifier(KeyIdentifier)], .. more ?? []]
@@ -128,6 +128,21 @@ internal static class TestPki
 		{
 			Key.Dispose();
 		}
+	}
+
+	// The SubjectPublicKeyInfo of a P-256 key, for the leaves whose private key no test uses.
+	public static byte[] LeafPublicKey { get; } = CreateLeafPublicKey();
+
+	// A leaf of LeafPublicKey with the DNS name example.com and more extensions.
+	public static Template LeafTemplate(params CertificateExtension[] more)
+	{
+		return new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = LeafPublicKey, Extensions = [SubjectAlternativeNames("example.com"), .. more] };
+	}
+
+	private static byte[] CreateLeafPublicKey()
+	{
+		using EcdsaP256 key = EcdsaP256.GenerateKey();
+		return ExportSubjectPublicKeyInfo(key);
 	}
 
 	// The extensions of a CA: basic constraints with cA, a key usage of keyCertSign and cRLSign, both critical, and a subject key identifier.

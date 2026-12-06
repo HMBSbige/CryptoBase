@@ -56,7 +56,7 @@ public class ShakeCavpTest
 		return VerifyMonteCarlo<Shake256Core>("SHAKE256Monte.rsp");
 	}
 
-	// Guards the embedding and sampling: ShortMsg covers every message length from 0 to twice the rate, and Monte holds the message and its checkpoints.
+	// Guards the embedding and sampling: ShortMsg covers every message length from 0 to twice the rate. VerifyMonteCarlo checks the checkpoints of Monte.
 	[Test]
 	[Arguments("SHAKE128ShortMsg.rsp", 2 * 168 + 1)]
 	[Arguments("SHAKE256ShortMsg.rsp", 2 * 136 + 1)]
@@ -64,8 +64,6 @@ public class ShakeCavpTest
 	[Arguments("SHAKE256LongMsg.rsp", 14)]
 	[Arguments("SHAKE128VariableOut.rsp", 143)]
 	[Arguments("SHAKE256VariableOut.rsp", 157)]
-	[Arguments("SHAKE128Monte.rsp", MonteCarloCheckpoints + 1)]
-	[Arguments("SHAKE256Monte.rsp", MonteCarloCheckpoints + 1)]
 	public async Task FilesHaveAllRecords(string fileName, int expectedCount)
 	{
 		await Assert.That(CavpRspFile.Load(fileName).Records).Count().IsEqualTo(expectedCount);

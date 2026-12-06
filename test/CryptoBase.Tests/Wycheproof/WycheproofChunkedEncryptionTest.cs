@@ -115,7 +115,7 @@ public class WycheproofChunkedEncryptionTest
 		byte[] message = await GetMessage(vector, plaintext);
 		byte[] reencrypted = new byte[ciphertext.Length];
 		Cobblestone<TCipher>.Encrypt(vector.Key, ciphertext.AsSpan(0, Cobblestone.SaltSize), message, reencrypted, vector.Ctx);
-		await XtsTestUtils.AssertBytesEqual(reencrypted, ciphertext);
+		await TestUtils.AssertBytesEqual(reencrypted, ciphertext);
 	}
 
 	// A streaming decrypter may return the valid prefix that PartialPlaintext describes before it fails;
@@ -132,13 +132,13 @@ public class WycheproofChunkedEncryptionTest
 
 			if (vector.Flags.Contains("InvalidKeySize"))
 			{
-				await Assert.That(() => (Task)ChunkedTestUtils.CreateDecryptionStreamAsync<TCipher>(inner, vector.Key, vector.Ctx, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
+				await Assert.That(Task () => ChunkedTestUtils.CreateDecryptionStreamAsync<TCipher>(inner, vector.Key, vector.Ctx, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
 				continue;
 			}
 
 			if (vector.Flags.Contains("HeaderFailure"))
 			{
-				await Assert.That(() => (Task)ChunkedTestUtils.CreateDecryptionStreamAsync<TCipher>(inner, vector.Key, vector.Ctx, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
+				await Assert.That(Task () => ChunkedTestUtils.CreateDecryptionStreamAsync<TCipher>(inner, vector.Key, vector.Ctx, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
 				continue;
 			}
 
@@ -174,13 +174,13 @@ public class WycheproofChunkedEncryptionTest
 
 			if (vector.Flags.Contains("InvalidKeySize"))
 			{
-				await Assert.That(() => (Task)ChunkedTestUtils.CreateRandomAccessAsync<TCipher>(inner, vector.Key, vector.Ctx, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
+				await Assert.That(Task () => ChunkedTestUtils.CreateRandomAccessAsync<TCipher>(inner, vector.Key, vector.Ctx, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
 				continue;
 			}
 
 			if (vector.Result is WycheproofResult.Invalid && !vector.Flags.Contains("ValidFinalChunk"))
 			{
-				await Assert.That(() => (Task)ChunkedTestUtils.CreateRandomAccessAsync<TCipher>(inner, vector.Key, vector.Ctx, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
+				await Assert.That(Task () => ChunkedTestUtils.CreateRandomAccessAsync<TCipher>(inner, vector.Key, vector.Ctx, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
 				continue;
 			}
 
@@ -211,7 +211,7 @@ public class WycheproofChunkedEncryptionTest
 				byte[] range = new byte[count];
 				int expected = (int)Math.Clamp(whole.Length - offset, 0, count);
 				await Assert.That(await ChunkedTestUtils.ReadAsync(access, range, offset, useAsync)).IsEqualTo(expected);
-				await XtsTestUtils.AssertBytesEqual(range.AsSpan(0, expected).ToArray(), whole.AsSpan((int)Math.Min(offset, whole.Length), expected).ToArray());
+				await TestUtils.AssertBytesEqual(range.AsSpan(0, expected).ToArray(), whole.AsSpan((int)Math.Min(offset, whole.Length), expected).ToArray());
 			}
 		}
 	}
@@ -237,7 +237,7 @@ public class WycheproofChunkedEncryptionTest
 			byte[] decrypted = new byte[message.Length];
 			await Assert.That(output.Length).IsEqualTo(ciphertext.Length);
 			await Assert.That(Cobblestone<TCipher>.TryDecrypt(vector.Key, output.ToArray(), decrypted, vector.Ctx)).IsTrue();
-			await XtsTestUtils.AssertBytesEqual(decrypted, message);
+			await TestUtils.AssertBytesEqual(decrypted, message);
 		}
 	}
 

@@ -8,36 +8,44 @@ namespace CryptoBase.Tests.Ciphers.Blocks.SM4;
 
 public class SM4BlockDriverTest
 {
-	public static IEnumerable<(int Maximum, int Blocks, bool SingleBlock)> Cases()
-	{
-		foreach (int maximum in new[] { 4, 8, 16, 32, 64 })
-		{
-			for (int blocks = 0; blocks <= 130; ++blocks)
-			{
-				yield return (maximum, blocks, false);
-			}
-
-			yield return (maximum, 1, true);
-		}
-	}
-
 	[Test]
-	[MethodDataSource(nameof(Cases))]
-	public Task UsesFullBatchesAndTheSmallestTailWidth(int maximum, int blocks, bool singleBlock)
+	[Arguments(4)]
+	[Arguments(8)]
+	[Arguments(16)]
+	[Arguments(32)]
+	[Arguments(64)]
+	public async Task UsesFullBatchesAndTheSmallestTailWidth(int maximum)
 	{
-		return maximum switch
+		Func<int, bool, bool> verify = maximum switch
 		{
-			4 => Verify<Kernel<int>>(maximum, blocks, singleBlock),
-			8 => Verify<Kernel<long>>(maximum, blocks, singleBlock),
-			16 => Verify<Kernel<Int128>>(maximum, blocks, singleBlock),
-			32 => Verify<Kernel<Vector256<byte>>>(maximum, blocks, singleBlock),
-			64 => Verify<Kernel<Vector512<byte>>>(maximum, blocks, singleBlock),
+			4 => Verify<Kernel<int>>,
+			8 => Verify<Kernel<long>>,
+			16 => Verify<Kernel<Int128>>,
+			32 => Verify<Kernel<Vector256<byte>>>,
+			64 => Verify<Kernel<Vector512<byte>>>,
 			_ => throw new ArgumentOutOfRangeException(nameof(maximum))
 		};
+		List<string> failures = [];
+
+		for (int blocks = 0; blocks <= 130; ++blocks)
+		{
+			if (!verify(blocks, false))
+			{
+				failures.Add($"{blocks} blocks");
+			}
+		}
+
+		if (!verify(1, true))
+		{
+			failures.Add("one block as a single block");
+		}
+
+		await Assert.That(failures).IsEmpty();
 	}
 
-	private static async Task Verify<TKernel>(int maximum, int blocks, bool singleBlock) where TKernel : struct, ISM4Kernel
+	private static bool Verify<TKernel>(int blocks, bool singleBlock) where TKernel : struct, ISM4Kernel
 	{
+		int maximum = TKernel.MaxBlocks;
 		int sourceOffset = blocks % 15 + 1;
 		int destinationOffset = 16 - sourceOffset;
 		byte[] input = TestUtils.CreateDeterministicSource(blocks * 16);
@@ -77,10 +85,18 @@ public class SM4BlockDriverTest
 			expected.AddRange([(uint)width, (uint)remaining, (uint)(blocks - remaining), (uint)(blocks - remaining)]);
 		}
 
-		await Assert.That(recorded[0]).IsEqualTo((uint)(expected.Count / 4));
-		await Assert.That(recorded.AsMemory(2, expected.Count)).IsEquivalentTo(expected, CollectionOrdering.Matching);
-		await TestUtils.AssertOutput(destination, destinationOffset, input);
-		await TestUtils.AssertOutput(source, sourceOffset, input);
+		return recorded[0] == (uint)(expected.Count / 4)
+			&& recorded.AsSpan(2, expected.Count).SequenceEqual(CollectionsMarshal.AsSpan(expected))
+			&& IsGuardedOutput(destination, destinationOffset, input)
+			&& IsGuardedOutput(source, sourceOffset, input);
+	}
+
+	// The bytes at offset match expected, and every byte around them is still the sentinel.
+	private static bool IsGuardedOutput(byte[] buffer, int offset, byte[] expected)
+	{
+		return buffer.AsSpan(offset, expected.Length).SequenceEqual(expected)
+			&& !buffer.AsSpan(0, offset).ContainsAnyExcept(TestUtils.DestinationSentinel)
+			&& !buffer.AsSpan(offset + expected.Length).ContainsAnyExcept(TestUtils.DestinationSentinel);
 	}
 
 	// Records each batch and copies it; the maximum width, in blocks, is the size of TWidth in bytes.

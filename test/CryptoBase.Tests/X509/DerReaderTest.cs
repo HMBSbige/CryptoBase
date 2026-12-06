@@ -9,17 +9,17 @@ public class DerReaderTest
 {
 	public static IEnumerable<Func<(string Case, byte[] Contents, bool Accepted)>> ObjectIdentifierLimits()
 	{
-		yield return () => ("63 subidentifiers, which are 64 arcs", Filled(63, 0x2A), true);
-		yield return () => ("64 subidentifiers, which are 65 arcs", Filled(64, 0x2A), false);
-		yield return () => ("a subidentifier of 128 bits", [0x2A, 0x83, .. Filled(17, 0xFF), 0x7F], true);
-		yield return () => ("a subidentifier of 129 bits", [0x2A, 0x84, .. Filled(17, 0xFF), 0x7F], false);
-		yield return () => ("a subidentifier of 21 octets", [0x2A, .. Filled(20, 0xFF), 0x7F], false);
-		yield return () => ("18 octets, the most read without AsnDecoder", Filled(18, 0x2A), true);
-		yield return () => ("19 octets", Filled(19, 0x2A), true);
-		yield return () => ("18 octets of one subidentifier", [.. Filled(17, 0xFF), 0x7F], true);
-		yield return () => ("no contents", [], false);
-		yield return () => ("a leading zero in a subidentifier", [0x2A, 0x80, 0x01], false);
-		yield return () => ("an incomplete last subidentifier", [0x2A, 0x81], false);
+		yield return static () => ("63 subidentifiers, which are 64 arcs", Filled(63, 0x2A), true);
+		yield return static () => ("64 subidentifiers, which are 65 arcs", Filled(64, 0x2A), false);
+		yield return static () => ("a subidentifier of 128 bits", [0x2A, 0x83, .. Filled(17, 0xFF), 0x7F], true);
+		yield return static () => ("a subidentifier of 129 bits", [0x2A, 0x84, .. Filled(17, 0xFF), 0x7F], false);
+		yield return static () => ("a subidentifier of 21 octets", [0x2A, .. Filled(20, 0xFF), 0x7F], false);
+		yield return static () => ("18 octets, the most read without AsnDecoder", Filled(18, 0x2A), true);
+		yield return static () => ("19 octets", Filled(19, 0x2A), true);
+		yield return static () => ("18 octets of one subidentifier", [.. Filled(17, 0xFF), 0x7F], true);
+		yield return static () => ("no contents", [], false);
+		yield return static () => ("a leading zero in a subidentifier", [0x2A, 0x80, 0x01], false);
+		yield return static () => ("an incomplete last subidentifier", [0x2A, 0x81], false);
 	}
 
 	[Test]

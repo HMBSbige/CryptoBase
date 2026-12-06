@@ -18,11 +18,14 @@ public class Ed448ScalarTest
 	public async Task ReduceWideMatchesBigInteger()
 	{
 		Random random = new(1);
-		List<BigInteger> values = [0, 1, L - 1, L, L + 1, 2 * L, 4 * L - 1, 4 * L, Two448 - 1, Two448, Two448 + 1, Two448 * L - 1, Two448 * L, (Two448 - 1) * L, Two912 - L, Two912 - 1];
-		values.AddRange([Two446 - 1, Two446, Two446 + 1, Two446 * L - 1, Two446 * L, Two446 * L + L - 1, 2 * L - 1, 2 * L + Two446]);
-		values.AddRange([(BigInteger.One << 470) - 1, BigInteger.One << 470, (BigInteger.One << 691) - 1, BigInteger.One << 691, Two912 - Two448, (Two448 - 1) * Two448, Two448 * Two448 - 1, (Two446 - 1) * (BigInteger.One << 24) + Two446 - 1]);
-		values.AddRange(Enumerable.Range(0, 300).Select(_ => RandomBelow(random, Two912)));
-		values.AddRange(Enumerable.Range(0, 200).Select(_ => PatternedValue(random, 15) % Two912));
+		List<BigInteger> values =
+		[
+			0, 1, L - 1, L, L + 1, 2 * L, 4 * L - 1, 4 * L, Two448 - 1, Two448, Two448 + 1, Two448 * L - 1, Two448 * L, (Two448 - 1) * L, Two912 - L, Two912 - 1,
+			Two446 - 1, Two446, Two446 + 1, Two446 * L - 1, Two446 * L, Two446 * L + L - 1, 2 * L - 1, 2 * L + Two446,
+			(BigInteger.One << 470) - 1, BigInteger.One << 470, (BigInteger.One << 691) - 1, BigInteger.One << 691, Two912 - Two448, (Two448 - 1) * Two448, Two448 * Two448 - 1, (Two446 - 1) * (BigInteger.One << 24) + Two446 - 1,
+			.. Enumerable.Range(0, 300).Select(_ => RandomBelow(random, Two912)),
+			.. Enumerable.Range(0, 200).Select(_ => PatternedValue(random, 15) % Two912)
+		];
 		List<string> failures = [];
 
 		foreach (BigInteger value in values)
@@ -43,9 +46,12 @@ public class Ed448ScalarTest
 	public async Task ToMontgomeryReducesAnyValue()
 	{
 		Random random = new(2);
-		List<BigInteger> values = [0, 1, L - 1, L, L + 1, 3 * L, 4 * L - 1, 4 * L, Two448 - L, Two448 - 1, BigInteger.One << 447, Two448 - 4];
-		values.AddRange(Enumerable.Range(0, 200).Select(_ => RandomBelow(random, Two448)));
-		values.AddRange(Enumerable.Range(0, 100).Select(_ => PatternedValue(random, 7)));
+		List<BigInteger> values =
+		[
+			0, 1, L - 1, L, L + 1, 3 * L, 4 * L - 1, 4 * L, Two448 - L, Two448 - 1, BigInteger.One << 447, Two448 - 4,
+			.. Enumerable.Range(0, 200).Select(_ => RandomBelow(random, Two448)),
+			.. Enumerable.Range(0, 100).Select(_ => PatternedValue(random, 7))
+		];
 		List<string> failures = [];
 
 		foreach (BigInteger value in values)

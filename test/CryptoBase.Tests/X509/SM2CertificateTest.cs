@@ -26,13 +26,13 @@ public class SM2CertificateTest
 
 	private static readonly DateTimeOffset ValidTime = new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-	private static Certificate Root => Read("sm2-root.pem");
+	private static Certificate Root => ReadCertificate("sm2-root.pem");
 
-	private static Certificate Intermediate => Read("sm2-intermediate.pem");
+	private static Certificate Intermediate => ReadCertificate("sm2-intermediate.pem");
 
-	private static Certificate Leaf => Read("sm2-leaf.pem");
+	private static Certificate Leaf => ReadCertificate("sm2-leaf.pem");
 
-	private static Certificate EmptyIdLeaf => Read("sm2-leaf-empty-id.pem");
+	private static Certificate EmptyIdLeaf => ReadCertificate("sm2-leaf-empty-id.pem");
 
 	[Test]
 	public async Task VerifiesTheChainFiles()
@@ -60,7 +60,7 @@ public class SM2CertificateTest
 			await Assert.That(leaf.VerifySignature(intermediateKey)).IsTrue();
 			await Assert.That(leaf.VerifySignature(rootKey)).IsFalse();
 			await Assert.That(leaf.VerifySignature(ecdsa)).IsFalse();
-			await Assert.That(Tamper(leaf).VerifySignature(intermediateKey)).IsFalse();
+			await Assert.That(Tampered(leaf).VerifySignature(intermediateKey)).IsFalse();
 		}
 	}
 
@@ -82,7 +82,7 @@ public class SM2CertificateTest
 	[Test]
 	public async Task VerifiesARootWithNullParameters()
 	{
-		Certificate root = Read("nrcac-root.pem");
+		Certificate root = ReadCertificate("nrcac-root.pem");
 		using ISignatureKey key = SignatureKey.ImportSubjectPublicKeyInfo(root.PublicKeyInfo.Encoded.Span);
 
 		using (Assert.Multiple())
@@ -92,7 +92,7 @@ public class SM2CertificateTest
 			await Assert.That(root.SignatureAlgorithm.TryGetSignatureAlgorithm(out SignatureAlgorithm algorithm) ? algorithm : default).IsEqualTo(SignatureAlgorithm.SM2SM3);
 			await Assert.That(key.GetType()).IsEqualTo(typeof(SM2Key));
 			await Assert.That(root.VerifySignature(key)).IsTrue();
-			await Assert.That(Tamper(root).VerifySignature(key)).IsFalse();
+			await Assert.That(Tampered(root).VerifySignature(key)).IsFalse();
 		}
 	}
 
@@ -103,7 +103,7 @@ public class SM2CertificateTest
 		Certificate intermediate = Intermediate;
 		Certificate leaf = Leaf;
 		Certificate emptyId = EmptyIdLeaf;
-		Certificate tampered = Tamper(leaf);
+		Certificate tampered = Tampered(leaf);
 
 		using (Assert.Multiple())
 		{
@@ -124,7 +124,7 @@ public class SM2CertificateTest
 		Certificate leaf = root.Issue(template);
 		Certificate withNull = Sign(template, root.Name, Sequence(Oid(SM2SM3Oid), [0x05, 0x00]), tbs => Sign(root.Key, SignatureAlgorithm.SM2SM3, tbs));
 		Certificate otherId = Sign(template, root.Name, AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.SM2SM3).Encoded.ToArray(), tbs => SignWithId((SM2Key)root.Key, tbs, "ALICE123@YAHOO.COM"));
-		Certificate tampered = Tamper(leaf);
+		Certificate tampered = Tampered(leaf);
 
 		using (Assert.Multiple())
 		{
@@ -202,18 +202,5 @@ public class SM2CertificateTest
 	{
 		byte[] signature = new byte[SM2Key.MaxSignatureLength];
 		return signature.AsSpan(0, key.Sign(message, signature, Encoding.ASCII.GetBytes(id))).ToArray();
-	}
-
-	// The certificate with the last byte of its signature changed.
-	private static Certificate Tamper(Certificate certificate)
-	{
-		byte[] encoded = certificate.Encoded.ToArray();
-		encoded[^1] ^= 0x01;
-		return Certificate.Decode(encoded);
-	}
-
-	private static Certificate Read(string file)
-	{
-		return Certificate.DecodePem(ReadResource(file));
 	}
 }

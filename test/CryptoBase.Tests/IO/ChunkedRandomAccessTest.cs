@@ -54,7 +54,7 @@ public class ChunkedRandomAccessTest
 			using (Assert.Multiple())
 			{
 				await Assert.That(read).IsEqualTo(expected);
-				await XtsTestUtils.AssertBytesEqual(buffer.AsSpan(index, read).ToArray(), plaintext.AsSpan((int)Math.Min(offset, MessageLength), expected).ToArray());
+				await AssertBytesEqual(buffer.AsSpan(index, read).ToArray(), plaintext.AsSpan((int)Math.Min(offset, MessageLength), expected).ToArray());
 				await Assert.That(buffer.AsMemory(0, index)).All(static value => value is DestinationSentinel);
 				await Assert.That(buffer.AsMemory(index + read)).All(static value => value is DestinationSentinel);
 			}
@@ -63,14 +63,14 @@ public class ChunkedRandomAccessTest
 
 	public static IEnumerable<Func<DamageCase>> UnauthenticLengths()
 	{
-		yield return () => new DamageCase("ends on a chunk boundary", static ciphertext => ciphertext.AsSpan(0, GetChunkOffset(3)).ToArray(), 0);
-		yield return () => new DamageCase("last chunk cut short", static ciphertext => ciphertext.AsSpan(0, ciphertext.Length - 1).ToArray(), 0);
-		yield return () => new DamageCase("cut inside a full chunk", static ciphertext => ciphertext.AsSpan(0, GetChunkOffset(2) + 8000).ToArray(), 0);
-		yield return () => new DamageCase("one byte appended", static ciphertext => [.. ciphertext, 0], 0);
-		yield return () => new DamageCase("last chunk modified", static ciphertext => Flip(ciphertext, ciphertext.Length - 1), 0);
-		yield return () => new DamageCase("header modified", static ciphertext => Flip(ciphertext, 0), 0);
-		yield return () => new DamageCase("shorter than a header", static ciphertext => ciphertext.AsSpan(0, HeaderSize - 1).ToArray(), 0);
-		yield return () => new DamageCase("header only", static ciphertext => ciphertext.AsSpan(0, HeaderSize).ToArray(), 0);
+		yield return static () => new DamageCase("ends on a chunk boundary", static ciphertext => ciphertext.AsSpan(0, GetChunkOffset(3)).ToArray(), 0);
+		yield return static () => new DamageCase("last chunk cut short", static ciphertext => ciphertext.AsSpan(0, ciphertext.Length - 1).ToArray(), 0);
+		yield return static () => new DamageCase("cut inside a full chunk", static ciphertext => ciphertext.AsSpan(0, GetChunkOffset(2) + 8000).ToArray(), 0);
+		yield return static () => new DamageCase("one byte appended", static ciphertext => [.. ciphertext, 0], 0);
+		yield return static () => new DamageCase("last chunk modified", static ciphertext => Flip(ciphertext, ciphertext.Length - 1), 0);
+		yield return static () => new DamageCase("header modified", static ciphertext => Flip(ciphertext, 0), 0);
+		yield return static () => new DamageCase("shorter than a header", static ciphertext => ciphertext.AsSpan(0, HeaderSize - 1).ToArray(), 0);
+		yield return static () => new DamageCase("header only", static ciphertext => ciphertext.AsSpan(0, HeaderSize).ToArray(), 0);
 	}
 
 	// Creation checks the header and authenticates the last chunk, so a truncated or extended message fails before any read.
@@ -87,7 +87,7 @@ public class ChunkedRandomAccessTest
 			foreach (bool useAsync in (bool[])[false, true])
 			{
 				using ChunkedStorage storage = new(kind, damaged, useAsync);
-				await Assert.That(() => (Task)storage.OpenAsync<Cobblestone128Cipher>(key, MessageContext, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
+				await Assert.That(Task () => storage.OpenAsync<Cobblestone128Cipher>(key, MessageContext, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
 				await Assert.That(storage.IsOpen).IsTrue();
 			}
 		}
@@ -102,10 +102,10 @@ public class ChunkedRandomAccessTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => (Task)storage.OpenAsync<Cobblestone128Cipher>(NewKey(), MessageContext, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
-			await Assert.That(() => (Task)storage.OpenAsync<Cobblestone128Cipher>(key, [], useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
-			await Assert.That(() => (Task)storage.OpenAsync<Cobblestone128Cipher>(key.AsSpan(1).ToArray(), MessageContext, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
-			await Assert.That(() => (Task)storage.OpenAsync<Cobblestone256Cipher>(key, MessageContext, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
+			await Assert.That(Task () => storage.OpenAsync<Cobblestone128Cipher>(NewKey(), MessageContext, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
+			await Assert.That(Task () => storage.OpenAsync<Cobblestone128Cipher>(key, [], useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
+			await Assert.That(Task () => storage.OpenAsync<Cobblestone128Cipher>(key.AsSpan(1).ToArray(), MessageContext, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
+			await Assert.That(Task () => storage.OpenAsync<Cobblestone256Cipher>(key, MessageContext, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
 		}
 	}
 
@@ -131,7 +131,7 @@ public class ChunkedRandomAccessTest
 		{
 			byte[] buffer = new byte[count];
 			int read = await ReadAsync(access, buffer, offset, useAsync);
-			await XtsTestUtils.AssertBytesEqual(buffer.AsSpan(0, read).ToArray(), plaintext.AsSpan((int)offset, (int)Math.Min(count, MessageLength - offset)).ToArray());
+			await AssertBytesEqual(buffer.AsSpan(0, read).ToArray(), plaintext.AsSpan((int)offset, (int)Math.Min(count, MessageLength - offset)).ToArray());
 		}
 	}
 
@@ -168,7 +168,7 @@ public class ChunkedRandomAccessTest
 
 		byte[] tail = new byte[100];
 		await Assert.That(await ReadAsync(access, tail, 3 * ChunkSize, useAsync)).IsEqualTo(100);
-		await XtsTestUtils.AssertBytesEqual(tail, plaintext.AsSpan(3 * ChunkSize).ToArray());
+		await AssertBytesEqual(tail, plaintext.AsSpan(3 * ChunkSize).ToArray());
 		await Assert.That(() => ReadAsync(access, new byte[10], 0, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
 	}
 
@@ -181,7 +181,7 @@ public class ChunkedRandomAccessTest
 
 		using (ChunkedStorage damaged = new(kind, Flip(ciphertext, ciphertext.Length - 1), false))
 		{
-			await Assert.That(() => (Task)damaged.OpenAsync<LimitedChunkCipher>(key, MessageContext, false, leaveOpen)).ThrowsExactly<AuthenticationTagMismatchException>();
+			await Assert.That(Task () => damaged.OpenAsync<LimitedChunkCipher>(key, MessageContext, false, leaveOpen)).ThrowsExactly<AuthenticationTagMismatchException>();
 			await Assert.That(LimitedChunkCipher.GetLiveInstances(key)).IsZero();
 			await Assert.That(damaged.IsOpen).IsTrue();
 		}
@@ -228,9 +228,9 @@ public class ChunkedRandomAccessTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(() => ChunkedRandomAccess.Create<Cobblestone128Cipher>((SafeFileHandle)null!, key)).ThrowsExactly<ArgumentNullException>().WithParameterName("handle");
-			await Assert.That(() => (Task)ChunkedRandomAccess.CreateAsync<Cobblestone128Cipher>((SafeFileHandle)null!, key)).ThrowsExactly<ArgumentNullException>().WithParameterName("handle");
+			await Assert.That(Task () => ChunkedRandomAccess.CreateAsync<Cobblestone128Cipher>((SafeFileHandle)null!, key)).ThrowsExactly<ArgumentNullException>().WithParameterName("handle");
 			await Assert.That(() => ChunkedRandomAccess.Create<Cobblestone128Cipher>((Stream)null!, key)).ThrowsExactly<ArgumentNullException>().WithParameterName("inner");
-			await Assert.That(() => (Task)ChunkedRandomAccess.CreateAsync<Cobblestone128Cipher>((Stream)null!, key)).ThrowsExactly<ArgumentNullException>().WithParameterName("inner");
+			await Assert.That(Task () => ChunkedRandomAccess.CreateAsync<Cobblestone128Cipher>((Stream)null!, key)).ThrowsExactly<ArgumentNullException>().WithParameterName("inner");
 			await Assert.That(() => ChunkedRandomAccess.Create<Cobblestone128Cipher>(unseekable, key)).ThrowsExactly<ArgumentException>().WithParameterName("inner");
 			await Assert.That(() => ChunkedRandomAccess.Create<Cobblestone128Cipher>(new WriteOnlyMemoryStream(), key)).ThrowsExactly<ArgumentException>().WithParameterName("inner");
 		}

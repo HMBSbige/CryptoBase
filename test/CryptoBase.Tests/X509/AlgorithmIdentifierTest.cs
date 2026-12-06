@@ -1,4 +1,5 @@
 using CryptoBase.Abstractions.Signatures;
+using CryptoBase.Tests.Rsa;
 using CryptoBase.Tests.Signatures.Ecdsa;
 using CryptoBase.X509;
 using System.Security.Cryptography;
@@ -113,11 +114,11 @@ public class AlgorithmIdentifierTest
 	[Test]
 	public async Task RsaIdentifiersOfTheBclMatch()
 	{
-		using RSA key = CreateRsa();
+		using RSA key = RsaTestUtils.CreateBclKey();
 
 		using (Assert.Multiple())
 		{
-			foreach (SignatureAlgorithm algorithm in RsaAlgorithms)
+			foreach (SignatureAlgorithm algorithm in RsaTestUtils.Algorithms)
 			{
 				using X509Certificate2 certificate = BclSelfSigned(key, algorithm);
 				await Assert.That(Certificate.Decode(certificate.RawData).SignatureAlgorithm.TryGetSignatureAlgorithm(out SignatureAlgorithm mapped) ? mapped : default).IsEqualTo(algorithm);
@@ -207,7 +208,7 @@ public class AlgorithmIdentifierTest
 	[Test]
 	public async Task OtherAlgorithmsAreNotSupported()
 	{
-		IEnumerable<SignatureAlgorithm> mapped = [.. Mapped.Select(static mapped => mapped.Algorithm), .. RsaAlgorithms];
+		IEnumerable<SignatureAlgorithm> mapped = [.. Mapped.Select(static mapped => mapped.Algorithm), .. RsaTestUtils.Algorithms];
 
 		using (Assert.Multiple())
 		{
@@ -273,7 +274,7 @@ public class AlgorithmIdentifierTest
 	// The algorithm that an encoded AlgorithmIdentifier names, as the signature algorithm of a certificate, or 0.
 	private static SignatureAlgorithm MappedAlgorithm(byte[] encoded)
 	{
-		AlgorithmIdentifier identifier = Certificate.Decode((new CertificateParts() with { InnerSignature = encoded, OuterSignature = encoded }).Encode()).SignatureAlgorithm;
+		AlgorithmIdentifier identifier = Certificate.Decode(new CertificateParts { InnerSignature = encoded, OuterSignature = encoded }.Encode()).SignatureAlgorithm;
 		return identifier.TryGetSignatureAlgorithm(out SignatureAlgorithm algorithm) ? algorithm : 0;
 	}
 }

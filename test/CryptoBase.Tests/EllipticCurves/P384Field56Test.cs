@@ -35,7 +35,11 @@ internal sealed class P384Field56Test() : ECFieldTest<P384Curve, P384Field56, P3
 			foreach (P384Field56 y in rights)
 			{
 				P384Field56.Multiply(in x, in y, out P384Field56 product);
-				CheckProduct(failures, $"Multiply {ShowLimbs(x)}, {ShowLimbs(y)}", product, ValueOf(x), ValueOf(y), false);
+
+				if (!IsProduct(product, ValueOf(x), ValueOf(y), false))
+				{
+					failures.Add($"Multiply {ShowLimbs(x)}, {ShowLimbs(y)} gave {ShowLimbs(product)}");
+				}
 			}
 		}
 
@@ -60,7 +64,11 @@ internal sealed class P384Field56Test() : ECFieldTest<P384Curve, P384Field56, P3
 		foreach (P384Field56 x in values)
 		{
 			P384Field56.Square(in x, out P384Field56 square);
-			CheckProduct(failures, $"Square {ShowLimbs(x)}", square, ValueOf(x), ValueOf(x), false);
+
+			if (!IsProduct(square, ValueOf(x), ValueOf(x), false))
+			{
+				failures.Add($"Square {ShowLimbs(x)} gave {ShowLimbs(square)}");
+			}
 		}
 
 		await Assert.That(failures).IsEmpty();
@@ -110,29 +118,21 @@ internal sealed class P384Field56Test() : ECFieldTest<P384Curve, P384Field56, P3
 	}
 
 	// Multiply leaves limbs 0 to 5 below 2^56 and the value below x·y/2^392 + p, so limb 6 below 2^48 + 2^45 for inputs of the form.
-	private protected override void CheckProduct(List<string> failures, string operation, in P384Field56 actual, BigInteger x, BigInteger y)
+	private protected override bool IsProduct(in P384Field56 actual, BigInteger x, BigInteger y)
 	{
-		CheckProduct(failures, operation, actual, x, y, true);
-	}
-
-	private void CheckProduct(List<string> failures, string operation, in P384Field56 actual, BigInteger x, BigInteger y, bool inForm)
-	{
-		BigInteger value = ValueOf(actual);
-
-		if (Mod(value) != Mod(x * y * RInverse) || value * R >= x * y + P * R || !IsInForm(actual, Low, inForm ? (1UL << 48) + (1UL << 45) : ulong.MaxValue))
-		{
-			failures.Add($"{operation} gave {ShowLimbs(actual)}, expected {Mod(x * y * RInverse):X}");
-		}
+		return IsProduct(actual, x, y, true);
 	}
 
 	// WeakReduce leaves limbs 0 to 5 below 2^56 and the value below 2^384 + 2^342.
-	private protected override void CheckReduced(List<string> failures, string operation, in P384Field56 actual, BigInteger expected)
+	private protected override bool IsReduced(in P384Field56 actual, BigInteger expected)
 	{
 		BigInteger value = ValueOf(actual);
+		return Mod(value) == Mod(expected) && value < ReducedBound && IsInForm(actual, Low, (1UL << 48) + (1UL << 6) + 1);
+	}
 
-		if (Mod(value) != Mod(expected) || value >= ReducedBound || !IsInForm(actual, Low, (1UL << 48) + (1UL << 6) + 1))
-		{
-			failures.Add($"{operation} gave {ShowLimbs(actual)}, expected {Mod(expected):X}");
-		}
+	private bool IsProduct(in P384Field56 actual, BigInteger x, BigInteger y, bool inForm)
+	{
+		BigInteger value = ValueOf(actual);
+		return Mod(value) == Mod(x * y * RInverse) && value * R < x * y + P * R && IsInForm(actual, Low, inForm ? (1UL << 48) + (1UL << 45) : ulong.MaxValue);
 	}
 }

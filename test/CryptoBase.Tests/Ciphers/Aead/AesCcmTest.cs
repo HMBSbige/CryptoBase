@@ -28,11 +28,11 @@ public class AesCcmTest
 	[Test]
 	public async Task ReferenceMatchesSp80038CLongAssociatedData()
 	{
-		byte[] key = Convert.FromHexString(@"404142434445464748494a4b4c4d4e4f");
-		byte[] nonce = Convert.FromHexString(@"101112131415161718191a1b1c");
+		byte[] key = Convert.FromHexString("404142434445464748494a4b4c4d4e4f");
+		byte[] nonce = Convert.FromHexString("101112131415161718191a1b1c");
 		byte[] associatedData = new byte[1 << 16];
-		byte[] plaintext = Convert.FromHexString(@"202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f");
-		byte[] expectedTag = Convert.FromHexString(@"b4ac6bec93e8598e7f0dadbcea5b");
+		byte[] plaintext = Convert.FromHexString("202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f");
+		byte[] expectedTag = Convert.FromHexString("b4ac6bec93e8598e7f0dadbcea5b");
 
 		for (int i = 0; i < associatedData.Length; ++i)
 		{
@@ -40,7 +40,7 @@ public class AesCcmTest
 		}
 
 		(byte[] ciphertext, byte[] tag) = EncryptReference(key, nonce, plaintext, associatedData, expectedTag.Length);
-		await Assert.That(ciphertext).IsEquivalentTo(Convert.FromHexString(@"69915dad1e84c6376a68c2967e4dab615ae0fd1faec44cc484828529463ccf72"), CollectionOrdering.Matching);
+		await Assert.That(ciphertext).IsEquivalentTo(Convert.FromHexString("69915dad1e84c6376a68c2967e4dab615ae0fd1faec44cc484828529463ccf72"), CollectionOrdering.Matching);
 		await Assert.That(tag).IsEquivalentTo(expectedTag, CollectionOrdering.Matching);
 	}
 
@@ -98,7 +98,8 @@ public class AesCcmTest
 
 		// The final partial block uses counter 2^20, which must not carry into the nonce.
 		const int finalOffset = MaxMessageLength & -16;
-		byte[] finalKeyStream = EncryptBlocks(key, [2, .. nonce, 0x10, 0x00, 0x00]);
+		using BclAes aes = CreateBclAes(key);
+		byte[] finalKeyStream = aes.EncryptEcb([2, .. nonce, 0x10, 0x00, 0x00], PaddingMode.None);
 		byte[] expectedFinalBlock = new byte[MaxMessageLength - finalOffset];
 
 		for (int i = 0; i < expectedFinalBlock.Length; ++i)
@@ -122,14 +123,15 @@ public class AesCcmTest
 
 	internal static (byte[] Ciphertext, byte[] Tag) EncryptReference(byte[] key, byte[] nonce, byte[] plaintext, byte[] associatedData, int tagLength = 16)
 	{
-		return CcmReference.Encrypt(blocks => EncryptBlocks(key, blocks), nonce, plaintext, associatedData, tagLength);
+		using BclAes aes = CreateBclAes(key);
+		return CcmReference.Encrypt(blocks => aes.EncryptEcb(blocks, PaddingMode.None), nonce, plaintext, associatedData, tagLength);
 	}
 
-	private static byte[] EncryptBlocks(byte[] key, byte[] blocks)
+	private static BclAes CreateBclAes(byte[] key)
 	{
-		using BclAes aes = BclAes.Create();
+		BclAes aes = BclAes.Create();
 		aes.Key = key;
-		return aes.EncryptEcb(blocks, PaddingMode.None);
+		return aes;
 	}
 
 	private static (byte[] Ciphertext, byte[] Tag) EncryptBcl(byte[] key, byte[] nonce, byte[] plaintext)

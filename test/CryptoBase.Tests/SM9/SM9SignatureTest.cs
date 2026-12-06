@@ -3,7 +3,7 @@ using CryptoBase.SM9;
 using CryptoBase.Tests.EllipticCurves;
 using CryptoBase.Tests.EllipticCurves.SM9;
 using System.Numerics;
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using static CryptoBase.Tests.EllipticCurves.SM9.SM9Reference;
 using static CryptoBase.Tests.SM9.SM9TestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -362,26 +362,25 @@ public class SM9SignatureTest
 	{
 		using SM9SignatureMasterKey master = SM9SignatureMasterKey.GenerateKey();
 		SM9SignatureKey key = master.ExtractKey("Alice"u8);
-		object privateKey = typeof(SM9SignatureKey).GetField("_privateKey", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(key)!;
-		FieldInfo tableField = typeof(SM9G1FixedBase).GetField("_table", BindingFlags.NonPublic | BindingFlags.Instance)!;
+		SM9G1FixedBase privateKey = PrivateKeyOf(key);
 
-		while (tableField.GetValue(privateKey) is null)
+		while (TableOf(privateKey) is null)
 		{
 			_ = Sign(key, [1]);
 		}
 
-		SM9BaseTable<SM9Fp> table = (SM9BaseTable<SM9Fp>)tableField.GetValue(privateKey)!;
+		SM9BaseTable<SM9Fp> table = TableOf(privateKey)!;
 		bool filled = !table.Entries.ToArray().All(static entry => IsZero(in entry));
 		key.Dispose();
 		key.Dispose();
-		SM9AffinePoint<SM9Fp> stored = (SM9AffinePoint<SM9Fp>)typeof(SM9G1FixedBase).GetField("_point", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(privateKey)!;
+		SM9AffinePoint<SM9Fp> stored = privateKey.Point;
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(filled).IsTrue();
 			await Assert.That(IsZero(in stored)).IsTrue();
-			await Assert.That(table.Entries.ToArray().All(static entry => IsZero(in entry))).IsTrue();
-			await Assert.That(tableField.GetValue(privateKey)).IsNull();
+			await Assert.That(table.Entries.ToArray()).All(static entry => IsZero(in entry));
+			await Assert.That(TableOf(privateKey)).IsNull();
 			await Assert.That(() => key.Sign([], new byte[97])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.SignDer([], new byte[104])).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.ExportPrivateKey(new byte[65])).ThrowsExactly<ObjectDisposedException>();
@@ -394,4 +393,10 @@ public class SM9SignatureTest
 		_ = key.Sign(message, additionalData, signature, false);
 		return signature;
 	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_privateKey")]
+	private static extern ref SM9G1FixedBase PrivateKeyOf(SM9SignatureKey key);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_table")]
+	private static extern ref SM9BaseTable<SM9Fp>? TableOf(SM9G1FixedBase key);
 }

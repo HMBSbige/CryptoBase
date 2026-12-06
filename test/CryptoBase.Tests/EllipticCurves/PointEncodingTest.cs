@@ -8,7 +8,7 @@ public class PointEncodingTest
 	private const int RandomCount = 16;
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task EncodeWritesTheUncompressedForm(CurveCase curve)
 	{
 		List<string> failures = [];
@@ -25,7 +25,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task DecodeReadsEveryPointOfTheCurve(CurveCase curve)
 	{
 		List<string> failures = [];
@@ -42,7 +42,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task DecodeRejectsEverythingElse(CurveCase curve)
 	{
 		List<string> failures = [];
@@ -59,7 +59,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ExportXWritesTheAffineX(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -78,7 +78,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ReduceXTakesTheAffineXModN(CurveCase curve)
 	{
 		ECReference reference = curve.Reference;
@@ -99,7 +99,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task ImportScalarTakesOneToNMinusOne(CurveCase curve)
 	{
 		BigInteger n = curve.Order;

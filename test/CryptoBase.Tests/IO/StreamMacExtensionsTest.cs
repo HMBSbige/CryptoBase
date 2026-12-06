@@ -153,24 +153,6 @@ public class StreamMacExtensionsTest
 	}
 
 	[Test]
-	public async Task AppendAsyncHonorsPreCanceledTokenBeforeReading()
-	{
-		using HmacSha256 mac = HmacSha256.Create(Key);
-		using MemoryStream stream = new(CreateDeterministicSource(257), false);
-		using CancellationTokenSource cancellation = new();
-		cancellation.Cancel();
-
-		OperationCanceledException exception = (await Assert.That(() => mac.AppendAsync(stream, cancellation.Token).AsTask()).Throws<OperationCanceledException>())!;
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(exception.CancellationToken).IsEqualTo(cancellation.Token);
-			await Assert.That(stream.Position).IsZero();
-			await AssertCurrentMac(mac, HMACSHA256.HashData(Key, ReadOnlySpan<byte>.Empty));
-		}
-	}
-
-	[Test]
 	[MatrixDataSource]
 	public async Task MacDataDisposesTheInstance([Matrix] bool readFails, [Matrix] bool useAsync)
 	{
@@ -205,27 +187,6 @@ public class StreamMacExtensionsTest
 			await Assert.That(created).All(static mac => mac.IsDisposed);
 			await Assert.That(destination.All(static value => value is DestinationSentinel)).IsEqualTo(readFails);
 		}
-	}
-
-	[Test]
-	[MatrixDataSource]
-	public async Task AppendMixesWithSpanAppend([Matrix] bool useAsync)
-	{
-		const int startOffset = 5;
-		byte[] header = CreateDeterministicSource(19);
-		byte[] body = CreateDeterministicSource(4096 * 2 + 33);
-		byte[] trailer = CreateDeterministicSource(7);
-		byte[] expected = HMACSHA256.HashData(Key, Concat(Concat(header, body.AsSpan(startOffset)), trailer));
-		using HmacSha256 mac = HmacSha256.Create(Key);
-		using MemoryStream stream = new LimitedReadMemoryStream(body, 1000);
-		stream.Position = startOffset;
-
-		mac.Append(header);
-		await AppendAsync(mac, stream, useAsync);
-		mac.Append(trailer);
-
-		await AssertCurrentMac(mac, expected);
-		await Assert.That(stream.Position).IsEqualTo(stream.Length);
 	}
 
 	[Test]
@@ -313,20 +274,6 @@ public class StreamMacExtensionsTest
 		}
 
 		await Assert.That(stream.Position).IsEqualTo(position);
-	}
-
-	[Test]
-	[MatrixDataSource]
-	public async Task AppendOfEmptyStreamLeavesMacUnchanged([Matrix(AppendSourceKind.NullStream, AppendSourceKind.EmptyStream, AppendSourceKind.StreamAtEnd)] AppendSourceKind kind, [Matrix] bool useAsync)
-	{
-		byte[] source = CreateDeterministicSource(37);
-		using HmacSha256 mac = HmacSha256.Create(Key);
-		using Stream stream = AppendSources.Create(kind);
-
-		mac.Append(source);
-		await AppendAsync(mac, stream, useAsync);
-
-		await AssertCurrentMac(mac, HMACSHA256.HashData(Key, source));
 	}
 
 	private static async Task AppendAsync<TAlgorithm>(TAlgorithm mac, Stream stream, bool useAsync) where TAlgorithm : class, IMacAlgorithm<TAlgorithm>

@@ -3,7 +3,7 @@ using CryptoBase.SM9;
 using CryptoBase.Tests.EllipticCurves;
 using CryptoBase.Tests.EllipticCurves.SM9;
 using System.Numerics;
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using static CryptoBase.Tests.EllipticCurves.SM9.SM9Reference;
 using static CryptoBase.Tests.SM9.SM9TestUtils;
 using static CryptoBase.Tests.TestUtils;
@@ -153,7 +153,7 @@ public class SM9EncryptionTest
 			Cipher([0x02, 0x01, 0x00], [0x03, 0x42, 0x01, .. c1], Tlv(0x04, c3), Tlv(0x04, c2)), Cipher([0x02, 0x01, 0x00], BitString(c1.AsSpan(1).ToArray()), Tlv(0x04, c3), Tlv(0x04, c2)),
 			Cipher([0x02, 0x01, 0x00], BitString([0x02, .. c1.AsSpan(1, 32)]), Tlv(0x04, c3), Tlv(0x04, c2)), Cipher([0x02, 0x01, 0x00], Tlv(0x04, c1), Tlv(0x04, c3), Tlv(0x04, c2)),
 			Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3.AsSpan(1).ToArray()), Tlv(0x04, c2)), Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, [.. c3, 0]), Tlv(0x04, c2)),
-			Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3), Tlv(0x04, [])), Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3)), Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3), Tlv(0x04, c2), [0x05, 0x00]),
+			Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3), Tlv(0x04)), Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3)), Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3), Tlv(0x04, c2), [0x05, 0x00]),
 			Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c2), Tlv(0x04, c3)), Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3), [0x04, 0x81, (byte)c2.Length, .. c2]),
 			[0x30, 0x81, (byte)(valid.Length - 2), .. valid.AsSpan(2)], [0x30, 0x80, .. valid.AsSpan(2), 0x00, 0x00], Cipher([0x02, 0x01, 0x00], BitString(c1), Tlv(0x04, c3), [0x24, (byte)(c2.Length + 2), .. Tlv(0x04, c2)]),
 		];
@@ -353,10 +353,10 @@ public class SM9EncryptionTest
 			await Assert.That(SM9EncryptionMasterKey.GetCiphertextLength(1)).IsEqualTo(97);
 			await Assert.That(SM9EncryptionMasterKey.GetDerCiphertextLength(1)).IsEqualTo(110);
 			await Assert.That(SM9EncryptionMasterKey.GetDerCiphertextLength(128)).IsEqualTo(239);
-			await Assert.That(() => SM9EncryptionMasterKey.GetCiphertextLength(0)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => SM9EncryptionMasterKey.GetCiphertextLength(int.MaxValue - 95)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => SM9EncryptionMasterKey.GetDerCiphertextLength(0)).Throws<ArgumentOutOfRangeException>();
-			await Assert.That(() => SM9EncryptionMasterKey.GetDerCiphertextLength(int.MaxValue)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => SM9EncryptionMasterKey.GetCiphertextLength(0)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => SM9EncryptionMasterKey.GetCiphertextLength(int.MaxValue - 95)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => SM9EncryptionMasterKey.GetDerCiphertextLength(0)).Throws<ArgumentOutOfRangeException>();
+			await Assert.That(static () => SM9EncryptionMasterKey.GetDerCiphertextLength(int.MaxValue)).Throws<ArgumentOutOfRangeException>();
 			await Assert.That(() => master.Encrypt([], new byte[96], Bob)).Throws<ArgumentException>().WithParameterName("plaintext");
 			await Assert.That(() => master.EncryptDer([], new byte[200], Bob)).Throws<ArgumentException>().WithParameterName("plaintext");
 			await Assert.That(() => master.Encrypt([1], new byte[96], Bob)).Throws<ArgumentException>().WithParameterName("destination");
@@ -428,12 +428,11 @@ public class SM9EncryptionTest
 		SM9EncryptionKey key = master.ExtractKey(Bob);
 		byte[] ciphertext = Encrypt(master, [1], Bob);
 		_ = Decrypt(key, ciphertext);
-		object privateKey = typeof(SM9EncryptionKey).GetField("_key", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(key)!;
-		object lines = typeof(SM9G2PrivateKey).GetField("_lines", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(privateKey)!;
-		SM9PrecomputedLine[] stored = (SM9PrecomputedLine[])typeof(SM9PairingLines).GetField("_lines", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lines)!;
+		SM9G2PrivateKey privateKey = PrivateKeyOf(key);
+		SM9PrecomputedLine[] stored = SM9EllipticCurveTestUtils.LinesOf(PairingLinesOf(privateKey)!);
 		key.Dispose();
 		key.Dispose();
-		SM9AffinePoint<SM9Fp2> point = (SM9AffinePoint<SM9Fp2>)typeof(SM9G2PrivateKey).GetField("_point", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(privateKey)!;
+		SM9AffinePoint<SM9Fp2> point = privateKey.Point;
 
 		using (Assert.Multiple())
 		{
@@ -483,4 +482,10 @@ public class SM9EncryptionTest
 	{
 		return Sequence(contents);
 	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_key")]
+	private static extern ref SM9G2PrivateKey PrivateKeyOf(SM9EncryptionKey key);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_lines")]
+	private static extern ref SM9PairingLines? PairingLinesOf(SM9G2PrivateKey key);
 }

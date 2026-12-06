@@ -10,7 +10,6 @@ namespace CryptoBase.Tests.X509;
 // The basic constraints and extended key usage extensions (RFC 5280, Sec. 4.2.1.9 and 4.2.1.12), which certification path validation reads.
 public class PathValidationExtensionTest
 {
-	private const string BasicConstraintsOid = "2.5.29.19";
 	private const string ExtendedKeyUsageOid = "2.5.29.37";
 
 	[Test]
@@ -35,17 +34,17 @@ public class PathValidationExtensionTest
 	public static IEnumerable<Func<(string Case, byte[] Value, bool? CertificateAuthority, int? PathLengthConstraint)>> BasicConstraintsCases()
 	{
 		// A path length constraint without cA, which CAs must not issue, is left to the validator.
-		yield return () => ("path length without cA", Sequence([0x02, 0x01, 0x03]), false, 3);
-		yield return () => ("path length of 2^31", Sequence(Tlv(0x01, [0xFF]), [0x02, 0x05, 0x00, 0x80, 0x00, 0x00, 0x00]), true, int.MaxValue);
-		yield return () => ("path length of 2^64", Sequence(Tlv(0x01, [0xFF]), [0x02, 0x09, 0x01, 0, 0, 0, 0, 0, 0, 0, 0]), true, int.MaxValue);
-		yield return () => ("cA encoded as FALSE", Sequence([0x01, 0x01, 0x00]), null, null);
-		yield return () => ("cA as a BER TRUE", Sequence([0x01, 0x01, 0x01]), null, null);
-		yield return () => ("negative path length", Sequence(Tlv(0x01, [0xFF]), [0x02, 0x01, 0xFF]), null, null);
-		yield return () => ("path length with a redundant leading byte", Sequence(Tlv(0x01, [0xFF]), [0x02, 0x02, 0x00, 0x01]), null, null);
-		yield return () => ("fields out of order", Sequence([0x02, 0x01, 0x01], Tlv(0x01, [0xFF])), null, null);
-		yield return () => ("field after the path length", Sequence([0x02, 0x01, 0x01], [0x05, 0x00]), null, null);
-		yield return () => ("trailing byte", [.. Sequence(), 0x00], null, null);
-		yield return () => ("not a SEQUENCE", [0x05, 0x00], null, null);
+		yield return static () => ("path length without cA", Sequence([0x02, 0x01, 0x03]), false, 3);
+		yield return static () => ("path length of 2^31", Sequence(Tlv(0x01, [0xFF]), [0x02, 0x05, 0x00, 0x80, 0x00, 0x00, 0x00]), true, int.MaxValue);
+		yield return static () => ("path length of 2^64", Sequence(Tlv(0x01, [0xFF]), [0x02, 0x09, 0x01, 0, 0, 0, 0, 0, 0, 0, 0]), true, int.MaxValue);
+		yield return static () => ("cA encoded as FALSE", Sequence([0x01, 0x01, 0x00]), null, null);
+		yield return static () => ("cA as a BER TRUE", Sequence([0x01, 0x01, 0x01]), null, null);
+		yield return static () => ("negative path length", Sequence(Tlv(0x01, [0xFF]), [0x02, 0x01, 0xFF]), null, null);
+		yield return static () => ("path length with a redundant leading byte", Sequence(Tlv(0x01, [0xFF]), [0x02, 0x02, 0x00, 0x01]), null, null);
+		yield return static () => ("fields out of order", Sequence([0x02, 0x01, 0x01], Tlv(0x01, [0xFF])), null, null);
+		yield return static () => ("field after the path length", Sequence([0x02, 0x01, 0x01], [0x05, 0x00]), null, null);
+		yield return static () => ("trailing byte", [.. Sequence(), 0x00], null, null);
+		yield return static () => ("not a SEQUENCE", [0x05, 0x00], null, null);
 	}
 
 	[Test]
@@ -56,7 +55,7 @@ public class PathValidationExtensionTest
 
 		if (certificateAuthority is null)
 		{
-			await Assert.That(() => certificate.GetBasicConstraints()).ThrowsExactly<CryptographicException>().Because(@case);
+			await Assert.That(certificate.GetBasicConstraints).ThrowsExactly<CryptographicException>().Because(@case);
 			return;
 		}
 
@@ -71,15 +70,15 @@ public class PathValidationExtensionTest
 
 	public static IEnumerable<Func<(string Case, byte[] Contents, int Expected)>> PathLimits()
 	{
-		yield return () => ("0", [0x00], 0);
-		yield return () => ("127", [0x7F], 127);
-		yield return () => ("128", [0x00, 0x80], 128);
-		yield return () => ("255", [0x00, 0xFF], 255);
-		yield return () => ("256", [0x01, 0x00], 256);
-		yield return () => ("2^31 - 2", [0x7F, 0xFF, 0xFF, 0xFE], int.MaxValue - 1);
-		yield return () => ("2^31 - 1", [0x7F, 0xFF, 0xFF, 0xFF], int.MaxValue);
-		yield return () => ("2^31", [0x00, 0x80, 0x00, 0x00, 0x00], int.MaxValue);
-		yield return () => ("2^64", [0x01, 0, 0, 0, 0, 0, 0, 0, 0], int.MaxValue);
+		yield return static () => ("0", [0x00], 0);
+		yield return static () => ("127", [0x7F], 127);
+		yield return static () => ("128", [0x00, 0x80], 128);
+		yield return static () => ("255", [0x00, 0xFF], 255);
+		yield return static () => ("256", [0x01, 0x00], 256);
+		yield return static () => ("2^31 - 2", [0x7F, 0xFF, 0xFF, 0xFE], int.MaxValue - 1);
+		yield return static () => ("2^31 - 1", [0x7F, 0xFF, 0xFF, 0xFF], int.MaxValue);
+		yield return static () => ("2^31", [0x00, 0x80, 0x00, 0x00, 0x00], int.MaxValue);
+		yield return static () => ("2^64", [0x01, 0, 0, 0, 0, 0, 0, 0, 0], int.MaxValue);
 	}
 
 	[Test]
@@ -99,10 +98,10 @@ public class PathValidationExtensionTest
 
 	public static IEnumerable<Func<(string Case, byte[] Contents)>> NegativePathLimits()
 	{
-		yield return () => ("-1", [0xFF]);
-		yield return () => ("-128", [0x80]);
-		yield return () => ("-2^31", [0x80, 0x00, 0x00, 0x00]);
-		yield return () => ("-2^63", [0x80, 0, 0, 0, 0, 0, 0, 0]);
+		yield return static () => ("-1", [0xFF]);
+		yield return static () => ("-128", [0x80]);
+		yield return static () => ("-2^31", [0x80, 0x00, 0x00, 0x00]);
+		yield return static () => ("-2^63", [0x80, 0, 0, 0, 0, 0, 0, 0]);
 	}
 
 	[Test]
@@ -151,10 +150,10 @@ public class PathValidationExtensionTest
 
 	public static IEnumerable<Func<(string Case, byte[] Value)>> MalformedExtendedKeyUsages()
 	{
-		yield return () => ("no purposes", Sequence());
-		yield return () => ("a purpose that is not an OBJECT IDENTIFIER", Sequence(Oid(ServerAuthenticationOid), [0x05, 0x00]));
-		yield return () => ("trailing byte", [.. Sequence(Oid(ServerAuthenticationOid)), 0x00]);
-		yield return () => ("SET instead of SEQUENCE", Tlv(0x31, Oid(ServerAuthenticationOid)));
+		yield return static () => ("no purposes", Sequence());
+		yield return static () => ("a purpose that is not an OBJECT IDENTIFIER", Sequence(Oid(ServerAuthenticationOid), [0x05, 0x00]));
+		yield return static () => ("trailing byte", [.. Sequence(Oid(ServerAuthenticationOid)), 0x00]);
+		yield return static () => ("SET instead of SEQUENCE", Tlv(0x31, Oid(ServerAuthenticationOid)));
 	}
 
 	[Test]

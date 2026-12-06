@@ -10,7 +10,7 @@ public class ECKeyBclTest
 	private static readonly byte[] Message = "message"u8.ToArray();
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task PlatformPrivateKeysGiveTheSamePublicKeys(CurveCase curve)
 	{
 		SkipUnlessSupported(curve);
@@ -30,7 +30,7 @@ public class ECKeyBclTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task SharedSecretsMatchThePlatform(CurveCase curve)
 	{
 		SkipUnlessSupported(curve, true);
@@ -54,7 +54,7 @@ public class ECKeyBclTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
 	public async Task PlatformTakesGeneratedKeys(CurveCase curve)
 	{
 		SkipUnlessSupported(curve, true);

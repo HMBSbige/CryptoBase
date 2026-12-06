@@ -35,9 +35,7 @@ public class Field448x4Test
 	public async Task EveryFieldIsListed()
 	{
 		SkipUnlessJit();
-		Type[] implementations = typeof(IField448x4<>).Assembly.GetTypes().Where(static type => type is { IsInterface: false, IsAbstract: false } && type.GetInterfaces().Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IField448x4<>))).ToArray();
-
-		await Assert.That(Field448VectorCase.All().Select(static field => field.FieldType)).IsEquivalentTo(implementations);
+		await Assert.That(Field448VectorCase.All().Select(static field => field.FieldType)).IsEquivalentTo(ImplementationsOf(typeof(IField448x4<>)));
 	}
 
 	[Test]
@@ -146,13 +144,6 @@ public class Field448x4Test
 		return states;
 	}
 
-	private static BigInteger RandomBelow(Random random, BigInteger bound)
-	{
-		byte[] bytes = new byte[bound.GetByteCount(isUnsigned: true) + 8];
-		random.NextBytes(bytes);
-		return new BigInteger(bytes, isUnsigned: true) % bound;
-	}
-
 	private static BigInteger[] Values(Field448[] lanes)
 	{
 		return [.. lanes.Select(static lane => ValueOf(in lane))];
@@ -160,7 +151,7 @@ public class Field448x4Test
 
 	private static string Show(Field448[] lanes)
 	{
-		return string.Join(", ", lanes.Select(static lane => string.Join(":", LimbsOf(in lane).Select(static limb => limb.ToString("X")))));
+		return string.Join(", ", lanes.Select(static lane => string.Join(':', LimbsOf(in lane).Select(static limb => limb.ToString("X")))));
 	}
 
 	private static TField Create<TField>(Field448[] lanes) where TField : unmanaged, IField448x4<TField>
