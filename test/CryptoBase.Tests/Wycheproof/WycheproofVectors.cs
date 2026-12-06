@@ -7,7 +7,7 @@ namespace CryptoBase.Tests.Wycheproof;
 
 internal static partial class WycheproofVectors
 {
-	public static readonly string VectorsDirectory =typeof(WycheproofVectors).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static attribute => attribute.Key is "WycheproofTestVectors").Value ?? throw new InvalidOperationException("The Wycheproof test vector directory is not set.");
+	public static readonly string VectorsDirectory = typeof(WycheproofVectors).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static attribute => attribute.Key is "WycheproofTestVectors").Value ?? throw new InvalidOperationException("The Wycheproof test vector directory is not set.");
 
 	public static IEnumerable<T> Load<T>(string fileName) where T : WycheproofTestVector
 	{
