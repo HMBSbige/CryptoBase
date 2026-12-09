@@ -41,6 +41,6 @@ internal static class LimboTolerances
 	// Testcases that the validator rejects although limbo expects a success.
 	public static readonly IReadOnlyDictionary<string, string> UnexpectedFailures = new Dictionary<string, string>(StringComparer.Ordinal)
 	{
-		["crl::issuer-no-keyusage-extension"] = "RFC 10007, Sec. 4, amends RFC 5280, Sec. 6.3.3 (f), to require the key usage extension with cRLSign in a version 3 CRL issuer's certificate; limbo expects the result under the earlier text, which checked the bit only if the extension was present."
+		["rfc5280::crl::issuer-no-keyusage-extension"] = "RFC 10007, Sec. 4, amends RFC 5280, Sec. 6.3.3 (f), to require the key usage extension with cRLSign in a version 3 CRL issuer's certificate; limbo expects the result under the earlier text, which checked the bit only if the extension was present."
 	};
 }
