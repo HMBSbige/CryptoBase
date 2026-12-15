@@ -2,6 +2,7 @@ using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.X509;
+using Microsoft.Extensions.Time.Testing;
 using System.Collections.Concurrent;
 using System.Formats.Asn1;
 using System.Security.Cryptography.X509Certificates;
@@ -385,17 +386,16 @@ public class TrustAnchorRetrievalTest
 		Certificate leaf = intermediate.IssueLeaf(more: [Aia(caIssuers: [IssuerUri, IssuerUri])]);
 		FakeRetriever retriever = new() { [IssuerUri] = Encoded(intermediate.Certificate) };
 		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate);
-		MovingClock clock = new();
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await Validate(validator, [leaf], clock), leaf, intermediate.Certificate, root.Certificate);
+			await AssertValid(await Validate(validator, [leaf]), leaf, intermediate.Certificate, root.Certificate);
 			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
-			await AssertValid(await Validate(validator, [leaf], clock), leaf, intermediate.Certificate, root.Certificate);
+			await AssertValid(await Validate(validator, [leaf]), leaf, intermediate.Certificate, root.Certificate);
 			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
 
-			clock.Time = Now.AddHours(2);
-			await AssertValid(await Validate(validator, [leaf], clock), leaf, intermediate.Certificate, root.Certificate);
+			FixedTimeProvider later = new(Now.AddHours(2));
+			await AssertValid(await Validate(validator, [leaf], later), leaf, intermediate.Certificate, root.Certificate);
 			await Assert.That(retriever.Requests.Count).IsEqualTo(2);
 		}
 	}
@@ -1423,18 +1423,17 @@ public class TrustAnchorRetrievalTest
 		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri])]);
 		FakeRetriever retriever = new() { ByCertIdHash = { ["ocsp.test"] = (OcspSha256(leaf, root, TestOcsp.UnknownStatus), Ocsp(leaf, root, TestOcsp.Good, Now.AddHours(1))) } };
 		using TrustAnchorCertificateValidator validator = Online(retriever, root.Certificate);
-		MovingClock clock = new();
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await Validate(validator, [leaf], clock), leaf, root.Certificate);
+			await AssertValid(await Validate(validator, [leaf]), leaf, root.Certificate);
 			await Assert.That(retriever.Requests.Count).IsEqualTo(2);
-			await AssertValid(await Validate(validator, [leaf], clock), leaf, root.Certificate);
+			await AssertValid(await Validate(validator, [leaf]), leaf, root.Certificate);
 			await Assert.That(retriever.Requests.Count).IsEqualTo(2);
 
-			clock.Time = Now.AddHours(2);
+			FixedTimeProvider later = new(Now.AddHours(2));
 			retriever.ByCertIdHash["ocsp.test"] = (OcspSha256(leaf, root, TestOcsp.Good, Now.AddHours(3)), null);
-			await AssertValid(await Validate(validator, [leaf], clock), leaf, root.Certificate);
+			await AssertValid(await Validate(validator, [leaf], later), leaf, root.Certificate);
 			await Assert.That(retriever.Requests.Select(CertIdHashOf)).IsEquivalentTo((string[])[Sha256Oid, Sha1Oid, Sha256Oid], CollectionOrdering.Matching);
 		}
 	}
@@ -1539,11 +1538,10 @@ public class TrustAnchorRetrievalTest
 		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri])]);
 		FakeRetriever retriever = new() { Responder = Ocsp(leaf, root, TestOcsp.Good) };
 		using TrustAnchorCertificateValidator validator = Online(retriever, root.Certificate);
-		MovingClock clock = new();
 
-		await AssertValid(await Validate(validator, [leaf], clock), leaf, root.Certificate);
-		clock.Time = Now.AddMinutes(-20);
-		await AssertInvalid(await Validate(validator, [leaf], clock), [CertificateValidationError.RevocationUnknown], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+		await AssertValid(await Validate(validator, [leaf]), leaf, root.Certificate);
+		FixedTimeProvider earlier = new(Now.AddMinutes(-20));
+		await AssertInvalid(await Validate(validator, [leaf], earlier), [CertificateValidationError.RevocationUnknown], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
 		await Assert.That(retriever.Requests.Count).IsEqualTo(3);
 	}
 
@@ -1961,22 +1959,21 @@ public class TrustAnchorRetrievalTest
 		FakeRetriever crl = new() { [CrlUri] = crlBody };
 		using TrustAnchorCertificateValidator ocspValidator = Online(ocsp, root.Certificate);
 		using TrustAnchorCertificateValidator crlValidator = Online(crl, root.Certificate);
-		MovingClock clock = new();
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await Validate(ocspValidator, [withOcsp], clock), withOcsp, root.Certificate);
-			await AssertValid(await Validate(ocspValidator, [withOcsp], clock), withOcsp, root.Certificate);
+			await AssertValid(await Validate(ocspValidator, [withOcsp]), withOcsp, root.Certificate);
+			await AssertValid(await Validate(ocspValidator, [withOcsp]), withOcsp, root.Certificate);
 			await Assert.That(ocsp.Requests.Count).IsEqualTo(1);
-			await AssertValid(await Validate(crlValidator, [withCrl], clock), withCrl, root.Certificate);
-			await AssertValid(await Validate(crlValidator, [withCrl], clock), withCrl, root.Certificate);
+			await AssertValid(await Validate(crlValidator, [withCrl]), withCrl, root.Certificate);
+			await AssertValid(await Validate(crlValidator, [withCrl]), withCrl, root.Certificate);
 			await Assert.That(crl.Requests.Count).IsEqualTo(1);
 
-			clock.Time = Now.AddHours(2);
+			FixedTimeProvider later = new(Now.AddHours(2));
 			ocsp.Responder = Ocsp(withOcsp, root, TestOcsp.Good, Now.AddHours(3));
 			crl[CrlUri] = (TestCrl.Conforming(root) with { NextUpdate = Time(Now.AddHours(3)) }).Encode(root);
-			await AssertValid(await Validate(ocspValidator, [withOcsp], clock), withOcsp, root.Certificate);
-			await AssertValid(await Validate(crlValidator, [withCrl], clock), withCrl, root.Certificate);
+			await AssertValid(await Validate(ocspValidator, [withOcsp], later), withOcsp, root.Certificate);
+			await AssertValid(await Validate(crlValidator, [withCrl], later), withCrl, root.Certificate);
 			await Assert.That(ocsp.Requests.Count).IsEqualTo(2);
 			await Assert.That(crl.Requests.Count).IsEqualTo(2);
 		}
@@ -2533,7 +2530,7 @@ public class TrustAnchorRetrievalTest
 			}
 		};
 		using TrustAnchorCertificateValidator validator = Online(retriever, root.Certificate);
-		ManualTimers clock = new();
+		FakeTimeProvider clock = new(Now);
 		using CancellationTokenSource abandon = new();
 
 		try
@@ -3174,93 +3171,6 @@ public class TrustAnchorRetrievalTest
 		}
 
 		public sealed record Request(string Method, Uri Uri, int MaxLength, byte[]? Content, string? ContentType);
-	}
-
-	private sealed class MovingClock : TimeProvider
-	{
-		public DateTimeOffset Time { get; set; } = Now;
-
-		public override DateTimeOffset GetUtcNow()
-		{
-			return Time;
-		}
-	}
-
-	// A clock whose time stands still for the validation, and whose timers fire only as the test advances them.
-	private sealed class ManualTimers : TimeProvider
-	{
-		private readonly Lock _lock = new();
-		private readonly List<Timer> _timers = [];
-		private TimeSpan _elapsed;
-
-		public override DateTimeOffset GetUtcNow()
-		{
-			return Now;
-		}
-
-		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-		{
-			Timer timer = new(this, callback, state);
-			timer.Change(dueTime, period);
-			return timer;
-		}
-
-		public void Advance(TimeSpan by)
-		{
-			List<Timer> due;
-
-			lock (_lock)
-			{
-				_elapsed += by;
-				due = [.. _timers.Where(timer => timer.Due <= _elapsed)];
-				_timers.RemoveAll(due.Contains);
-			}
-
-			foreach (Timer timer in due)
-			{
-				timer.Fire();
-			}
-		}
-
-		private sealed class Timer(ManualTimers clock, TimerCallback callback, object? state) : ITimer
-		{
-			public TimeSpan Due { get; private set; }
-
-			public bool Change(TimeSpan dueTime, TimeSpan period)
-			{
-				lock (clock._lock)
-				{
-					clock._timers.Remove(this);
-
-					if (dueTime != Timeout.InfiniteTimeSpan)
-					{
-						Due = clock._elapsed + dueTime;
-						clock._timers.Add(this);
-					}
-				}
-
-				return true;
-			}
-
-			public void Fire()
-			{
-				callback(state);
-			}
-
-			public void Dispose()
-			{
-				lock (clock._lock)
-				{
-					clock._timers.Remove(this);
-				}
-			}
-
-			public ValueTask DisposeAsync()
-			{
-				Dispose();
-				return ValueTask.CompletedTask;
-			}
-		}
 	}
 
 	private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
