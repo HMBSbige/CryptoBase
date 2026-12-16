@@ -17,7 +17,6 @@ internal sealed class XdhEncodingTest<T> where T : class, IKeyAgreement<T>
 		? ("1.3.101.110", 9, (BigInteger.One << 255) - 19)
 		: ("1.3.101.111", 5, (BigInteger.One << 448) - (BigInteger.One << 224) - 1);
 
-	// ReSharper disable once StaticMemberInGenericType
 	private static readonly byte[] Identifier = AlgorithmIdentifier(Curve.Oid);
 
 	// The public key as the key holds it, and a version 1 PrivateKeyInfo with the private key alone (RFC 8410, Secs. 4 and 7).
@@ -122,20 +121,19 @@ internal sealed class XdhEncodingTest<T> where T : class, IKeyAgreement<T>
 		using T key = T.GenerateKey();
 		using T other = T.GenerateKey();
 		byte[] encoding = PrivateKeyInfo(1, Identifier, CurvePrivateKey(ExportPrivateKey(key)), PublicKeyField(ExportPublicKey(other)));
-		X25519Key x25519 = default;
-		X448Key x448 = default;
 
 		if (typeof(T) == typeof(X25519))
 		{
-			await Assert.That(() => x25519.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source");
+			X25519Key imported = default;
+			await Assert.That(() => imported.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(IsZero(in imported)).IsTrue();
 		}
 		else
 		{
-			await Assert.That(() => x448.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source");
+			X448Key imported = default;
+			await Assert.That(() => imported.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(IsZero(in imported)).IsTrue();
 		}
-
-		// The key of the other type stays default.
-		await Assert.That(IsZero(in x25519) && IsZero(in x448)).IsTrue();
 	}
 
 	// The base point, 9 or 5, and its encoding plus p, which fits in the encoding of either curve.

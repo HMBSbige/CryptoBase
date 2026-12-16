@@ -4,7 +4,7 @@ using BclAes = System.Security.Cryptography.Aes;
 
 namespace CryptoBase.Tests.Ciphers.Blocks.Aes;
 
-public class AesVpaesTest
+internal sealed class AesVpaesTest
 {
 	[Before(Class)]
 	public static void SkipWhenUnavailable()
@@ -42,8 +42,10 @@ public class AesVpaesTest
 	}
 
 	[Test]
+	[GenerateGenericTest(typeof(Encryption))]
+	[GenerateGenericTest(typeof(Decryption))]
 	[MatrixDataSource]
-	public async Task MaskedBatchesAndAliasesMatchBcl([Matrix(16, 24, 32)] int keyLength, [Matrix] bool decrypt, [Matrix] bool xorInput)
+	public async Task MaskedBatchesAndAliasesMatchBcl<TDirection>([Matrix(16, 24, 32)] int keyLength, [Matrix] bool xorInput) where TDirection : struct, IBlockDirection
 	{
 		Random random = new(197 + keyLength);
 		byte[] key = new byte[keyLength];
@@ -54,45 +56,29 @@ public class AesVpaesTest
 
 		foreach (int blocks in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 63, 64, 65, 257 })
 		{
-			await AesTestUtils.AssertMaskedTransformsMatchBcl(reference, random, blocks, decrypt, xorInput, (source, xorOperand, destination) => TransformWithMask(in crypto, source, xorOperand, destination, decrypt, xorInput));
+			await AesTestUtils.AssertMaskedTransformsMatchBcl(reference, random, blocks, TDirection.IsDecrypt, xorInput, TransformWithMask);
+		}
+
+		void TransformWithMask(ReadOnlySpan<byte> source, ReadOnlySpan<byte> xorOperand, Span<byte> destination)
+		{
+			if (xorInput)
+			{
+				AesInputOutputMaskPolicy policy = new(xorOperand);
+				crypto.TransformWithPolicy<AesInputOutputMaskPolicy, TDirection>(ref policy, source, destination);
+			}
+			else
+			{
+				AesOutputMaskPolicy policy = new(xorOperand);
+				crypto.TransformWithPolicy<AesOutputMaskPolicy, TDirection>(ref policy, source, destination);
+			}
 		}
 	}
 
 	[Test]
-	[Arguments(0)]
-	[Arguments(15)]
-	[Arguments(17)]
-	[Arguments(31)]
-	[Arguments(33)]
-	public async Task InvalidKeyLengthsAreRejected(int length)
+	[MatrixDataSource]
+	public async Task InvalidKeyLengthsAreRejected([Matrix(0, 15, 17, 31, 33)] int length)
 	{
 		byte[] key = new byte[length];
 		await Assert.That(() => AesCipherVpaes.Create(key)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");
-	}
-
-	private static void TransformWithMask(in AesCipherVpaes crypto, ReadOnlySpan<byte> source, ReadOnlySpan<byte> xorOperand, Span<byte> destination, bool decrypt, bool xorInput)
-	{
-		if (xorInput)
-		{
-			AesInputOutputMaskPolicy policy = new(xorOperand);
-			TransformWithPolicy(in crypto, ref policy, source, destination, decrypt);
-		}
-		else
-		{
-			AesOutputMaskPolicy policy = new(xorOperand);
-			TransformWithPolicy(in crypto, ref policy, source, destination, decrypt);
-		}
-	}
-
-	private static void TransformWithPolicy<TPolicy>(in AesCipherVpaes crypto, ref TPolicy policy, ReadOnlySpan<byte> source, Span<byte> destination, bool decrypt) where TPolicy : struct, IAesModePolicy, allows ref struct
-	{
-		if (decrypt)
-		{
-			crypto.TransformWithPolicy<TPolicy, Decryption>(ref policy, source, destination);
-		}
-		else
-		{
-			crypto.TransformWithPolicy<TPolicy, Encryption>(ref policy, source, destination);
-		}
 	}
 }

@@ -168,7 +168,7 @@ public class SM2QuadFormulasTest
 		Skip.Unless(SM2Field29x8Avx512.IsSupported, "AVX-512 is not supported here.");
 
 		CurvePoint point = Curve.Reference.RandomPoint(new Random(24));
-		AffinePoint<SM2Field52> other = new() { X = ToElement<SM2Field52>(point.X), Y = ToElement<SM2Field52>(point.Y) };
+		AffinePoint<SM2Field52> other = ToPoint<SM2Field52>(point);
 		ulong[] otherTable = new ulong[16 * 25];
 
 		using (Assert.Multiple())
@@ -189,7 +189,7 @@ public class SM2QuadFormulasTest
 		for (int i = 0; i < 2; ++i)
 		{
 			CurvePoint point = Curve.Reference.RandomPoint(random);
-			AffinePoint<SM2Field52> affine = new() { X = ToElement<SM2Field52>(point.X), Y = ToElement<SM2Field52>(point.Y) };
+			AffinePoint<SM2Field52> affine = ToPoint<SM2Field52>(point);
 			ulong[] table = new ulong[16 * 25];
 			build(in affine, table);
 
@@ -227,18 +227,9 @@ public class SM2QuadFormulasTest
 	[Test]
 	public async Task PairAdditionsAtTheLargestDifferencesMatchTheReference()
 	{
-		List<string> failures = [];
+		Skip.Unless(SM2Field29x2.IsSupported, "Neither SSE4.1 nor AdvSimd is supported here.");
 
-		if (SM2Field29x2.IsSupported)
-		{
-			CheckPairAdditions<SM2Field29x2>(failures);
-		}
-		else
-		{
-			Skip.Test("Neither SSE4.1 nor AdvSimd is supported here.");
-		}
-
-		await Assert.That(failures).IsEmpty();
+		await Assert.That(CheckPairAdditions<SM2Field29x2>()).IsEmpty();
 	}
 
 	// The rounds cannot steer their products to the limbs at which a fold matters most, so this test checks the arithmetic of the bound.
@@ -255,8 +246,9 @@ public class SM2QuadFormulasTest
 		await Assert.That(lowest).IsGreaterThanOrEqualTo(0);
 	}
 
-	private static void CheckPairAdditions<TField>(List<string> failures) where TField : unmanaged, ISM2Field29Lanes<TField>
+	private static List<string> CheckPairAdditions<TField>() where TField : unmanaged, ISM2Field29Lanes<TField>
 	{
+		List<string> failures = [];
 		Random random = new(24);
 		BigInteger u = Enumerable.Range(0, LimbCount - 1).Aggregate(BigInteger.One << 255, static (sum, k) => sum + (BigInteger.One << 20 + 29 * k));
 		BigInteger v = (BigInteger.One << 255) + (BigInteger.One << 232) - 1;
@@ -300,6 +292,8 @@ public class SM2QuadFormulasTest
 			SM2PairFormulas<TField>.Add(in point, in entry, out sum);
 			CheckPairPoint(failures, $"Add of extreme R {i}", in sum, expected);
 		}
+
+		return failures;
 	}
 
 	// Points P1 and P2 on the curve with x2/x1 = v/u and λ with x1·λ²·R = u, for P1 random.

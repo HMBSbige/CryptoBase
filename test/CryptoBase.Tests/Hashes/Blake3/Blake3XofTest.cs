@@ -4,16 +4,15 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hashes.Blake3;
 
-public class Blake3XofTest
+[InheritsTests]
+public class Blake3XofTest() : XofContractTest<Blake3HashAlgorithm>(64)
 {
 	private const int OutputLength = 4 * 1024 + 37;
 
-	public static IEnumerable<int> InputLengths => [0, 1, 1024, 1025, 3 * 1024 + 7];
-
 	// Reads in pieces continue the stream, so each piece is the output at its position, in every mode.
 	[Test]
-	[CombinedDataSources]
-	public async Task ReadInPiecesMatchesPositionalOutput([MethodDataSource(nameof(InputLengths))] int inputLength, [MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))] Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task ReadInPiecesMatchesPositionalOutput([Matrix(0, 1, 1024, 1025, 3 * 1024 + 7)] int inputLength, [Matrix] Blake3Mode mode)
 	{
 		byte[] source = CreateDeterministicSource(inputLength);
 		byte[] expected = Blake3TestUtils.ReferenceHash(mode, source, OutputLength);
@@ -29,12 +28,12 @@ public class Blake3XofTest
 			for (int i = 0, offset = 0; offset < OutputLength; ++i)
 			{
 				int length = Math.Min(pieceLengths[i % pieceLengths.Length], OutputLength - offset);
-				Span<byte> piece = destination.AsSpan(1 + offset, length);
-				hasher.Read(piece);
+				Memory<byte> piece = destination.AsMemory(1 + offset, length);
+				hasher.Read(piece.Span);
 
 				byte[] positional = new byte[length];
 				hasher.GetCurrentHash(positional, (ulong)offset);
-				await Assert.That(piece.ToArray()).IsEquivalentTo(positional, CollectionOrdering.Matching);
+				await Assert.That(piece).IsEquivalentTo(positional, CollectionOrdering.Matching);
 				offset += length;
 			}
 
@@ -43,8 +42,8 @@ public class Blake3XofTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))]
-	public async Task ReadStartsAtStreamBeginningAfterReset(Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task ReadStartsAtStreamBeginningAfterReset([Matrix] Blake3Mode mode)
 	{
 		byte[] source = CreateDeterministicSource(100);
 		byte[] expected = Blake3TestUtils.ReferenceHash(mode, source, 200);
@@ -62,8 +61,8 @@ public class Blake3XofTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))]
-	public async Task CloneCopiesReadPosition(Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task CloneCopiesReadPosition([Matrix] Blake3Mode mode)
 	{
 		byte[] source = CreateDeterministicSource(2049);
 		byte[] expected = Blake3TestUtils.ReferenceHash(mode, source, 300);

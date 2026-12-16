@@ -173,37 +173,33 @@ public class Edwards448Test
 
 	// Entry e of comb j is Σ ε_m·2^(Spacing·(m + Teeth·j))·Base with the top ε 1 and the others 2e_m − 1, in canonical coordinates.
 	[Test]
-	public async Task BaseTableHoldsTheCombValues()
+	[MatrixDataSource]
+	public async Task BaseTableHoldsTheCombValues([Matrix(0, 1, TwistedBaseTable.CombCount - 1)] int comb, [Matrix(0, 1, TwistedBaseTable.CombLength - 2, TwistedBaseTable.CombLength - 1)] int e)
 	{
 		const int teeth = TwistedBaseTable.Teeth;
 		const int spacing = TwistedBaseTable.Spacing;
-		List<string> failures = [];
+		BigInteger scalar = BigInteger.One << spacing * (teeth - 1 + teeth * comb);
 
-		foreach (int comb in (int[])[0, 1, TwistedBaseTable.CombCount - 1])
+		for (int m = 0; m < teeth - 1; ++m)
 		{
-			foreach (int e in (int[])[0, 1, TwistedBaseTable.CombLength - 2, TwistedBaseTable.CombLength - 1])
-			{
-				BigInteger scalar = BigInteger.One << spacing * (teeth - 1 + teeth * comb);
-
-				for (int m = 0; m < teeth - 1; ++m)
-				{
-					scalar += (2 * (e >> m & 1) - 1) * (BigInteger.One << spacing * (m + teeth * comb));
-				}
-
-				EdwardsValue expected = TwistedMultiply(TwistedBase, (scalar % L + L) % L);
-				TwistedBaseTable.Select(comb, (uint)e, 0, out TwistedNielsPoint entry);
-				Field448[] coordinates = [entry.YPlusX, entry.YMinusX, entry.TwoDXY];
-				BigInteger x = Mod(ValueOf(entry.YPlusX) - ValueOf(entry.YMinusX)) * Inverse(2) % P;
-				BigInteger y = Mod(ValueOf(entry.YPlusX) + ValueOf(entry.YMinusX)) * Inverse(2) % P;
-
-				if (!coordinates.All(IsCanonical) || new EdwardsValue(x, y) != expected || Mod(ValueOf(entry.TwoDXY) - 2 * TwistedD * x * y) != 0)
-				{
-					failures.Add($"comb {comb}, entry {e}");
-				}
-			}
+			scalar += (2 * (e >> m & 1) - 1) * (BigInteger.One << spacing * (m + teeth * comb));
 		}
 
-		await Assert.That(failures).IsEmpty();
+		EdwardsValue expected = TwistedMultiply(TwistedBase, (scalar % L + L) % L);
+		TwistedBaseTable.Select(comb, (uint)e, 0, out TwistedNielsPoint entry);
+		Field448[] coordinates = [entry.YPlusX, entry.YMinusX, entry.TwoDXY];
+		BigInteger plus = ValueOf(entry.YPlusX);
+		BigInteger minus = ValueOf(entry.YMinusX);
+		BigInteger half = Inverse(2);
+		BigInteger x = Mod((plus - minus) * half);
+		BigInteger y = Mod((plus + minus) * half);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(coordinates).All(IsCanonical);
+			await Assert.That(new EdwardsValue(x, y)).IsEqualTo(expected);
+			await Assert.That(Mod(ValueOf(entry.TwoDXY) - 2 * TwistedD * x * y)).IsEqualTo(BigInteger.Zero);
+		}
 	}
 
 	[Test]

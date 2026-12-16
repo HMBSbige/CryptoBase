@@ -167,18 +167,8 @@ public class Argon2MemoryCacheTest
 		try
 		{
 			cache.Return(cache.Rent(4096), 4096);
-			long deadline = Environment.TickCount64 + 10_000;
-
-			while (cache.CachedBytes is not 0 && Environment.TickCount64 < deadline)
-			{
-				await Task.Delay(20);
-			}
-
-			using (Assert.Multiple())
-			{
-				await Assert.That(cache.CachedBytes).IsEqualTo(0u);
-				await Assert.That(TrimTimer(cache)).IsNull();
-			}
+			await Assert.That(() => cache.CachedBytes).Eventually(static bytes => bytes.IsEqualTo(0u), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(20));
+			await Assert.That(TrimTimer(cache)).IsNull();
 		}
 		finally
 		{

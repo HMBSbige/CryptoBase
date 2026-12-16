@@ -95,7 +95,7 @@ public class DataUnitStreamTest
 			await Assert.That(xts.Length).IsEqualTo(32);
 			await Assert.That(xts.Seek(-5, SeekOrigin.Current)).IsEqualTo(15);
 			await Assert.That(xts.Read(buffer.AsSpan(0, 3))).IsEqualTo(3);
-			await AssertBytesEqual(buffer.AsSpan(0, 3).ToArray(), data.AsSpan(15, 3).ToArray());
+			await AssertBytesEqual(buffer.AsMemory(0, 3), data.AsMemory(15, 3));
 			await Assert.That(xts.Position).IsEqualTo(18);
 			await Assert.That(xts.Seek(3, SeekOrigin.Begin)).IsEqualTo(3);
 			await Assert.That(xts.Seek(-1, SeekOrigin.End)).IsEqualTo(31);
@@ -270,7 +270,7 @@ public class DataUnitStreamTest
 			await Assert.That(xts.Length).IsEqualTo(padded.Length);
 			await Assert.That(xts.Seek(0, SeekOrigin.End)).IsEqualTo(padded.Length);
 			await Assert.That(await target.ReadAsync(actual, 0, actual.Length, unit, useAsync)).IsEqualTo(unit);
-			await AssertBytesEqual(actual, padded.AsSpan(unit).ToArray());
+			await AssertBytesEqual(actual, padded.AsMemory(unit));
 			await Assert.That(inner.Length).IsZero();
 		}
 
@@ -548,7 +548,7 @@ public class DataUnitStreamTest
 		XtsShadow shadow = new(unit, 1000);
 		shadow.Write(CreateDeterministicSource(700), 0);
 		using LimitedReadMemoryStream inner = new(7);
-		inner.Write(Encrypt<XtsMode<AesCipher>>(shadow.Span, unit));
+		inner.Write(Encrypt<XtsMode<AesCipher>>(shadow.Memory.Span, unit));
 		await using DataUnitStream<XtsMode<AesCipher>> xts = DataUnitStream.Create(inner, XtsMode<AesCipher>.Create(Key), unit, leaveOpen: true);
 		DataUnitStreamTarget target = new(xts, inner.ToArray);
 

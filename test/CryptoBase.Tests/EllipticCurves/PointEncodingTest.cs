@@ -3,13 +3,13 @@ using static CryptoBase.Tests.EllipticCurves.ECTestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
-public class PointEncodingTest
+[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
+public class PointEncodingTest(CurveCase curve)
 {
 	private const int RandomCount = 16;
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task EncodeWritesTheUncompressedForm(CurveCase curve)
+	public async Task EncodeWritesTheUncompressedForm()
 	{
 		List<string> failures = [];
 
@@ -25,8 +25,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task DecodeReadsEveryPointOfTheCurve(CurveCase curve)
+	public async Task DecodeReadsEveryPointOfTheCurve()
 	{
 		List<string> failures = [];
 
@@ -42,8 +41,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task DecodeRejectsEverythingElse(CurveCase curve)
+	public async Task DecodeRejectsEverythingElse()
 	{
 		List<string> failures = [];
 
@@ -59,8 +57,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task ExportXWritesTheAffineX(CurveCase curve)
+	public async Task ExportXWritesTheAffineX()
 	{
 		ECReference reference = curve.Reference;
 		Random random = new(3);
@@ -78,8 +75,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task ReduceXTakesTheAffineXModN(CurveCase curve)
+	public async Task ReduceXTakesTheAffineXModN()
 	{
 		ECReference reference = curve.Reference;
 		Random random = new(4);
@@ -99,8 +95,7 @@ public class PointEncodingTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task ImportScalarTakesOneToNMinusOne(CurveCase curve)
+	public async Task ImportScalarTakesOneToNMinusOne()
 	{
 		BigInteger n = curve.Order;
 		int length = curve.ScalarLength;

@@ -4,13 +4,13 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
-public class ECKeyTest
+[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
+public class ECKeyTest(CurveCase curve)
 {
 	private const int Iterations = 4;
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task ImportPrivateKeyTakesOneToNMinusOne(CurveCase curve)
+	public async Task ImportPrivateKeyTakesOneToNMinusOne()
 	{
 		ECReference reference = curve.Reference;
 		BigInteger n = curve.Order;
@@ -39,12 +39,10 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task ImportPrivateKeyRejectsEverythingElse(CurveCase curve)
+	public async Task ImportPrivateKeyRejectsEverythingElse()
 	{
 		BigInteger n = curve.Order;
 		int length = curve.ScalarLength;
-		List<string> failures = [];
 		List<(string Name, byte[] Source)> cases =
 		[
 			("0", curve.EncodeScalar(0)),
@@ -59,23 +57,20 @@ public class ECKeyTest
 			cases.Add(($"1 in {wrongLength} bytes", CurveCase.EncodeInteger(1, wrongLength)));
 		}
 
-		foreach ((string name, byte[] source) in cases)
+		using (Assert.Multiple())
 		{
-			KeyCase key = curve.NewKey();
-			key.GenerateKey();
-
-			if (key.TryImportPrivateKey(source) || key.HasPrivateKey || key.HasPublicKey || key.Storage().Any(static b => b is not 0))
+			foreach ((string name, byte[] source) in cases)
 			{
-				failures.Add(name);
+				KeyCase key = curve.NewKey();
+				key.GenerateKey();
+				await Assert.That(key.TryImportPrivateKey(source)).IsFalse().Because(name);
+				await AssertCleared(key, name);
 			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task GenerateKeyDrawsAgainOutsideTheRange(CurveCase curve)
+	public async Task GenerateKeyDrawsAgainOutsideTheRange()
 	{
 		BigInteger n = curve.Order;
 		int length = curve.ScalarLength;
@@ -101,8 +96,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task GenerateKeyKeepsTheKeyWhenFillThrows(CurveCase curve)
+	public async Task GenerateKeyKeepsTheKeyWhenFillThrows()
 	{
 		KeyCase generated = curve.NewKey();
 		generated.GenerateKey();
@@ -130,8 +124,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task GenerateKeyGivesAKeyPair(CurveCase curve)
+	public async Task GenerateKeyGivesAKeyPair()
 	{
 		HashSet<BigInteger> privateKeys = [];
 
@@ -153,8 +146,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task ExportedKeysImportAgain(CurveCase curve)
+	public async Task ExportedKeysImportAgain()
 	{
 		KeyCase key = curve.NewKey();
 		key.GenerateKey();
@@ -175,28 +167,22 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task ImportPublicKeyRejectsPointsOffTheCurve(CurveCase curve)
+	public async Task ImportPublicKeyRejectsPointsOffTheCurve()
 	{
-		List<string> failures = [];
-
-		foreach ((string name, byte[] source) in InvalidPeerKeys(curve))
+		using (Assert.Multiple())
 		{
-			KeyCase key = curve.NewKey();
-			key.GenerateKey();
-
-			if (key.TryImportPublicKey(source) || key.HasPrivateKey || key.HasPublicKey || key.Storage().Any(static b => b is not 0))
+			foreach ((string name, byte[] source) in InvalidPeerKeys())
 			{
-				failures.Add(name);
+				KeyCase key = curve.NewKey();
+				key.GenerateKey();
+				await Assert.That(key.TryImportPublicKey(source)).IsFalse().Because(name);
+				await AssertCleared(key, name);
 			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task MissingKeysThrow(CurveCase curve)
+	public async Task MissingKeysThrow()
 	{
 		byte[] g = curve.EncodePoint(curve.Reference.Generator);
 		KeyCase empty = curve.NewKey();
@@ -212,8 +198,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task DestinationsMayBeLonger(CurveCase curve)
+	public async Task DestinationsMayBeLonger()
 	{
 		KeyCase key = curve.NewKey();
 		key.GenerateKey();
@@ -235,8 +220,7 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task SharedSecretIsTheXOfTheProduct(CurveCase curve)
+	public async Task SharedSecretIsTheXOfTheProduct()
 	{
 		ECReference reference = curve.Reference;
 		BigInteger n = curve.Order;
@@ -268,46 +252,45 @@ public class ECKeyTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task SharedSecretRejectsPointsOffTheCurve(CurveCase curve)
+	public async Task SharedSecretRejectsPointsOffTheCurve()
 	{
 		KeyCase key = curve.NewKey();
 		key.GenerateKey();
 		byte[] destination = new byte[key.SharedSecretLength];
-		List<string> failures = [];
-
-		foreach ((string name, byte[] peer) in InvalidPeerKeys(curve))
-		{
-			PrepareDestination(destination);
-
-			if (key.TryDeriveSharedSecret(peer, destination) || destination.AsSpan().ContainsAnyExcept(DestinationSentinel))
-			{
-				failures.Add(name);
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task ClearErasesTheKey(CurveCase curve)
-	{
-		KeyCase key = curve.NewKey();
-		key.GenerateKey();
-		bool heldKey = key.Storage().Any(static b => b is not 0);
-		key.Clear();
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(heldKey).IsTrue();
-			await Assert.That(key.HasPrivateKey).IsFalse();
-			await Assert.That(key.HasPublicKey).IsFalse();
-			await Assert.That(key.Storage()).All(static b => b is 0);
+			foreach ((string name, byte[] peer) in InvalidPeerKeys())
+			{
+				PrepareDestination(destination);
+				await Assert.That(key.TryDeriveSharedSecret(peer, destination)).IsFalse().Because(name);
+				await Assert.That(destination).All(static value => value is DestinationSentinel).Because(name);
+			}
 		}
 	}
 
-	private static IEnumerable<(string Name, byte[] Encoding)> InvalidPeerKeys(CurveCase curve)
+	[Test]
+	public async Task ClearErasesTheKey()
+	{
+		KeyCase key = curve.NewKey();
+		key.GenerateKey();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(key.Storage()).Any(static b => b is not 0);
+			key.Clear();
+			await AssertCleared(key, nameof(KeyCase.Clear));
+		}
+	}
+
+	private static async Task AssertCleared(KeyCase key, string reason)
+	{
+		await Assert.That(key.HasPrivateKey).IsFalse().Because(reason);
+		await Assert.That(key.HasPublicKey).IsFalse().Because(reason);
+		await Assert.That(key.Storage()).All(static b => b is 0).Because(reason);
+	}
+
+	private IEnumerable<(string Name, byte[] Encoding)> InvalidPeerKeys()
 	{
 		CurvePoint g = curve.Reference.Generator;
 		byte[] encoding = curve.EncodePoint(g);

@@ -119,7 +119,7 @@ public class WycheproofHpkeTest
 		await Assert.That(sequenceNumberBefore).IsEqualTo(sequenceNumber).Because(because);
 		await Assert.That(opened).IsEqualTo(expected is not null).Because(because);
 		await Assert.That(context.SequenceNumber).IsEqualTo(expected is null ? sequenceNumber : sequenceNumber + 1).Because(because);
-		await Assert.That(plaintext.AsSpan(0, length).ToArray()).IsEquivalentTo(expected ?? new byte[length], CollectionOrdering.Matching).Because(because);
-		await Assert.That(plaintext.AsSpan(length).ToArray()).All(static value => value is DestinationSentinel).Because(because);
+		await Assert.That(plaintext.AsMemory(0, length)).IsEquivalentTo(expected ?? new byte[length], CollectionOrdering.Matching).Because(because);
+		await Assert.That(plaintext.AsMemory(length)).All(static value => value is DestinationSentinel).Because(because);
 	}
 }

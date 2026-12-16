@@ -9,149 +9,64 @@ namespace CryptoBase.Tests.Rsa.Arithmetic;
 // Elements below 2n pass if they are congruent to the reference and every digit is below the radix, as IMontgomeryKernel allows.
 // Each kernel is checked at the limb counts of MontgomeryKernelCase.LimbCountsToTest with the moduli of ModuliToTest, and exponentiations up to MaxExponentiationLimbs;
 // EveryOperationMatchesAtEveryLimbCount checks every limb count of LimbCounts that the kernel holds with every modulus of Moduli, on request.
-public class MontgomeryContextTest
+[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
+public class MontgomeryContextTest(MontgomeryKernelCase kernel)
 {
-	[Test]
-	public async Task EveryKernelIsListed()
-	{
-		await Assert.That(MontgomeryKernelCase.All().Select(static kernel => kernel.KernelType.GetGenericTypeDefinition()).Distinct()).IsEquivalentTo(ImplementationsOf(typeof(IMontgomeryKernel)));
-	}
-
-	// The dispatch takes a vector kernel where the platform has one whose windows hold the digits, with the smallest window that does.
-	// Otherwise it takes the largest digits that fit in the platform's family of kernels, so that a modulus of any size up to 16384 bits gets a kernel.
-	// With AVX-512, the windows of eight vectors or more keep the operands in staging.
-	// With AVX2, MontgomeryKernelAvx2 takes every modulus that AVX-512 does not, with every vector of four digits past vector 0 in its window as far as MaxAvx2WindowVectors.
-	// On ARM64 the family is MontgomeryKernel64ColumnPairs for the shorter moduli and MontgomeryKernelAdvSimd for the longer ones.
-	[Test]
-	public async Task DispatchTakesTheBestKernelThatFits()
-	{
-		List<string> failures = [];
-		MontgomeryKernelCase[] kernels = [.. MontgomeryKernelCase.All().Where(static kernel => kernel.IsSupported)];
-		bool arm64 = MontgomeryKernelAdvSimd<Radix28>.IsSupported;
-		Type platformFamily = MontgomeryKernel64<Radix57>.IsSupported ? typeof(MontgomeryKernel64<>) : typeof(MontgomeryKernel32<>);
-		bool advSimd = false;
-
-		foreach (int limbs in Enumerable.Range(1, 256))
-		{
-			ulong[] modulus = ToLimbs((BigInteger.One << 64 * limbs) - 1, limbs);
-			using MontgomeryContext context = MontgomeryKernelDispatch.Create(modulus);
-			Type kernelType = context.GetType().GetGenericArguments()[0];
-			MontgomeryKernelCase chosen = kernels.Single(kernel => kernel.KernelType == kernelType);
-			Type family = chosen.KernelType.GetGenericTypeDefinition();
-			MontgomeryKernelCase[] fitting = [.. kernels.Where(kernel => kernel.KernelType.GetGenericTypeDefinition() == family && kernel.Fits(limbs))];
-			bool vector = MontgomeryKernelCase.IsVector(chosen.KernelType);
-			bool expectedFamily;
-
-			if (arm64)
-			{
-				// Once the AdvSimd kernel is chosen, every longer modulus keeps it.
-				expectedFamily = family == typeof(MontgomeryKernelAdvSimd<>) || family == typeof(MontgomeryKernel64ColumnPairs<>) && !advSimd;
-				advSimd |= family == typeof(MontgomeryKernelAdvSimd<>);
-			}
-			else
-			{
-				int avx512Vectors = (MontgomeryContext<MontgomeryKernelAvx512<Avx512Window>>.GetDigitCount(limbs) + 7) / 8;
-				bool avx512 = MontgomeryKernelAvx512<Avx512Window>.IsSupported && avx512Vectors <= MontgomeryKernelDispatch.MaxAvx512Vectors;
-				Type avx512Family = avx512Vectors < MontgomeryKernelDispatch.MinAvx512StagedVectors ? typeof(MontgomeryKernelAvx512<>) : typeof(MontgomeryKernelAvx512Staged<>);
-				Type expected = avx512 ? avx512Family : MontgomeryKernelAvx2<Avx2Window>.IsSupported ? typeof(MontgomeryKernelAvx2<>) : platformFamily;
-				expectedFamily = family == expected;
-			}
-
-			int vectors = Math.Max((context.DigitCount + 3) / 4, 2);
-			bool better = family == typeof(MontgomeryKernelAvx2<>) ? chosen.WindowVectors != Math.Min(vectors - 1, MontgomeryKernelDispatch.MaxAvx2WindowVectors) : vector ? fitting.Any(kernel => kernel.MaxDigitCount < chosen.MaxDigitCount) : fitting.Any(kernel => kernel.DigitBits > chosen.DigitBits);
-
-			if (!chosen.Fits(limbs) || !expectedFamily || better)
-			{
-				failures.Add($"{limbs} limbs: {chosen}");
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task ChainsMatchTheScalarKernel(MontgomeryKernelCase kernel)
+	[Before(Test)]
+	public void CheckSupport()
 	{
 		SkipUnlessSupported(kernel);
+	}
+
+	[Test]
+	public async Task ChainsMatchTheScalarKernel()
+	{
 		await Assert.That(Chains(kernel, false)).IsEmpty();
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task MultiplyMatchesReference(MontgomeryKernelCase kernel)
+	public async Task MultiplyMatchesReference()
 	{
-		SkipUnlessSupported(kernel);
 		await Assert.That(Multiply(kernel, false)).IsEmpty();
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task SquareMatchesReference(MontgomeryKernelCase kernel)
+	public async Task SquareMatchesReference()
 	{
-		SkipUnlessSupported(kernel);
 		await Assert.That(Square(kernel, false)).IsEmpty();
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task ConversionsMatchReference(MontgomeryKernelCase kernel)
+	public async Task ConversionsMatchReference()
 	{
-		SkipUnlessSupported(kernel);
 		await Assert.That(Conversions(kernel, false)).IsEmpty();
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task SubtractMatchesReference(MontgomeryKernelCase kernel)
+	public async Task SubtractMatchesReference()
 	{
-		SkipUnlessSupported(kernel);
 		await Assert.That(Subtract(kernel, false)).IsEmpty();
 	}
 
 	// MontgomeryContext exponentiates alike with every kernel, so ExponentiateThroughTheDispatchMatchesReference takes every way to exponentiate;
 	// here each kernel takes a random exponent of a few windows per modulus, into another element and in place.
 	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task ExponentiateMatchesReference(MontgomeryKernelCase kernel)
+	public async Task ExponentiateMatchesReference()
 	{
-		SkipUnlessSupported(kernel);
 		await Assert.That(Exponentiate(kernel, false)).IsEmpty();
 	}
 
-	// Every way to exponentiate of Exponentiate, through the kernel that MontgomeryKernelDispatch takes for the limb count.
 	[Test]
-	[MethodDataSource(nameof(ExponentiationLimbCounts))]
-	public async Task ExponentiateThroughTheDispatchMatchesReference(int limbs)
+	public async Task ExponentiateVariableTimeMatchesReference()
 	{
-		List<string> failures = [];
-		Random random = new(limbs);
-
-		foreach (BigInteger n in ModuliToTest(random, limbs))
-		{
-			using MontgomeryContext context = MontgomeryKernelDispatch.Create(ToLimbs(n, limbs));
-			ExponentiateEveryWay(failures, MontgomeryKernelCase.Of(context), context, n, random);
-		}
-
-		await Assert.That(failures).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task ExponentiateVariableTimeMatchesReference(MontgomeryKernelCase kernel)
-	{
-		SkipUnlessSupported(kernel);
 		await Assert.That(ExponentiateVariableTime(kernel, false)).IsEmpty();
 	}
 
 	// The overloads that take the caller's scratch match BigInteger whatever the scratch holds, and write nothing past the length they take.
 	// One scratch serves the three in turn and in place, as RsaPublicOperation.TryApply has it serve them.
 	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task OverloadsWithScratchMatchReference(MontgomeryKernelCase kernel)
+	public async Task OverloadsWithScratchMatchReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		const ulong canary = 0xA5A5_5A5A_C3C3_3C3CUL;
 		List<string> failures = [];
 		Random random = new(10);
@@ -202,30 +117,33 @@ public class MontgomeryContextTest
 	// A context that takes another modulus works as a new one of it would, bit for bit, through moduli of every shape and back to the first.
 	// Reset exponentiates to find R², so moduli stay within MaxExponentiationLimbs.
 	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task ResetMatchesANewContext(MontgomeryKernelCase kernel)
+	public async Task ResetMatchesANewContext()
 	{
-		SkipUnlessSupported(kernel);
 		await Assert.That(Reset(kernel, false)).IsEmpty();
 	}
 
 	// The checks above at every limb count of LimbCounts that the kernel holds, with every modulus of Moduli and every way to exponentiate: minutes for all kernels.
 	[Test]
 	[Explicit]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task EveryOperationMatchesAtEveryLimbCount(MontgomeryKernelCase kernel)
+	public async Task EveryOperationMatchesAtEveryLimbCount()
 	{
-		SkipUnlessSupported(kernel);
-		await Assert.That(Chains(kernel, true).Concat(Multiply(kernel, true)).Concat(Square(kernel, true)).Concat(Conversions(kernel, true)).Concat(Subtract(kernel, true)).Concat(Exponentiate(kernel, true)).Concat(ExponentiateVariableTime(kernel, true)).Concat(Reset(kernel, true))).IsEmpty();
+		using (Assert.Multiple())
+		{
+			await Assert.That(Chains(kernel, true)).IsEmpty();
+			await Assert.That(Multiply(kernel, true)).IsEmpty();
+			await Assert.That(Square(kernel, true)).IsEmpty();
+			await Assert.That(Conversions(kernel, true)).IsEmpty();
+			await Assert.That(Subtract(kernel, true)).IsEmpty();
+			await Assert.That(Exponentiate(kernel, true)).IsEmpty();
+			await Assert.That(ExponentiateVariableTime(kernel, true)).IsEmpty();
+			await Assert.That(Reset(kernel, true)).IsEmpty();
+		}
 	}
 
 	// Dispose erases what a context holds of its modulus, which may be a secret prime: the data and −n⁻¹ mod 2^DigitBits, whose bits are those of the low bits of the modulus.
 	[Test]
-	[MethodDataSource(typeof(MontgomeryKernelCase), nameof(MontgomeryKernelCase.All))]
-	public async Task DisposeErasesWhatTheModulusGives(MontgomeryKernelCase kernel)
+	public async Task DisposeErasesWhatTheModulusGives()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 		Random random = new(9);
 
@@ -237,12 +155,6 @@ public class MontgomeryContextTest
 		}
 
 		await Assert.That(failures).IsEmpty();
-	}
-
-	// Limb counts around powers of two up to MaxExponentiationLimbs.
-	public static IEnumerable<int> ExponentiationLimbCounts()
-	{
-		return [1, 2, 3, 5, 8, 9, 16, 17, 32, 33, 64];
 	}
 
 	// Chains of products and squares of random values, through the kernel and through the platform's scalar kernel, give the same values as BigInteger.
@@ -503,37 +415,6 @@ public class MontgomeryContextTest
 		return failures;
 	}
 
-	// Exponents of one limb up to the length of the modulus, or of one and four limbs past 32 limbs, to cover every window size and a first window of every width.
-	private static void ExponentiateEveryWay(List<string> failures, MontgomeryKernelCase kernel, MontgomeryContext context, BigInteger n, Random random)
-	{
-		int limbs = context.LimbCount;
-		int[] lengths = limbs <= 32 ? [1, 2, (limbs + 1) / 2, limbs] : [1, 4];
-
-		foreach (int length in lengths.Distinct())
-		{
-			BigInteger a = RandomBelow(random, 2 * n);
-
-			foreach (BigInteger exponent in (ReadOnlySpan<BigInteger>)[BigInteger.Zero, BigInteger.One, 2, (BigInteger.One << 64 * length) - 1, RandomBits(random, 64 * length)])
-			{
-				ExponentiateAndCheck(failures, kernel, context, n, a, exponent, length);
-			}
-		}
-	}
-
-	// a^exponent, with the exponent in length limbs, into another element and in place.
-	private static void ExponentiateAndCheck(List<string> failures, MontgomeryKernelCase kernel, MontgomeryContext context, BigInteger n, BigInteger a, BigInteger exponent, int length)
-	{
-		BigInteger r = BigInteger.One << kernel.DigitBits * context.DigitCount;
-		BigInteger rInverse = ModInverse(r % n, n);
-		ulong[] element = ToLimbs(a, context.DigitCount, kernel.DigitBits);
-		ulong[] result = new ulong[context.DigitCount];
-		BigInteger expected = BigInteger.ModPow(a * rInverse % n, exponent, n) * r % n;
-		context.Exponentiate(element, ToLimbs(exponent, length), result);
-		Check(failures, kernel, result, expected, n, $"{n:X}: {a:X}^{exponent:X}");
-		context.Exponentiate(element, ToLimbs(exponent, length), element);
-		Check(failures, kernel, element, expected, n, $"{n:X}: {a:X}^{exponent:X} in place");
-	}
-
 	private static List<string> ExponentiateVariableTime(MontgomeryKernelCase kernel, bool full)
 	{
 		List<string> failures = [];
@@ -648,24 +529,5 @@ public class MontgomeryContextTest
 		return full || n.GetBitLength() <= 64 * MaxExponentiationLimbs
 			? [BigInteger.Zero, BigInteger.One, n - 1, n, n + 1, 2 * n - 1, RandomBelow(random, n), n + RandomBelow(random, n)]
 			: [BigInteger.Zero, n - 1, n, 2 * n - 1];
-	}
-
-	private static void Check(List<string> failures, MontgomeryKernelCase kernel, ReadOnlySpan<ulong> element, BigInteger expected, BigInteger n, string description)
-	{
-		BigInteger value = ToBigInteger(element, kernel.DigitBits);
-
-		foreach (ulong digit in element)
-		{
-			if (digit >> kernel.DigitBits is not 0)
-			{
-				failures.Add($"{description}: a digit is not reduced");
-				return;
-			}
-		}
-
-		if (value >= 2 * n || value % n != expected % n)
-		{
-			failures.Add($"{description}: {value:X}, expected {expected:X} mod n");
-		}
 	}
 }

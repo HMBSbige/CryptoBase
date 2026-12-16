@@ -8,7 +8,8 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves.SM9;
 
-public class SM9KernelTest
+[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
+public class SM9KernelTest(SM9KernelCase kernel)
 {
 	private const int RandomCount = 6;
 
@@ -48,49 +49,36 @@ public class SM9KernelTest
 		return scalars;
 	}
 
-	[Test]
-	public async Task EveryKernelIsListed()
+	[Before(Test)]
+	public void CheckSupport()
 	{
-		await Assert.That(SM9KernelCase.All().Select(static kernel => kernel.KernelType is { IsGenericType: true } type ? type.GetGenericTypeDefinition() : kernel.KernelType).Distinct()).IsEquivalentTo(ImplementationsOf(typeof(ISM9Kernel)));
+		SkipUnlessSupported(kernel);
 	}
 
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task PairingsGiveTheExamples(SM9KernelCase kernel)
+	[MethodDataSource(typeof(SM9PairingTest), nameof(SM9PairingTest.Examples))]
+	public async Task PairingsGiveTheExamples(G1Value p, G2Value q, string expected)
 	{
-		SkipUnlessSupported(kernel);
-
-		List<string> failures = [];
+		SM9AffinePoint<SM9Fp> ep = Element(p);
+		SM9AffinePoint<SM9Fp2> eq = Element(q);
+		SM9Fp12 direct = Pair(in ep, in eq);
 		SM9PrecomputedLine[] lines = new SM9PrecomputedLine[SM9MillerLoop.LineCount];
+		SM9MillerLoop.Precompute(in eq, lines);
+		kernel.MillerLoop(in ep, lines, out SM9Fp12 f);
+		kernel.FinalExponentiation(in f, out SM9Fp12 precomputed);
 
-		foreach (Func<(G1Value P, G2Value Q, string Expected)> example in SM9PairingTest.Examples())
+		using (Assert.Multiple())
 		{
-			(G1Value p, G2Value q, string expected) = example();
-			SM9AffinePoint<SM9Fp> ep = Element(p);
-			SM9AffinePoint<SM9Fp2> eq = Element(q);
-			kernel.MillerLoop(in ep, in eq, out SM9Fp12 f);
-			kernel.FinalExponentiation(in f, out SM9Fp12 direct);
-			SM9MillerLoop.Precompute(in eq, lines);
-			kernel.MillerLoop(in ep, lines, out f);
-			kernel.FinalExponentiation(in f, out SM9Fp12 precomputed);
-
-			if (ValueOf(direct).ToHex() != expected || ValueOf(precomputed).ToHex() != expected)
-			{
-				failures.Add(expected[..16]);
-			}
+			await Assert.That(ValueOf(direct).ToHex()).IsEqualTo(expected);
+			await Assert.That(ValueOf(precomputed).ToHex()).IsEqualTo(expected);
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// The final exponentiation of each kernel against SM9FinalExponentiation, which SM9PairingTest checks against the plain power.
 	// Inputs: random elements, elements of Fp6, whose conjugates are themselves, elements with C0 = 0, 1, and coefficients of extreme raw values.
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task FinalExponentiationsMatchTheScalarOne(SM9KernelCase kernel)
+	public async Task FinalExponentiationsMatchTheScalarOne()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(9);
 		SM9Fp largest = Raw(ReducedBound - 1);
 		SM9Fp2 extreme = new() { A0 = largest, A1 = Raw(P - 1) };
@@ -125,11 +113,8 @@ public class SM9KernelTest
 	// For random points that is the product of the two pairings.
 	// For the verification of GM/T 0044.5 A.2 it is e([h1]S, P2)·e(S + [h]P1, Ppub-s) = e(S, [h1]P2 + Ppub-s)·g^h = u·t, the w of the signature.
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task PairingProductsMatchTheirFactors(SM9KernelCase kernel)
+	public async Task PairingProductsMatchTheirFactors()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 		SM9PrecomputedLine[] lines = new SM9PrecomputedLine[SM9MillerLoop.LineCount];
 		SM9PrecomputedLine[] otherLines = new SM9PrecomputedLine[SM9MillerLoop.LineCount];
@@ -141,8 +126,8 @@ public class SM9KernelTest
 			SM9MillerLoop.Precompute(in otherQ, otherLines);
 			kernel.MillerLoop(in p, lines, in other, otherLines, out SM9Fp12 f);
 			kernel.FinalExponentiation(in f, out SM9Fp12 product);
-			SM9Fp12 first = Pair(kernel, in p, in q);
-			SM9Fp12 second = Pair(kernel, in other, in otherQ);
+			SM9Fp12 first = Pair(in p, in q);
+			SM9Fp12 second = Pair(in other, in otherQ);
 			SM9Fp12.Multiply(in first, in second, out SM9Fp12 expected);
 
 			if (ValueOf(product) != ValueOf(expected) || !IsReduced(product))
@@ -167,17 +152,14 @@ public class SM9KernelTest
 
 	// e([a]P1, [b]P2) = e(P1, P2)^(ab), and e(P1, P2) ≠ 1 has order N.
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task PairingIsBilinearAndNonDegenerate(SM9KernelCase kernel)
+	public async Task PairingIsBilinearAndNonDegenerate()
 	{
-		SkipUnlessSupported(kernel);
-
-		SM9Fp12 g = Pair(kernel, Element(P1), Element(P2));
+		SM9Fp12 g = Pair(Element(P1), Element(P2));
 		List<string> failures = [];
 
 		foreach ((BigInteger a, BigInteger b, SM9AffinePoint<SM9Fp> p, SM9AffinePoint<SM9Fp2> q) in BilinearCases.Value)
 		{
-			SM9Fp12 e = Pair(kernel, in p, in q);
+			SM9Fp12 e = Pair(in p, in q);
 			FieldElement<SM9Order> ab = Scalar(a * b);
 			kernel.Power(in g, in ab, out SM9Fp12 expected);
 
@@ -201,13 +183,10 @@ public class SM9KernelTest
 
 	// The powers of GM/T 0044.5: w = g^r and t = g^h of the signature, g1 = e(Ppub-e, P2)^rA, g2 = e(Ppub-e, P2)^rB and g3 = g1^rB of the key exchange, and w = g^r of the encapsulation and encryption.
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task PowersGiveTheExamples(SM9KernelCase kernel)
+	public async Task PowersGiveTheExamples()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
-		SM9Fp12 exchangeBase = Pair(kernel, Element(G1(ExchangePublicX, ExchangePublicY)), Element(P2));
+		SM9Fp12 exchangeBase = Pair(Element(G1(ExchangePublicX, ExchangePublicY)), Element(P2));
 		(string Base, string Exponent, string Expected)[] cases =
 		[
 			(SignG, SignR, SignW),
@@ -244,13 +223,10 @@ public class SM9KernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task PowersMatchTheReference(SM9KernelCase kernel)
+	public async Task PowersMatchTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		(SM9AffinePoint<SM9Fp> point, Fp12Value pairing, (BigInteger K, Fp12Value Power)[] products) = Powers.Value;
-		SM9Fp12 value = Pair(kernel, in point, Element(P2));
+		SM9Fp12 value = Pair(in point, Element(P2));
 		SM9Fp12[] table = new SM9Fp12[SM9GTPower.FixedTableLength];
 		SM9GTPower.BuildFixedTable(in value, table, out SM9Fp12 inverse);
 		SM9Fp12[] kernelTable = new SM9Fp12[SM9GTPower.FixedTableLength];
@@ -293,11 +269,8 @@ public class SM9KernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task G1ProductsMatchTheReference(SM9KernelCase kernel)
+	public async Task G1ProductsMatchTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		G1Cases cases = G1Products.Value;
 		SM9AffinePoint<SM9Fp> ePoint = cases.Point;
 		SM9Point<SM9Fp> eAddend = cases.Addend;
@@ -341,11 +314,8 @@ public class SM9KernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task G2ProductsMatchTheReference(SM9KernelCase kernel)
+	public async Task G2ProductsMatchTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		(SM9Point<SM9Fp2> eAddend, (BigInteger K, G2Value? Product, G2Value? Sum)[] products) = G2Products.Value;
 		List<string> failures = [];
 
@@ -366,11 +336,8 @@ public class SM9KernelTest
 
 	// [6t + 2]Q of the subgroup check for points of G2 and for points of the twist outside it, in projective forms with Z other than 1, against the reference.
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task LoopScalarProductsMatchTheReference(SM9KernelCase kernel)
+	public async Task LoopScalarProductsMatchTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 
 		foreach ((G2Value point, SM9Point<SM9Fp2> projective, G2Value? expected) in LoopProducts.Value)
@@ -390,11 +357,8 @@ public class SM9KernelTest
 	// The widths 4, 5 and 6 give 65, 52 and 43 windows, which fill the last round of lanes or leave some of it.
 	// The first and last windows of the scalar kernel must hold j·2^(wi)·G as the reference has it.
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task BaseTablesMatchTheReference(SM9KernelCase kernel)
+	public async Task BaseTablesMatchTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(9);
 		G1Value point = Multiply(P1, RandomBelow(random, N - 1) + 1)!;
 		G2Value otherPoint = Multiply(P2, RandomBelow(random, N - 1) + 1)!;
@@ -445,32 +409,18 @@ public class SM9KernelTest
 
 	// Affine forms of points of G2 with random Z, as many as the lines of a pairing and a few, in variable and in constant time, against the reference.
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task AffineFormsMatchTheReference(SM9KernelCase kernel)
+	[MatrixDataSource]
+	public async Task AffineFormsMatchTheReference([Matrix(1, 9, SM9MillerLoop.LineCount)] int count, [Matrix] bool variableTime)
 	{
-		SkipUnlessSupported(kernel);
-
 		(G2Value[] values, SM9Point<SM9Fp2>[] points) = AffineCases.Value;
-		List<string> failures = [];
+		SM9AffinePoint<SM9Fp2>[] result = new SM9AffinePoint<SM9Fp2>[count];
+		kernel.ToAffine(points.AsSpan(0, count), result, variableTime);
 
-		foreach (int count in (int[])[1, 9, SM9MillerLoop.LineCount])
+		using (Assert.Multiple())
 		{
-			foreach (bool variableTime in (bool[])[false, true])
-			{
-				SM9AffinePoint<SM9Fp2>[] result = new SM9AffinePoint<SM9Fp2>[count];
-				kernel.ToAffine(points.AsSpan(0, count), result, variableTime);
-
-				for (int i = 0; i < count; ++i)
-				{
-					if (ValueOf(result[i]) != values[i] || !IsReduced(result[i].X) || !IsReduced(result[i].Y))
-					{
-						failures.Add($"{count} points, variable time {variableTime}, point {i}");
-					}
-				}
-			}
+			await Assert.That(result.Select(static point => ValueOf(point))).IsEquivalentTo(values.Take(count), CollectionOrdering.Matching);
+			await Assert.That(result).All(static point => IsReduced(point.X) && IsReduced(point.Y));
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// The points of GM/T 0044.5.
@@ -478,11 +428,8 @@ public class SM9KernelTest
 	// Key exchange: Ppub-e = [ke]P1, deA = [t2]P2, deB = [t4]P2, QA and QB, each [h1]P1 + Ppub-e for its user's h1, RA = [rA]QB and RB = [rB]QA.
 	// Encapsulation and encryption: Ppub-e, deB, QB, C = [r]QB and C1.
 	[Test]
-	[MethodDataSource(typeof(SM9KernelCase), nameof(SM9KernelCase.All))]
-	public async Task ProductsGiveTheExamples(SM9KernelCase kernel)
+	public async Task ProductsGiveTheExamples()
 	{
-		SkipUnlessSupported(kernel);
-
 		G1Value signKey = G1(SignKeyX, SignKeyY);
 		G1Value exchangePublic = G1(ExchangePublicX, ExchangePublicY);
 		G1Value encryptPublic = G1(EncryptPublicX, EncryptPublicY);
@@ -494,25 +441,25 @@ public class SM9KernelTest
 		BigInteger hB = Parse("9CB1F628 8CE0E510 43CE7234 4582FFC3 01E0A812 A7F5F200 4B85547A 24B82716");
 		BigInteger hA = Parse("32DEE8AA D2DF2DB7 2C087F89 AA5FDA45 1B94D31A BD03F8E3 6A057FE2 CD160014");
 		List<string> failures = [];
-		CheckBaseG2(kernel, failures, SignMasterKey, SM9PairingTest.SignPublic);
-		CheckBaseG2(kernel, failures, ExchangeT2, SM9PairingTest.ExchangeKeyA);
-		CheckBaseG2(kernel, failures, ExchangeT4, SM9PairingTest.ExchangeKeyB);
-		CheckBaseG2(kernel, failures, EncryptT2, SM9PairingTest.EncryptKey);
-		CheckBaseG1(kernel, failures, SignT2, signKey);
-		CheckBaseG1(kernel, failures, ExchangeMasterKey, exchangePublic);
-		CheckBaseG1(kernel, failures, EncryptMasterKey, encryptPublic);
-		CheckG1(kernel, failures, signKey, SignL, SM9PairingTest.Signature);
-		CheckG1(kernel, failures, exchangeQB, ExchangeRA, SM9PairingTest.ExchangePointA);
-		CheckG1(kernel, failures, exchangeQA, ExchangeRB, SM9PairingTest.ExchangePointB);
-		CheckG1(kernel, failures, encapsulateQB, EncapsulateR, SM9PairingTest.EncapsulateC);
-		CheckG1(kernel, failures, encapsulateQB, EncryptR, SM9PairingTest.EncryptC1);
-		CheckUserKeyG1(kernel, failures, hB, exchangePublic, ExchangeRA, SM9PairingTest.ExchangePointA);
-		CheckUserKeyG1(kernel, failures, hA, exchangePublic, ExchangeRB, SM9PairingTest.ExchangePointB);
-		CheckUserKeyG1(kernel, failures, hB, encryptPublic, EncapsulateR, SM9PairingTest.EncapsulateC);
-		CheckUserKeyG1(kernel, failures, hB, encryptPublic, EncryptR, SM9PairingTest.EncryptC1);
-		CheckBaseAddG1(kernel, failures, hB, exchangePublic, exchangeQB);
-		CheckBaseAddG1(kernel, failures, hA, exchangePublic, exchangeQA);
-		CheckBaseAddG1(kernel, failures, hB, encryptPublic, encapsulateQB);
+		CheckBaseG2(failures, SignMasterKey, SM9PairingTest.SignPublic);
+		CheckBaseG2(failures, ExchangeT2, SM9PairingTest.ExchangeKeyA);
+		CheckBaseG2(failures, ExchangeT4, SM9PairingTest.ExchangeKeyB);
+		CheckBaseG2(failures, EncryptT2, SM9PairingTest.EncryptKey);
+		CheckBaseG1(failures, SignT2, signKey);
+		CheckBaseG1(failures, ExchangeMasterKey, exchangePublic);
+		CheckBaseG1(failures, EncryptMasterKey, encryptPublic);
+		CheckG1(failures, signKey, SignL, SM9PairingTest.Signature);
+		CheckG1(failures, exchangeQB, ExchangeRA, SM9PairingTest.ExchangePointA);
+		CheckG1(failures, exchangeQA, ExchangeRB, SM9PairingTest.ExchangePointB);
+		CheckG1(failures, encapsulateQB, EncapsulateR, SM9PairingTest.EncapsulateC);
+		CheckG1(failures, encapsulateQB, EncryptR, SM9PairingTest.EncryptC1);
+		CheckUserKeyG1(failures, hB, exchangePublic, ExchangeRA, SM9PairingTest.ExchangePointA);
+		CheckUserKeyG1(failures, hA, exchangePublic, ExchangeRB, SM9PairingTest.ExchangePointB);
+		CheckUserKeyG1(failures, hB, encryptPublic, EncapsulateR, SM9PairingTest.EncapsulateC);
+		CheckUserKeyG1(failures, hB, encryptPublic, EncryptR, SM9PairingTest.EncryptC1);
+		CheckBaseAddG1(failures, hB, exchangePublic, exchangeQB);
+		CheckBaseAddG1(failures, hA, exchangePublic, exchangeQA);
+		CheckBaseAddG1(failures, hB, encryptPublic, encapsulateQB);
 		FieldElement<SM9Order> h1 = Scalar(Parse(VerifyH1));
 		SM9Point<SM9Fp2> signPublic = Projective(SM9PairingTest.SignPublic, Fp2Value.One);
 		kernel.MultiplyBaseAddVariableTimeG2(in h1, in signPublic, out SM9Point<SM9Fp2> verifyP);
@@ -626,7 +573,7 @@ public class SM9KernelTest
 		return multiples;
 	}
 
-	private static SM9Fp12 Pair(SM9KernelCase kernel, in SM9AffinePoint<SM9Fp> p, in SM9AffinePoint<SM9Fp2> q)
+	private SM9Fp12 Pair(in SM9AffinePoint<SM9Fp> p, in SM9AffinePoint<SM9Fp2> q)
 	{
 		kernel.MillerLoop(in p, in q, out SM9Fp12 f);
 		kernel.FinalExponentiation(in f, out SM9Fp12 result);
@@ -638,7 +585,7 @@ public class SM9KernelTest
 		return ValueOf(value).ToHex();
 	}
 
-	private static void CheckBaseG1(SM9KernelCase kernel, List<string> failures, string k, G1Value expected)
+	private void CheckBaseG1(List<string> failures, string k, G1Value expected)
 	{
 		FieldElement<SM9Order> scalar = Scalar(Parse(k));
 		kernel.MultiplyBaseG1(SM9G1Group.BaseTable, in scalar, out SM9Point<SM9Fp> product);
@@ -649,7 +596,7 @@ public class SM9KernelTest
 		}
 	}
 
-	private static void CheckBaseG2(SM9KernelCase kernel, List<string> failures, string k, G2Value expected)
+	private void CheckBaseG2(List<string> failures, string k, G2Value expected)
 	{
 		FieldElement<SM9Order> scalar = Scalar(Parse(k));
 		kernel.MultiplyBaseG2(in scalar, out SM9Point<SM9Fp2> baseProduct);
@@ -660,7 +607,7 @@ public class SM9KernelTest
 		}
 	}
 
-	private static void CheckG1(SM9KernelCase kernel, List<string> failures, G1Value point, string k, G1Value expected)
+	private void CheckG1(List<string> failures, G1Value point, string k, G1Value expected)
 	{
 		FieldElement<SM9Order> scalar = Scalar(Parse(k));
 		SM9AffinePoint<SM9Fp> ePoint = Element(point);
@@ -675,7 +622,7 @@ public class SM9KernelTest
 
 	// [r]Q = [r·h1]P1 + [r]Ppub-e for the user public key Q = [h1]P1 + Ppub-e, from the tables of P1 and Ppub-e.
 	// An encryption or key exchange takes this path once its key has the table.
-	private static void CheckUserKeyG1(SM9KernelCase kernel, List<string> failures, BigInteger h1, G1Value masterPublicKey, string r, G1Value expected)
+	private void CheckUserKeyG1(List<string> failures, BigInteger h1, G1Value masterPublicKey, string r, G1Value expected)
 	{
 		BigInteger k = Parse(r);
 		FieldElement<SM9Order> baseScalar = Scalar(ModN(k * h1));
@@ -690,7 +637,7 @@ public class SM9KernelTest
 		}
 	}
 
-	private static void CheckBaseAddG1(SM9KernelCase kernel, List<string> failures, BigInteger k, G1Value addend, G1Value expected)
+	private void CheckBaseAddG1(List<string> failures, BigInteger k, G1Value addend, G1Value expected)
 	{
 		FieldElement<SM9Order> scalar = Scalar(k);
 		SM9Point<SM9Fp> eAddend = Projective(addend, 1);

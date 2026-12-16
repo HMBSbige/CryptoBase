@@ -54,43 +54,40 @@ public class ChunkedRandomAccessTest
 			using (Assert.Multiple())
 			{
 				await Assert.That(read).IsEqualTo(expected);
-				await AssertBytesEqual(buffer.AsSpan(index, read).ToArray(), plaintext.AsSpan((int)Math.Min(offset, MessageLength), expected).ToArray());
+				await AssertBytesEqual(buffer.AsMemory(index, read), plaintext.AsMemory((int)Math.Min(offset, MessageLength), expected));
 				await Assert.That(buffer.AsMemory(0, index)).All(static value => value is DestinationSentinel);
 				await Assert.That(buffer.AsMemory(index + read)).All(static value => value is DestinationSentinel);
 			}
 		}
 	}
 
-	public static IEnumerable<Func<DamageCase>> UnauthenticLengths()
+	public static IEnumerable<DamageCase> UnauthenticLengths()
 	{
-		yield return static () => new DamageCase("ends on a chunk boundary", static ciphertext => ciphertext.AsSpan(0, GetChunkOffset(3)).ToArray(), 0);
-		yield return static () => new DamageCase("last chunk cut short", static ciphertext => ciphertext.AsSpan(0, ciphertext.Length - 1).ToArray(), 0);
-		yield return static () => new DamageCase("cut inside a full chunk", static ciphertext => ciphertext.AsSpan(0, GetChunkOffset(2) + 8000).ToArray(), 0);
-		yield return static () => new DamageCase("one byte appended", static ciphertext => [.. ciphertext, 0], 0);
-		yield return static () => new DamageCase("last chunk modified", static ciphertext => Flip(ciphertext, ciphertext.Length - 1), 0);
-		yield return static () => new DamageCase("header modified", static ciphertext => Flip(ciphertext, 0), 0);
-		yield return static () => new DamageCase("shorter than a header", static ciphertext => ciphertext.AsSpan(0, HeaderSize - 1).ToArray(), 0);
-		yield return static () => new DamageCase("header only", static ciphertext => ciphertext.AsSpan(0, HeaderSize).ToArray(), 0);
+		return
+		[
+			new("ends on a chunk boundary", static ciphertext => ciphertext.AsSpan(0, GetChunkOffset(3)).ToArray()),
+			new("last chunk cut short", static ciphertext => ciphertext.AsSpan(0, ciphertext.Length - 1).ToArray()),
+			new("cut inside a full chunk", static ciphertext => ciphertext.AsSpan(0, GetChunkOffset(2) + 8000).ToArray()),
+			new("one byte appended", static ciphertext => [.. ciphertext, 0]),
+			new("last chunk modified", static ciphertext => Flip(ciphertext, ciphertext.Length - 1)),
+			new("header modified", static ciphertext => Flip(ciphertext, 0)),
+			new("shorter than a header", static ciphertext => ciphertext.AsSpan(0, HeaderSize - 1).ToArray()),
+			new("header only", static ciphertext => ciphertext.AsSpan(0, HeaderSize).ToArray())
+		];
 	}
 
 	// Creation checks the header and authenticates the last chunk, so a truncated or extended message fails before any read.
 	// A failed creation leaves the storage open.
 	[Test]
-	[MethodDataSource(nameof(UnauthenticLengths))]
-	public async Task CreationAuthenticatesTheLength(DamageCase scenario)
+	[MatrixDataSource]
+	public async Task CreationAuthenticatesTheLength([MatrixMethod<ChunkedRandomAccessTest>(nameof(UnauthenticLengths))] DamageCase scenario, [Matrix] ChunkedStorageKind kind, [Matrix] bool useAsync)
 	{
 		byte[] key = NewKey();
 		byte[] damaged = scenario.Damage(Encrypt(key, CreateDeterministicSource(MessageLength)));
+		using ChunkedStorage storage = new(kind, damaged, useAsync);
 
-		foreach (ChunkedStorageKind kind in Enum.GetValues<ChunkedStorageKind>())
-		{
-			foreach (bool useAsync in (bool[])[false, true])
-			{
-				using ChunkedStorage storage = new(kind, damaged, useAsync);
-				await Assert.That(Task () => storage.OpenAsync<Cobblestone128Cipher>(key, MessageContext, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
-				await Assert.That(storage.IsOpen).IsTrue();
-			}
-		}
+		await Assert.That(Task () => storage.OpenAsync<Cobblestone128Cipher>(key, MessageContext, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
+		await Assert.That(storage.IsOpen).IsTrue();
 	}
 
 	[Test]
@@ -131,7 +128,7 @@ public class ChunkedRandomAccessTest
 		{
 			byte[] buffer = new byte[count];
 			int read = await ReadAsync(access, buffer, offset, useAsync);
-			await AssertBytesEqual(buffer.AsSpan(0, read).ToArray(), plaintext.AsSpan((int)offset, (int)Math.Min(count, MessageLength - offset)).ToArray());
+			await AssertBytesEqual(buffer.AsMemory(0, read), plaintext.AsMemory((int)offset, (int)Math.Min(count, MessageLength - offset)));
 		}
 	}
 
@@ -168,7 +165,7 @@ public class ChunkedRandomAccessTest
 
 		byte[] tail = new byte[100];
 		await Assert.That(await ReadAsync(access, tail, 3 * ChunkSize, useAsync)).IsEqualTo(100);
-		await AssertBytesEqual(tail, plaintext.AsSpan(3 * ChunkSize).ToArray());
+		await AssertBytesEqual(tail, plaintext.AsMemory(3 * ChunkSize));
 		await Assert.That(() => ReadAsync(access, new byte[10], 0, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
 	}
 

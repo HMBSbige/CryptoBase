@@ -65,24 +65,16 @@ public class WycheproofRsaTest
 		["rsa_signature_8192_sha512_test.json"] = ["MissingNull"],
 	};
 
-	public static IEnumerable<string> AcceptableFlagFiles()
+	public static IEnumerable<string> AcceptableFlagFiles => AcceptableFlags.Keys;
+
+	public static IEnumerable<RsaSignatureTestVector> PssVectors()
 	{
-		return AcceptableFlags.Keys;
+		return PssFiles.SelectMany(WycheproofVectors.Load<RsaVerifyTestGroup, RsaSignatureTestVector>);
 	}
 
-	public static IEnumerable<string> OtherHashFileNames()
+	public static IEnumerable<RsaOaepTestVector> OaepVectors()
 	{
-		return OtherHashFiles;
-	}
-
-	public static IEnumerable<Func<RsaSignatureTestVector>> PssVectors()
-	{
-		return PssFiles.SelectMany(static fileName => WycheproofVectors.Load<RsaVerifyTestGroup, RsaSignatureTestVector>(fileName)).Select(static vector => (Func<RsaSignatureTestVector>)(() => vector));
-	}
-
-	public static IEnumerable<Func<RsaOaepTestVector>> OaepVectors()
-	{
-		return OaepFiles.SelectMany(static fileName => WycheproofVectors.Load<RsaOaepTestGroup, RsaOaepTestVector>(fileName)).Select(static vector => (Func<RsaOaepTestVector>)(() => vector));
+		return OaepFiles.SelectMany(WycheproofVectors.Load<RsaOaepTestGroup, RsaOaepTestVector>);
 	}
 
 	[Test]
@@ -171,7 +163,7 @@ public class WycheproofRsaTest
 
 	// The keys import, and no vector, valid or not, verifies with any of the algorithms, but those that the file made with another hash or with RSASSA-PSS.
 	[Test]
-	[MethodDataSource(nameof(OtherHashFileNames))]
+	[MethodDataSource(nameof(OtherHashFiles))]
 	public async Task Pkcs1VectorsOfOtherHashesVerifyWithNoAlgorithm(string fileName)
 	{
 		List<string> accepted = [];

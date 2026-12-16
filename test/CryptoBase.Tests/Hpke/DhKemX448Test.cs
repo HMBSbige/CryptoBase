@@ -101,7 +101,7 @@ public class DhKemX448Test
 			}
 
 			await Assert.That(X448Function(ephemeralKey, reduced)).IsEquivalentTo(X448Function(ephemeralKey, canonical), CollectionOrdering.Matching);
-			await Assert.That(sharedSecrets[1]).IsNotEquivalentTo(sharedSecrets[0]);
+			await Assert.That(sharedSecrets[1]).IsNotEquivalentTo(sharedSecrets[0], CollectionOrdering.Matching);
 		}
 	}
 
@@ -136,36 +136,29 @@ public class DhKemX448Test
 	[Test]
 	public async Task WycheproofPublicKeysAreRejectedJustForAnAllZeroSecret()
 	{
-		List<string> failures = [];
-		int rejected = 0;
-
-		foreach (XdhTestVector vector in WycheproofVectors.Load<XdhTestVector>("x448_test.json").Where(static vector => vector.Public.Length is 56))
-		{
-			bool zero = !vector.Shared.AsSpan().ContainsAnyExcept((byte)0);
-			bool imported;
-
-			try
-			{
-				using DhKemX448 key = DhKemX448.ImportEncapsulationKey(vector.Public);
-				imported = true;
-			}
-			catch (ArgumentException)
-			{
-				imported = false;
-			}
-
-			rejected += imported ? 0 : 1;
-
-			if (imported == zero)
-			{
-				failures.Add(Convert.ToHexString(vector.Public));
-			}
-		}
+		bool hasZeroSecret = false;
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(failures).IsEmpty();
-			await Assert.That(rejected).IsPositive();
+			foreach (XdhTestVector vector in WycheproofVectors.Load<XdhTestVector>("x448_test.json").Where(static vector => vector.Public.Length is 56))
+			{
+				void Import()
+				{
+					DhKemX448.ImportEncapsulationKey(vector.Public).Dispose();
+				}
+
+				if (vector.Shared.AsSpan().ContainsAnyExcept((byte)0))
+				{
+					await Assert.That(Import).ThrowsNothing().Because(vector.ToString());
+				}
+				else
+				{
+					hasZeroSecret = true;
+					await Assert.That(Import).Throws<ArgumentException>().Because(vector.ToString());
+				}
+			}
+
+			await Assert.That(hasZeroSecret).IsTrue();
 		}
 	}
 

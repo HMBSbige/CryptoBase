@@ -104,6 +104,17 @@ public class TrustAnchorRetrievalTest
 		}
 	}
 
+	private static Certificate CrossCertificate(Authority issuer, Authority intermediate, params CertificateExtension[] more)
+	{
+		byte[] keyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
+		return issuer.Issue(new Template
+		{
+			Subject = intermediate.Name,
+			SubjectPublicKeyInfo = keyInfo,
+			Extensions = [.. CaExtensions(keyInfo), AuthorityKeyIdentifier(issuer.KeyIdentifier), .. more]
+		});
+	}
+
 	private static byte[] Encoded(Certificate certificate)
 	{
 		return certificate.Encoded.ToArray();
@@ -122,25 +133,29 @@ public class TrustAnchorRetrievalTest
 		return retriever;
 	}
 
-	private static async Task<CertificateValidationResult> Validate(TrustAnchorCertificateValidator validator, Certificate[] presented, TimeProvider? clock = null, DateTimeOffset? deadline = null, string? hostName = null, CancellationToken cancellationToken = default)
+	private static ValueTask<CertificateValidationResult> Validate(TrustAnchorCertificateValidator validator, Certificate[] presented, TimeProvider? clock = null, DateTimeOffset? deadline = null, string? hostName = null, CancellationToken cancellationToken = default)
 	{
-		return await validator.ValidateAsync
-		(
-			new CertificateValidationContext(presented, CertificateUsage.ServerAuthentication)
-			{
-				HostName = hostName,
-				TimeProvider = clock ?? new FixedTimeProvider(Now),
-				Deadline = deadline
-			}, cancellationToken
-		);
+		CertificateValidationContext context = new(presented, CertificateUsage.ServerAuthentication)
+		{
+			HostName = hostName,
+			TimeProvider = clock ?? new FixedTimeProvider(Now),
+			Deadline = deadline
+		};
+		return validator.ValidateAsync(context, cancellationToken);
 	}
 
 	private static TrustAnchorCertificateValidator Online(FakeRetriever retriever, params Certificate[] anchors)
 	{
+		return Checking(X509RevocationMode.Online, retriever, anchors);
+	}
+
+	private static TrustAnchorCertificateValidator Offline(Certificate[] anchors, CertificateRevocationList[] lists, bool ignoreUnknown = false)
+	{
 		return new TrustAnchorCertificateValidator(anchors, SignatureKey.ImportSubjectPublicKeyInfo)
 		{
-			Retriever = retriever,
-			RevocationMode = X509RevocationMode.Online
+			RevocationMode = X509RevocationMode.Offline,
+			RevocationLists = lists,
+			IgnoreRevocationUnknown = ignoreUnknown
 		};
 	}
 
@@ -159,12 +174,13 @@ public class TrustAnchorRetrievalTest
 		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate);
 
 		CertificateValidationResult result = await Validate(validator, [leaf]);
+		FakeRetriever.Request request = await Assert.That(retriever.Requests).HasSingleItem();
 
 		using (Assert.Multiple())
 		{
 			await AssertValid(result, leaf, intermediate.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Single().Uri.AbsoluteUri).IsEqualTo(IssuerUri);
-			await Assert.That(retriever.Requests.Single().MaxLength).IsEqualTo(RetrievalBudget.MaxCertificateLength);
+			await Assert.That(request.Uri.AbsoluteUri).IsEqualTo(IssuerUri);
+			await Assert.That(request.MaxLength).IsEqualTo(RetrievalBudget.MaxCertificateLength);
 		}
 	}
 
@@ -236,7 +252,7 @@ public class TrustAnchorRetrievalTest
 		{
 			await AssertValid(first, leaf, cross, root.Certificate);
 			await AssertValid(second, leaf, cross, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 		}
 	}
 
@@ -246,8 +262,9 @@ public class TrustAnchorRetrievalTest
 		using Authority root = Authority.CreateRoot();
 		using Authority intermediate = root.CreateIntermediate();
 		Certificate leaf = intermediate.IssueLeaf(more: [Aia(caIssuers: [IssuerUri])]);
+		using Authority other = root.CreateIntermediate("CN=Other");
 
-		foreach (byte[] message in (byte[][])[CertsOnly(Encoded(root.CreateIntermediate("CN=Other").Certificate), Encoded(intermediate.Certificate)), CertsOnlyIndefinite(Encoded(intermediate.Certificate))])
+		foreach (byte[] message in (byte[][])[CertsOnly(Encoded(other.Certificate), Encoded(intermediate.Certificate)), CertsOnlyIndefinite(Encoded(intermediate.Certificate))])
 		{
 			FakeRetriever retriever = new() { [IssuerUri] = message };
 			using TrustAnchorCertificateValidator validator = WithRetriever(retriever, root.Certificate);
@@ -353,7 +370,7 @@ public class TrustAnchorRetrievalTest
 			DisableCertificateDownloads = true
 		};
 
-		ValueTask<CertificateValidationResult> synchronous = none.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication) { TimeProvider = new FixedTimeProvider(Now) });
+		ValueTask<CertificateValidationResult> synchronous = Validate(none, [leaf]);
 
 		using (Assert.Multiple())
 		{
@@ -390,9 +407,9 @@ public class TrustAnchorRetrievalTest
 		using (Assert.Multiple())
 		{
 			await AssertValid(await Validate(validator, [leaf]), leaf, intermediate.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 			await AssertValid(await Validate(validator, [leaf]), leaf, intermediate.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 
 			FixedTimeProvider later = new(Now.AddHours(2));
 			await AssertValid(await Validate(validator, [leaf], later), leaf, intermediate.Certificate, root.Certificate);
@@ -416,7 +433,7 @@ public class TrustAnchorRetrievalTest
 		{
 			await AssertValid(await Validate(validator, [leaf], clock), leaf, intermediate.Certificate, root.Certificate);
 			await AssertValid(await Validate(validator, [leaf], clock), leaf, intermediate.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 		}
 	}
 
@@ -479,8 +496,8 @@ public class TrustAnchorRetrievalTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo((string[])["http://ca.test/upper.cer", "http://ca.test/lower.cer"], CollectionOrdering.Matching);
-			await Assert.That(limitedRetriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo((string[])["http://ca.test/lower.cer", "http://ca.test/upper.cer"], CollectionOrdering.Matching);
+			await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo(["http://ca.test/upper.cer", "http://ca.test/lower.cer"], CollectionOrdering.Matching);
+			await Assert.That(limitedRetriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo(["http://ca.test/lower.cer", "http://ca.test/upper.cer"], CollectionOrdering.Matching);
 		}
 	}
 
@@ -491,22 +508,13 @@ public class TrustAnchorRetrievalTest
 		using Authority trusted = Authority.CreateRoot("CN=Trusted");
 		using Authority untrusted = Authority.CreateRoot("CN=Untrusted");
 		using Authority intermediate = trusted.CreateIntermediate();
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate cross = untrusted.Issue
-		(
-			new Template
-			{
-				Subject = intermediate.Name,
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(untrusted.KeyIdentifier)]
-			}
-		);
+		Certificate cross = CrossCertificate(untrusted, intermediate);
 		Certificate leaf = intermediate.IssueLeaf(more: [Aia(caIssuers: [IssuerUri])]);
 		FakeRetriever retriever = new() { [IssuerUri] = Encoded(intermediate.Certificate) };
 		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, trusted.Certificate);
 
 		await AssertValid(await Validate(validator, [leaf, cross]), leaf, intermediate.Certificate, trusted.Certificate);
-		await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+		await Assert.That(retriever.Requests).HasSingleItem();
 	}
 
 	// The URI of a presented issuer that leads nowhere fails, which leaves the pool as it was: the peer's own URI still has the one under the trust anchor.
@@ -517,22 +525,13 @@ public class TrustAnchorRetrievalTest
 		using Authority trusted = Authority.CreateRoot("CN=Trusted");
 		using Authority untrusted = Authority.CreateRoot("CN=Untrusted");
 		using Authority intermediate = trusted.CreateIntermediate();
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate cross = untrusted.Issue
-		(
-			new Template
-			{
-				Subject = intermediate.Name,
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(untrusted.KeyIdentifier), Aia(caIssuers: [gone])]
-			}
-		);
+		Certificate cross = CrossCertificate(untrusted, intermediate, Aia(caIssuers: [gone]));
 		Certificate leaf = intermediate.IssueLeaf(more: [Aia(caIssuers: [IssuerUri])]);
 		FakeRetriever retriever = new() { [IssuerUri] = Encoded(intermediate.Certificate) };
 		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, trusted.Certificate);
 
 		await AssertValid(await Validate(validator, [leaf, cross]), leaf, intermediate.Certificate, trusted.Certificate);
-		await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo((string[])[gone, IssuerUri], CollectionOrdering.Matching);
+		await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo([gone, IssuerUri], CollectionOrdering.Matching);
 	}
 
 	// MaxPathLength bounds the intermediate certificates that are not self-issued, so that a validator with no room for one still finds the certificate of a new key of its trust anchor.
@@ -550,7 +549,7 @@ public class TrustAnchorRetrievalTest
 		};
 
 		await AssertValid(await Validate(validator, [leaf]), leaf, rollover.Certificate, root.Certificate);
-		await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+		await Assert.That(retriever.Requests).HasSingleItem();
 	}
 
 	// A path can reach a trust anchor and fail as a whole, on its policies, with no certificate left without an issuer: the peer's URI still names one that passes.
@@ -561,16 +560,7 @@ public class TrustAnchorRetrievalTest
 		const string other = "1.3.6.1.4.1.55738.77.2";
 		using Authority root = Authority.CreateRoot();
 		using Authority intermediate = root.CreateIntermediate(more: [CertificatePolicies(other)]);
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate conforming = root.Issue
-		(
-			new Template
-			{
-				Subject = intermediate.Name,
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(root.KeyIdentifier), CertificatePolicies(wanted)]
-			}
-		);
+		Certificate conforming = CrossCertificate(root, intermediate, CertificatePolicies(wanted));
 		Certificate leaf = intermediate.IssueLeaf(more: [CertificatePolicies(wanted), Aia(caIssuers: [IssuerUri])]);
 		FakeRetriever retriever = new() { [IssuerUri] = Encoded(conforming) };
 		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
@@ -581,7 +571,7 @@ public class TrustAnchorRetrievalTest
 		};
 
 		await AssertValid(await Validate(validator, [leaf, intermediate.Certificate]), leaf, conforming, root.Certificate);
-		await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+		await Assert.That(retriever.Requests).HasSingleItem();
 	}
 
 	// Beyond the certificates without an issuer, each known certificate names its URIs once, and a search that nothing helps ends.
@@ -591,22 +581,13 @@ public class TrustAnchorRetrievalTest
 		using Authority trusted = Authority.CreateRoot("CN=Trusted");
 		using Authority untrusted = Authority.CreateRoot("CN=Untrusted");
 		using Authority intermediate = trusted.CreateIntermediate(more: [Aia(caIssuers: ["http://ca.test/intermediate.cer"])]);
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate cross = untrusted.Issue
-		(
-			new Template
-			{
-				Subject = intermediate.Name,
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(untrusted.KeyIdentifier)]
-			}
-		);
+		Certificate cross = CrossCertificate(untrusted, intermediate);
 		Certificate leaf = intermediate.IssueLeaf(more: [Aia(caIssuers: [IssuerUri])]);
 		FakeRetriever retriever = new();
 		using TrustAnchorCertificateValidator validator = WithRetriever(retriever, trusted.Certificate);
 
 		await AssertInvalid(await Validate(validator, [leaf, cross]), [CertificateValidationError.UntrustedRoot], CertificatePathEnd.MissingIssuer, leaf, cross);
-		await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo((string[])[IssuerUri]);
+		await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo([IssuerUri]);
 	}
 
 	// RFC 5280, Sec. 4.2.2.1: the URI of a self-signed certificate gives the certificates issued to its CA, here a certificate that an intermediate CA issued with that CA's own, which the next validation keeps.
@@ -636,7 +617,7 @@ public class TrustAnchorRetrievalTest
 		{
 			await AssertValid(first, leaf, cross, upper.Certificate, trusted.Certificate);
 			await AssertValid(second, leaf, cross, upper.Certificate, trusted.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 		}
 	}
 
@@ -693,7 +674,7 @@ public class TrustAnchorRetrievalTest
 		{
 			await AssertValid(first, leaf, cross, root.Certificate);
 			await AssertValid(second, leaf, cross, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 		}
 	}
 
@@ -784,15 +765,15 @@ public class TrustAnchorRetrievalTest
 		{
 			await AssertValid(first, leaf, missing.Certificate, root.Certificate);
 			await AssertValid(second, leaf, missing.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 		}
 	}
 
 	[Test]
 	public async Task StopsRetrievingIssuersAtTheLimitOfRounds()
 	{
-		using Authority root = Authority.CreateRoot();
-		List<Authority> chain = [root];
+		using AuthorityList chain = [Authority.CreateRoot()];
+		Authority root = chain[0];
 		FakeRetriever retriever = new();
 
 		for (int i = 0; i < 10; ++i)
@@ -811,14 +792,9 @@ public class TrustAnchorRetrievalTest
 
 		CertificateValidationResult result = await Validate(validator, [leaf]);
 
-		foreach (Authority authority in chain)
-		{
-			authority.Dispose();
-		}
-
 		using (Assert.Multiple())
 		{
-			await Assert.That(result.Errors).IsEquivalentTo((CertificateValidationError[])[CertificateValidationError.UntrustedRoot, CertificateValidationError.Unspecified], CollectionOrdering.Matching).Because($"{result.Message}");
+			await Assert.That(result.Errors).IsEquivalentTo([CertificateValidationError.UntrustedRoot, CertificateValidationError.Unspecified], CollectionOrdering.Matching).Because($"{result.Message}");
 			await Assert.That(result.PathEnd).IsEqualTo(CertificatePathEnd.MissingIssuer);
 			await Assert.That(retriever.Requests.Count).IsEqualTo(RetrievalBudget.MaxIssuerRounds);
 			await Assert.That(result.Message).Contains("rounds of retrieving issuers");
@@ -829,8 +805,8 @@ public class TrustAnchorRetrievalTest
 	[Test]
 	public async Task ARetrievedCertificateOfAKnownTrustAnchorTakesNoRound()
 	{
-		using Authority root = Authority.CreateRoot();
-		List<Authority> chain = [root];
+		using AuthorityList chain = [Authority.CreateRoot()];
+		Authority root = chain[0];
 		FakeRetriever retriever = new();
 
 		for (int i = RetrievalBudget.MaxIssuerRounds; i > 0; --i)
@@ -847,12 +823,7 @@ public class TrustAnchorRetrievalTest
 		using TrustAnchorCertificateValidator validator = new([root.Certificate, old.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { Retriever = retriever, MaxPathLength = 20 };
 
 		CertificateValidationResult result = await Validate(validator, [leaf, old.Certificate, sibling]);
-		Certificate[] path = [leaf, .. chain[1..].Select(static authority => authority.Certificate).Reverse(), root.Certificate];
-
-		foreach (Authority authority in chain[1..])
-		{
-			authority.Dispose();
-		}
+		Certificate[] path = [leaf, .. chain.Select(static authority => authority.Certificate).Reverse()];
 
 		await AssertValid(result, path);
 	}
@@ -978,7 +949,7 @@ public class TrustAnchorRetrievalTest
 
 	private static byte[] LongName()
 	{
-		return Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x0C, System.Text.Encoding.ASCII.GetBytes(new string('n', 8192))))));
+		return CommonName(Utf8StringTag, new string('n', 8192));
 	}
 
 	private static string[] ManyUris(string prefix)
@@ -1087,13 +1058,9 @@ public class TrustAnchorRetrievalTest
 	{
 		using Authority root = Authority.CreateRoot();
 		Certificate leaf = root.IssueLeaf();
-		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
-		{
-			RevocationMode = X509RevocationMode.Offline,
-			RevocationLists = [DecodeCrl(root)]
-		};
+		using TrustAnchorCertificateValidator validator = Offline([root.Certificate], [DecodeCrl(root)]);
 
-		ValueTask<CertificateValidationResult> result = validator.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication) { TimeProvider = new FixedTimeProvider(Now) });
+		ValueTask<CertificateValidationResult> result = Validate(validator, [leaf]);
 
 		await Assert.That(result.IsCompletedSuccessfully).IsTrue();
 		await AssertValid(await result, leaf, root.Certificate);
@@ -1141,10 +1108,11 @@ public class TrustAnchorRetrievalTest
 		using (Assert.Multiple())
 		{
 			await AssertValid(await Validate(goodValidator, [leaf]), leaf, root.Certificate);
-			await Assert.That(good.Requests.Single().Method).IsEqualTo("GET");
+			FakeRetriever.Request request = await Assert.That(good.Requests).HasSingleItem();
+			await Assert.That(request.Method).IsEqualTo("GET");
 			await AssertInvalid(refused, [CertificateValidationError.Revoked], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
 			await Assert.That(refused.Message).Contains("KeyCompromise");
-			await Assert.That(revoked.Requests.Count).IsEqualTo(1);
+			await Assert.That(revoked.Requests).HasSingleItem();
 		}
 	}
 
@@ -1297,9 +1265,9 @@ public class TrustAnchorRetrievalTest
 		using (Assert.Multiple())
 		{
 			await AssertValid(await Validate(goodValidator, [leaf]), leaf, root.Certificate);
-			await Assert.That(good.Requests.Select(CertIdHashOf)).IsEquivalentTo((string[])[Sha256Oid], CollectionOrdering.Matching);
+			await Assert.That(good.Requests.Select(CertIdHashOf)).IsEquivalentTo([Sha256Oid], CollectionOrdering.Matching);
 			await AssertInvalid(await Validate(revokedValidator, [leaf]), [CertificateValidationError.Revoked], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
-			await Assert.That(revoked.Requests.Select(CertIdHashOf)).IsEquivalentTo((string[])[Sha256Oid], CollectionOrdering.Matching);
+			await Assert.That(revoked.Requests.Select(CertIdHashOf)).IsEquivalentTo([Sha256Oid], CollectionOrdering.Matching);
 		}
 	}
 
@@ -1332,7 +1300,7 @@ public class TrustAnchorRetrievalTest
 			using (Assert.Multiple())
 			{
 				await AssertValid(await Validate(validator, [leaf]), leaf, root.Certificate);
-				await Assert.That(retriever.Requests.Select(CertIdHashOf)).IsEquivalentTo((string[])[Sha256Oid, Sha1Oid], CollectionOrdering.Matching);
+				await Assert.That(retriever.Requests.Select(CertIdHashOf)).IsEquivalentTo([Sha256Oid, Sha1Oid], CollectionOrdering.Matching);
 			}
 		}
 	}
@@ -1371,7 +1339,7 @@ public class TrustAnchorRetrievalTest
 		using (Assert.Multiple())
 		{
 			await AssertValid(await Validate(validator, [leaf]), leaf, root.Certificate);
-			await Assert.That(retriever.Requests.Select(static request => (request.Uri.Host, CertIdHashOf(request)))).IsEquivalentTo((ValueTuple<string, string>[])[("first.test", Sha256Oid), ("second.test", Sha256Oid)], CollectionOrdering.Matching);
+			await Assert.That(retriever.Requests.Select(static request => (request.Uri.Host, CertIdHashOf(request)))).IsEquivalentTo([("first.test", Sha256Oid), ("second.test", Sha256Oid)], CollectionOrdering.Matching);
 		}
 	}
 
@@ -1409,8 +1377,8 @@ public class TrustAnchorRetrievalTest
 					await AssertValid(result, leaf, root.Certificate);
 				}
 
-				await Assert.That(retriever.Requests.Select(static request => request.Uri.Host)).IsEquivalentTo((string[])["first.test", "first.test", "second.test", "second.test", "crl.test"], CollectionOrdering.Matching);
-				await Assert.That(retriever.Requests.Take(4).Select(CertIdHashOf)).IsEquivalentTo((string[])[Sha256Oid, Sha1Oid, Sha256Oid, Sha1Oid], CollectionOrdering.Matching);
+				await Assert.That(retriever.Requests.Select(static request => request.Uri.Host)).IsEquivalentTo(["first.test", "first.test", "second.test", "second.test", "crl.test"], CollectionOrdering.Matching);
+				await Assert.That(retriever.Requests.Take(4).Select(CertIdHashOf)).IsEquivalentTo([Sha256Oid, Sha1Oid, Sha256Oid, Sha1Oid], CollectionOrdering.Matching);
 			}
 		}
 	}
@@ -1434,7 +1402,7 @@ public class TrustAnchorRetrievalTest
 			FixedTimeProvider later = new(Now.AddHours(2));
 			retriever.ByCertIdHash["ocsp.test"] = (OcspSha256(leaf, root, TestOcsp.Good, Now.AddHours(3)), null);
 			await AssertValid(await Validate(validator, [leaf], later), leaf, root.Certificate);
-			await Assert.That(retriever.Requests.Select(CertIdHashOf)).IsEquivalentTo((string[])[Sha256Oid, Sha1Oid, Sha256Oid], CollectionOrdering.Matching);
+			await Assert.That(retriever.Requests.Select(CertIdHashOf)).IsEquivalentTo([Sha256Oid, Sha1Oid, Sha256Oid], CollectionOrdering.Matching);
 		}
 	}
 
@@ -1512,7 +1480,8 @@ public class TrustAnchorRetrievalTest
 		using (Assert.Multiple())
 		{
 			await AssertValid(await Validate(goodValidator, [leaf]), leaf, root.Certificate);
-			await Assert.That(good.Requests.Single().MaxLength).IsEqualTo(RetrievalBudget.MaxCrlLength);
+			FakeRetriever.Request request = await Assert.That(good.Requests).HasSingleItem();
+			await Assert.That(request.MaxLength).IsEqualTo(RetrievalBudget.MaxCrlLength);
 			await AssertInvalid(await Validate(revokedValidator, [leaf]), [CertificateValidationError.Revoked], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
 		}
 	}
@@ -1527,7 +1496,7 @@ public class TrustAnchorRetrievalTest
 		using TrustAnchorCertificateValidator validator = Online(retriever, root.Certificate);
 
 		await AssertInvalid(await Validate(validator, [leaf]), [CertificateValidationError.RevocationUnknown], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
-		await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+		await Assert.That(retriever.Requests).HasSingleItem();
 	}
 
 	// A kept response that can no longer be used, as its validity has not begun at this time, sends the validator back to the responder.
@@ -1569,11 +1538,7 @@ public class TrustAnchorRetrievalTest
 		using TrustAnchorCertificateValidator retrievedValidator = Online(retrieved, root.Certificate);
 		using TrustAnchorCertificateValidator partlyValidator = Online(partly, root.Certificate);
 		using TrustAnchorCertificateValidator revokedValidator = Online(revoked, root.Certificate);
-		using TrustAnchorCertificateValidator offline = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
-		{
-			RevocationMode = X509RevocationMode.Offline,
-			RevocationLists = [CertificateRevocationList.Decode(keyCompromise), CertificateRevocationList.Decode(others)]
-		};
+		using TrustAnchorCertificateValidator offline = Offline([root.Certificate], [CertificateRevocationList.Decode(keyCompromise), CertificateRevocationList.Decode(others)]);
 		using TrustAnchorCertificateValidator mixed = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
 		{
 			Retriever = new FakeRetriever { [uris[1]] = others },
@@ -1611,31 +1576,14 @@ public class TrustAnchorRetrievalTest
 		using Authority first = Authority.CreateRoot("CN=First");
 		using Authority second = Authority.CreateRoot("CN=Second");
 		using Authority intermediate = first.CreateIntermediate();
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate cross = second.Issue
-		(
-			new Template
-			{
-				Subject = intermediate.Name,
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(second.KeyIdentifier)]
-			}
-		);
+		Certificate cross = CrossCertificate(second, intermediate);
 		Certificate leaf = intermediate.IssueLeaf();
 		CertificateRevocationList intermediateCrl = DecodeCrl(intermediate);
 		CertificateRevocationList firstRevokes = DecodeCrl(first, intermediate.Certificate);
 		CertificateRevocationList secondGood = DecodeCrl(second);
 		CertificateRevocationList secondRevokes = DecodeCrl(second, cross);
-		using TrustAnchorCertificateValidator alternative = new([first.Certificate, second.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
-		{
-			RevocationMode = X509RevocationMode.Offline,
-			RevocationLists = [intermediateCrl, firstRevokes, secondGood]
-		};
-		using TrustAnchorCertificateValidator allRevoked = new([first.Certificate, second.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
-		{
-			RevocationMode = X509RevocationMode.Offline,
-			RevocationLists = [intermediateCrl, firstRevokes, secondRevokes]
-		};
+		using TrustAnchorCertificateValidator alternative = Offline([first.Certificate, second.Certificate], [intermediateCrl, firstRevokes, secondGood]);
+		using TrustAnchorCertificateValidator allRevoked = Offline([first.Certificate, second.Certificate], [intermediateCrl, firstRevokes, secondRevokes]);
 
 		using (Assert.Multiple())
 		{
@@ -1651,34 +1599,21 @@ public class TrustAnchorRetrievalTest
 		using Authority first = Authority.CreateRoot("CN=First");
 		using Authority second = Authority.CreateRoot("CN=Second");
 		using Authority intermediate = first.CreateIntermediate();
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate cross = second.Issue
-		(
-			new Template
-			{
-				Subject = intermediate.Name,
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(second.KeyIdentifier)]
-			}
-		);
+		Certificate cross = CrossCertificate(second, intermediate);
 		Certificate leaf = intermediate.IssueLeaf();
 		CertificateRevocationList intermediateCrl = DecodeCrl(intermediate);
 		CertificateRevocationList secondGood = DecodeCrl(second);
 		CertificateRevocationList firstGood = DecodeCrl(first);
 		CertificateRevocationList firstRevokes = DecodeCrl(first, intermediate.Certificate);
 		CertificateRevocationList secondRevokes = DecodeCrl(second, cross);
-		using TrustAnchorCertificateValidator secondOnly = Create([first.Certificate, second.Certificate], [intermediateCrl, secondGood]);
-		using TrustAnchorCertificateValidator secondOnlySwapped = Create([second.Certificate, first.Certificate], [intermediateCrl, secondGood]);
-		using TrustAnchorCertificateValidator firstOnly = Create([first.Certificate, second.Certificate], [intermediateCrl, firstGood]);
-		using TrustAnchorCertificateValidator allUnknown = Create([first.Certificate, second.Certificate], [intermediateCrl]);
-		using TrustAnchorCertificateValidator revokedAndUnknown = Create([first.Certificate, second.Certificate], [intermediateCrl, firstRevokes]);
-		using TrustAnchorCertificateValidator unknownAndRevoked = Create([first.Certificate, second.Certificate], [intermediateCrl, secondRevokes]);
-		using TrustAnchorCertificateValidator soft = new([first.Certificate, second.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
-		{
-			RevocationMode = X509RevocationMode.Offline,
-			RevocationLists = [intermediateCrl],
-			IgnoreRevocationUnknown = true
-		};
+		Certificate[] anchors = [first.Certificate, second.Certificate];
+		using TrustAnchorCertificateValidator secondOnly = Offline(anchors, [intermediateCrl, secondGood]);
+		using TrustAnchorCertificateValidator secondOnlySwapped = Offline([second.Certificate, first.Certificate], [intermediateCrl, secondGood]);
+		using TrustAnchorCertificateValidator firstOnly = Offline(anchors, [intermediateCrl, firstGood]);
+		using TrustAnchorCertificateValidator allUnknown = Offline(anchors, [intermediateCrl]);
+		using TrustAnchorCertificateValidator revokedAndUnknown = Offline(anchors, [intermediateCrl, firstRevokes]);
+		using TrustAnchorCertificateValidator unknownAndRevoked = Offline(anchors, [intermediateCrl, secondRevokes]);
+		using TrustAnchorCertificateValidator soft = Offline(anchors, [intermediateCrl], ignoreUnknown: true);
 
 		using (Assert.Multiple())
 		{
@@ -1698,15 +1633,6 @@ public class TrustAnchorRetrievalTest
 			// With IgnoreRevocationUnknown, the first path found is accepted without a status.
 			await AssertValid(await Validate(soft, [leaf, intermediate.Certificate, cross]), leaf, intermediate.Certificate, first.Certificate);
 		}
-
-		static TrustAnchorCertificateValidator Create(Certificate[] anchors, CertificateRevocationList[] lists)
-		{
-			return new TrustAnchorCertificateValidator(anchors, SignatureKey.ImportSubjectPublicKeyInfo)
-			{
-				RevocationMode = X509RevocationMode.Offline,
-				RevocationLists = lists
-			};
-		}
 	}
 
 	// The limit on revoked certificates counts those without a status too, and the search says that it stopped.
@@ -1714,38 +1640,20 @@ public class TrustAnchorRetrievalTest
 	public async Task StopsWorkingAroundUnknownStatusesAtTheLimit()
 	{
 		const int limit = CertificatePathSearch.MaxRejectedEdges;
-		List<Authority> roots = [.. Enumerable.Range(0, limit + 2).Select(static i => Authority.CreateRoot($"CN=Root {i}"))];
+		using AuthorityList roots = [];
+
+		for (int i = 0; i < limit + 2; ++i)
+		{
+			roots.Add(Authority.CreateRoot($"CN=Root {i}"));
+		}
+
 		using Authority intermediate = roots[0].CreateIntermediate();
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate[] crosses =
-		[
-			intermediate.Certificate, .. roots.Skip(1).Select
-			(root => root.Issue
-				(
-					new Template
-					{
-						Subject = intermediate.Name,
-						SubjectPublicKeyInfo = subjectPublicKeyInfo,
-						Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(root.KeyIdentifier)]
-					}
-				)
-			)
-		];
+		Certificate[] crosses = [intermediate.Certificate, .. roots.Skip(1).Select(root => CrossCertificate(root, intermediate))];
 		Certificate leaf = intermediate.IssueLeaf();
 		Certificate[] anchors = [.. roots.Select(static root => root.Certificate)];
-		CertificateRevocationList[] lists = [DecodeCrl(intermediate)];
-		using TrustAnchorCertificateValidator validator = new(anchors, SignatureKey.ImportSubjectPublicKeyInfo)
-		{
-			RevocationMode = X509RevocationMode.Offline,
-			RevocationLists = lists
-		};
+		using TrustAnchorCertificateValidator validator = Offline(anchors, [DecodeCrl(intermediate)]);
 
 		CertificateValidationResult result = await Validate(validator, [leaf, .. crosses]);
-
-		foreach (Authority root in roots)
-		{
-			root.Dispose();
-		}
 
 		using (Assert.Multiple())
 		{
@@ -1759,45 +1667,24 @@ public class TrustAnchorRetrievalTest
 	public async Task StopsWorkingAroundRevokedCertificatesAtTheLimit()
 	{
 		const int limit = CertificatePathSearch.MaxRejectedEdges;
-		List<Authority> roots = [.. Enumerable.Range(0, limit + 2).Select(static i => Authority.CreateRoot($"CN=Root {i}"))];
+		using AuthorityList roots = [];
+
+		for (int i = 0; i < limit + 2; ++i)
+		{
+			roots.Add(Authority.CreateRoot($"CN=Root {i}"));
+		}
+
 		using Authority intermediate = roots[0].CreateIntermediate();
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate[] crosses =
-		[
-			intermediate.Certificate, .. roots.Skip(1).Select
-			(root => root.Issue
-				(
-					new Template
-					{
-						Subject = intermediate.Name,
-						SubjectPublicKeyInfo = subjectPublicKeyInfo,
-						Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(root.KeyIdentifier)]
-					}
-				)
-			)
-		];
+		Certificate[] crosses = [intermediate.Certificate, .. roots.Skip(1).Select(root => CrossCertificate(root, intermediate))];
 		Certificate leaf = intermediate.IssueLeaf();
 		Certificate[] anchors = [.. roots.Select(static root => root.Certificate)];
 		CertificateRevocationList[] allRevoked = [DecodeCrl(intermediate), .. roots.Select((root, i) => DecodeCrl(root, crosses[i]))];
 		CertificateRevocationList[] oneValid = [DecodeCrl(intermediate), .. roots.Select((root, i) => i < limit ? DecodeCrl(root, crosses[i]) : DecodeCrl(root))];
-		using TrustAnchorCertificateValidator exhausted = new(anchors, SignatureKey.ImportSubjectPublicKeyInfo)
-		{
-			RevocationMode = X509RevocationMode.Offline,
-			RevocationLists = allRevoked
-		};
-		using TrustAnchorCertificateValidator found = new(anchors, SignatureKey.ImportSubjectPublicKeyInfo)
-		{
-			RevocationMode = X509RevocationMode.Offline,
-			RevocationLists = oneValid
-		};
+		using TrustAnchorCertificateValidator exhausted = Offline(anchors, allRevoked);
+		using TrustAnchorCertificateValidator found = Offline(anchors, oneValid);
 
 		CertificateValidationResult refused = await Validate(exhausted, [leaf, .. crosses]);
 		CertificateValidationResult accepted = await Validate(found, [leaf, .. crosses]);
-
-		foreach (Authority root in roots)
-		{
-			root.Dispose();
-		}
 
 		using (Assert.Multiple())
 		{
@@ -1886,7 +1773,7 @@ public class TrustAnchorRetrievalTest
 	public async Task AsksTheResponderByGetIfTheRequestIsShort()
 	{
 		using Authority root = Authority.CreateRoot();
-		const string longUri = "http://ocsp.test/" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/";
+		string longUri = $"{OcspUri}{new string('a', 185)}/";
 		const string queryUri = "http://ocsp.test/check?a=b";
 		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri])]);
 		Certificate longLeaf = root.IssueLeaf(more: [Aia(ocsp: [longUri])]);
@@ -1902,10 +1789,11 @@ public class TrustAnchorRetrievalTest
 		await AssertValid(await Validate(longValidator, [longLeaf]), longLeaf, root.Certificate);
 		await AssertValid(await Validate(queryValidator, [queryLeaf]), queryLeaf, root.Certificate);
 
-		FakeRetriever.Request get = retriever.Requests.Single();
-		FakeRetriever.Request post = longRetriever.Requests.Single();
+		FakeRetriever.Request get = await Assert.That(retriever.Requests).HasSingleItem();
+		FakeRetriever.Request post = await Assert.That(longRetriever.Requests).HasSingleItem();
+		FakeRetriever.Request query = await Assert.That(queryRetriever.Requests).HasSingleItem();
 		OcspRequest expected = OcspRequest.Create(leaf, root.Certificate);
-		string path = get.Uri.AbsoluteUri.Substring(OcspUri.Length);
+		string path = get.Uri.AbsoluteUri[OcspUri.Length..];
 
 		using (Assert.Multiple())
 		{
@@ -1917,8 +1805,8 @@ public class TrustAnchorRetrievalTest
 			await Assert.That(post.ContentType).IsEqualTo("application/ocsp-request");
 			await Assert.That(post.Content).IsEquivalentTo(OcspRequest.Create(longLeaf, root.Certificate).Encoded.ToArray(), CollectionOrdering.Matching);
 			await Assert.That(post.MaxLength).IsEqualTo(RetrievalBudget.MaxOcspResponseLength);
-			await Assert.That(queryRetriever.Requests.Single().Method).IsEqualTo("POST");
-			await Assert.That(queryRetriever.Requests.Single().Uri.AbsoluteUri).IsEqualTo(queryUri);
+			await Assert.That(query.Method).IsEqualTo("POST");
+			await Assert.That(query.Uri.AbsoluteUri).IsEqualTo(queryUri);
 		}
 	}
 
@@ -1937,7 +1825,7 @@ public class TrustAnchorRetrievalTest
 
 		await AssertValid(await Validate(validator, [leaf]), leaf, root.Certificate);
 
-		FakeRetriever.Request get = retriever.Requests.Single();
+		FakeRetriever.Request get = await Assert.That(retriever.Requests).HasSingleItem();
 		string request = Uri.EscapeDataString(Convert.ToBase64String(OcspRequest.Create(leaf, root.Certificate).Encoded.Span));
 
 		using (Assert.Multiple())
@@ -1964,10 +1852,10 @@ public class TrustAnchorRetrievalTest
 		{
 			await AssertValid(await Validate(ocspValidator, [withOcsp]), withOcsp, root.Certificate);
 			await AssertValid(await Validate(ocspValidator, [withOcsp]), withOcsp, root.Certificate);
-			await Assert.That(ocsp.Requests.Count).IsEqualTo(1);
+			await Assert.That(ocsp.Requests).HasSingleItem();
 			await AssertValid(await Validate(crlValidator, [withCrl]), withCrl, root.Certificate);
 			await AssertValid(await Validate(crlValidator, [withCrl]), withCrl, root.Certificate);
-			await Assert.That(crl.Requests.Count).IsEqualTo(1);
+			await Assert.That(crl.Requests).HasSingleItem();
 
 			FixedTimeProvider later = new(Now.AddHours(2));
 			ocsp.Responder = Ocsp(withOcsp, root, TestOcsp.Good, Now.AddHours(3));
@@ -1998,7 +1886,7 @@ public class TrustAnchorRetrievalTest
 				}.Encode()
 			]
 		}.Encode(other.Key);
-		byte[] crlOfAnother = TestCrl.Conforming(other) with { Issuer = root.Name } is var template ? template.Encode(other) : [];
+		byte[] crlOfAnother = (TestCrl.Conforming(other) with { Issuer = root.Name }).Encode(other);
 		FakeRetriever retriever = new()
 		{
 			Responder = signedByAnother,
@@ -2238,16 +2126,7 @@ public class TrustAnchorRetrievalTest
 		const string other = "1.3.6.1.4.1.55738.77.2";
 		using Authority root = Authority.CreateRoot();
 		using Authority intermediate = root.CreateIntermediate(more: [CertificatePolicies(other)]);
-		byte[] subjectPublicKeyInfo = intermediate.Certificate.PublicKeyInfo.Encoded.ToArray();
-		Certificate conforming = root.Issue
-		(
-			new Template
-			{
-				Subject = intermediate.Name,
-				SubjectPublicKeyInfo = subjectPublicKeyInfo,
-				Extensions = [.. CaExtensions(subjectPublicKeyInfo), AuthorityKeyIdentifier(root.KeyIdentifier), CertificatePolicies(wanted)]
-			}
-		);
+		Certificate conforming = CrossCertificate(root, intermediate, CertificatePolicies(wanted));
 		Certificate warmLeaf = intermediate.IssueLeaf("CN=Warm", more: [CertificatePolicies(other), Aia(caIssuers: [IssuerUri])]);
 		Certificate leaf = intermediate.IssueLeaf(more: [CertificatePolicies(wanted), Aia(caIssuers: [IssuerUri])]);
 		FakeRetriever retriever = new() { [IssuerUri] = Encoded(intermediate.Certificate) };
@@ -2287,7 +2166,7 @@ public class TrustAnchorRetrievalTest
 		using (Assert.Multiple())
 		{
 			await AssertValid(await Validate(validator, [tenantLeaf, forged]), tenantLeaf, tenantCa.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 
 			await AssertValid(await Validate(validator, [tenantLeaf, forged]), tenantLeaf, tenantCa.Certificate, root.Certificate);
 			await Assert.That(retriever.Requests.Count).IsEqualTo(2);
@@ -2333,7 +2212,7 @@ public class TrustAnchorRetrievalTest
 		using (Assert.Multiple())
 		{
 			await AssertValid(await Validate(validator, [leaf]), leaf, lower.Certificate, middle.Certificate, upper.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo((string[])[lowerUri, middleUri, upperUri], CollectionOrdering.Matching);
+			await Assert.That(retriever.Requests.Select(static request => request.Uri.AbsoluteUri)).IsEquivalentTo([lowerUri, middleUri, upperUri], CollectionOrdering.Matching);
 		}
 	}
 
@@ -2352,7 +2231,7 @@ public class TrustAnchorRetrievalTest
 		{
 			await AssertValid(await Validate(validator, [leaf]), leaf, subCa.Certificate, intermediate.Certificate, root.Certificate);
 			await AssertValid(await Validate(validator, [leaf]), leaf, subCa.Certificate, intermediate.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 		}
 	}
 
@@ -2371,7 +2250,7 @@ public class TrustAnchorRetrievalTest
 		{
 			await AssertValid(await Validate(validator, [leaf]), leaf, newKey.Certificate, oldKey.Certificate, root.Certificate);
 			await AssertValid(await Validate(validator, [leaf]), leaf, newKey.Certificate, oldKey.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 		}
 	}
 
@@ -2391,7 +2270,7 @@ public class TrustAnchorRetrievalTest
 			await AssertValid(await Validate(validator, [leaf, subCa.Certificate]), leaf, subCa.Certificate, intermediate.Certificate, root.Certificate);
 			await AssertValid(await Validate(validator, [leaf]), leaf, subCa.Certificate, intermediate.Certificate, root.Certificate);
 			await AssertValid(await Validate(validator, [leaf, subCa.Certificate]), leaf, subCa.Certificate, intermediate.Certificate, root.Certificate);
-			await Assert.That(retriever.Requests.Count).IsEqualTo(1);
+			await Assert.That(retriever.Requests).HasSingleItem();
 		}
 	}
 
@@ -2535,7 +2414,7 @@ public class TrustAnchorRetrievalTest
 
 		try
 		{
-			Task<CertificateValidationResult> validation = Validate(validator, [leaf], clock, Now.AddDays(40), cancellationToken: abandon.Token);
+			Task<CertificateValidationResult> validation = Validate(validator, [leaf], clock, Now.AddDays(40), cancellationToken: abandon.Token).AsTask();
 			await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
 			clock.Advance(TimeSpan.FromDays(30));
 
@@ -2594,11 +2473,7 @@ public class TrustAnchorRetrievalTest
 
 		await Parallel.ForEachAsync(Enumerable.Range(0, 64), new ParallelOptions { MaxDegreeOfParallelism = 16 }, async (_, ct) => results.Add(await Validate(validator, [leaf], cancellationToken: ct)));
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(results.Count).IsEqualTo(64);
-			await Assert.That(results).All(static result => result.IsValid);
-		}
+		await Assert.That(results).Count().IsEqualTo(64).And.All(static result => result.IsValid);
 	}
 
 	// RFC 5280, Sec. 4.2.1.13, leaves the criticality of the extension to the CA, and Sec. 4.2.2.1 forbids a critical authority information access extension.
@@ -2659,10 +2534,10 @@ public class TrustAnchorRetrievalTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(Read(certificate)?.Length).IsEqualTo(1);
-			await Assert.That(Read(CertsOnly(attributeCertificate, certificate, notACertificate))?.Length).IsEqualTo(1);
-			await Assert.That(Read(CertsOnlyIndefinite(certificate))?.Length).IsEqualTo(1);
-			await Assert.That(Read(CertsOnly(atTheLimit))?.Length).IsEqualTo(1);
+			await Assert.That(Read(certificate)).HasSingleItem();
+			await Assert.That(Read(CertsOnly(attributeCertificate, certificate, notACertificate))).HasSingleItem();
+			await Assert.That(Read(CertsOnlyIndefinite(certificate))).HasSingleItem();
+			await Assert.That(Read(CertsOnly(atTheLimit))).HasSingleItem();
 			await Assert.That(Read(CertsOnly(overTheLimit))).IsNull();
 			await Assert.That(Read(CertsOnly(notACertificate))).IsNull();
 			await Assert.That(Read(wrongContent)).IsNull();
@@ -2785,8 +2660,8 @@ public class TrustAnchorRetrievalTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(first.IsEmpty).IsTrue();
-			await Assert.That(second.IsEmpty).IsTrue();
+			await Assert.That(first).IsEmpty();
+			await Assert.That(second).IsEmpty();
 			await Assert.That(undeclared.Consumed).IsEqualTo(1025);
 			await Assert.That(declared.Consumed).IsZero();
 		}
@@ -2794,11 +2669,8 @@ public class TrustAnchorRetrievalTest
 
 	// A limit beyond the longest array: a body that fills the longest buffer is whole only if nothing follows it, and fails otherwise rather than give its prefix.
 	[Test]
-	[Arguments(5000, false)]
-	[Arguments(5000, true)]
-	[Arguments(5001, false)]
-	[Arguments(5001, true)]
-	public async Task HttpRetrieverFailsPastTheLongestArray(int length, bool declared)
+	[MatrixDataSource]
+	public async Task HttpRetrieverFailsPastTheLongestArray([Matrix(5000, 5001)] int length, [Matrix] bool declared)
 	{
 		const int capacityLimit = 5000;
 		byte[] body = CreateDeterministicSource(length);
@@ -2814,7 +2686,7 @@ public class TrustAnchorRetrievalTest
 			}
 			else
 			{
-				await Assert.That(read.IsEmpty).IsTrue();
+				await Assert.That(read).IsEmpty();
 			}
 
 			await Assert.That(stream.Consumed).IsEqualTo(Math.Min(length, capacityLimit + 1));
@@ -2831,11 +2703,11 @@ public class TrustAnchorRetrievalTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That((await new HttpCertificateDataRetriever(notFound).GetAsync(new Uri(IssuerUri), 16, default)).IsEmpty).IsTrue();
-			await Assert.That((await new HttpCertificateDataRetriever(failing).GetAsync(new Uri(IssuerUri), 16, default)).IsEmpty).IsTrue();
-			await Assert.That((await new HttpCertificateDataRetriever(timedOut).GetAsync(new Uri(IssuerUri), 16, default)).IsEmpty).IsTrue();
-			await Assert.That((await new HttpCertificateDataRetriever(noCalls).GetAsync(new Uri("ftp://ca.test/ca.cer"), 16, default)).IsEmpty).IsTrue();
-			await Assert.That((await new HttpCertificateDataRetriever(noCalls).PostAsync(new Uri("ldap://ca.test/"), new byte[] { 1 }, "application/ocsp-request", 16, default)).IsEmpty).IsTrue();
+			await Assert.That(await new HttpCertificateDataRetriever(notFound).GetAsync(new Uri(IssuerUri), 16, default)).IsEmpty();
+			await Assert.That(await new HttpCertificateDataRetriever(failing).GetAsync(new Uri(IssuerUri), 16, default)).IsEmpty();
+			await Assert.That(await new HttpCertificateDataRetriever(timedOut).GetAsync(new Uri(IssuerUri), 16, default)).IsEmpty();
+			await Assert.That(await new HttpCertificateDataRetriever(noCalls).GetAsync(new Uri("ftp://ca.test/ca.cer"), 16, default)).IsEmpty();
+			await Assert.That(await new HttpCertificateDataRetriever(noCalls).PostAsync(new Uri("ldap://ca.test/"), new byte[] { 1 }, "application/ocsp-request", 16, default)).IsEmpty();
 		}
 	}
 
@@ -2860,7 +2732,7 @@ public class TrustAnchorRetrievalTest
 
 		ReadOnlyMemory<byte> value = await retriever.GetAsync(new Uri(IssuerUri), 16, default).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
 
-		await Assert.That(value.IsEmpty).IsTrue();
+		await Assert.That(value).IsEmpty();
 	}
 
 	// A timeout of no limit sets none, and the caller's token still ends the retrieval of a body, which only it throws for.
@@ -2895,11 +2767,8 @@ public class TrustAnchorRetrievalTest
 
 	// RFC 9608, Sec. 4: no source is needed for a certificate with either extension, and none is asked.
 	[Test]
-	[Arguments(NoRevAvailOid, X509RevocationMode.Online)]
-	[Arguments(NoRevAvailOid, X509RevocationMode.Offline)]
-	[Arguments(TestOcsp.NoCheckOid, X509RevocationMode.Online)]
-	[Arguments(TestOcsp.NoCheckOid, X509RevocationMode.Offline)]
-	public async Task SkipsTheRevocationCheckOfACertificateThatExemptsItself(string oid, X509RevocationMode mode)
+	[MatrixDataSource]
+	public async Task SkipsTheRevocationCheckOfACertificateThatExemptsItself([Matrix(NoRevAvailOid, TestOcsp.NoCheckOid)] string oid, [Matrix(X509RevocationMode.Online, X509RevocationMode.Offline)] X509RevocationMode mode)
 	{
 		using Authority root = Authority.CreateRoot();
 		Certificate leaf = root.IssueLeaf(more: [NullExtension(oid)]);
@@ -2924,11 +2793,8 @@ public class TrustAnchorRetrievalTest
 
 	// RFC 9608, Sec. 6: all revocation checking is bypassed, so a CRL that lists the certificate does not count.
 	[Test]
-	[Arguments(NoRevAvailOid, X509RevocationMode.Online)]
-	[Arguments(NoRevAvailOid, X509RevocationMode.Offline)]
-	[Arguments(TestOcsp.NoCheckOid, X509RevocationMode.Online)]
-	[Arguments(TestOcsp.NoCheckOid, X509RevocationMode.Offline)]
-	public async Task IgnoresARevocationListThatNamesAnExemptCertificate(string oid, X509RevocationMode mode)
+	[MatrixDataSource]
+	public async Task IgnoresARevocationListThatNamesAnExemptCertificate([Matrix(NoRevAvailOid, TestOcsp.NoCheckOid)] string oid, [Matrix(X509RevocationMode.Online, X509RevocationMode.Offline)] X509RevocationMode mode)
 	{
 		using Authority root = Authority.CreateRoot();
 		Certificate leaf = root.IssueLeaf(more: [NullExtension(oid)]);
@@ -2983,10 +2849,8 @@ public class TrustAnchorRetrievalTest
 
 	// RFC 9608, Sec. 3: these make the certificate invalid, so that they count without a revocation check too and nothing is retrieved for it.
 	[Test]
-	[Arguments(X509RevocationMode.NoCheck)]
-	[Arguments(X509RevocationMode.Offline)]
-	[Arguments(X509RevocationMode.Online)]
-	public async Task RefusesNoRevAvailWithWhatItRules(X509RevocationMode mode)
+	[MatrixDataSource]
+	public async Task RefusesNoRevAvailWithWhatItRules([Matrix] X509RevocationMode mode)
 	{
 		byte[] distributionPoint = Sequence(TestCrl.FullName(0xA0, UniformResourceIdentifier(CrlUri)));
 		(string Name, CertificateExtension Extension)[] cases =
@@ -3071,11 +2935,8 @@ public class TrustAnchorRetrievalTest
 
 	// A value that is not NULL must not bypass the check, nor be accepted without one.
 	[Test]
-	[Arguments(NoRevAvailOid, X509RevocationMode.NoCheck)]
-	[Arguments(NoRevAvailOid, X509RevocationMode.Online)]
-	[Arguments(TestOcsp.NoCheckOid, X509RevocationMode.NoCheck)]
-	[Arguments(TestOcsp.NoCheckOid, X509RevocationMode.Online)]
-	public async Task RefusesAValueThatIsNotNull(string oid, X509RevocationMode mode)
+	[MatrixDataSource]
+	public async Task RefusesAValueThatIsNotNull([Matrix(NoRevAvailOid, TestOcsp.NoCheckOid)] string oid, [Matrix(X509RevocationMode.NoCheck, X509RevocationMode.Online)] X509RevocationMode mode)
 	{
 		using Authority root = Authority.CreateRoot();
 
@@ -3092,11 +2953,8 @@ public class TrustAnchorRetrievalTest
 
 	// RFC 9608, Sec. 2: noRevAvail must not be critical, and the validator does not process either extension as a critical one.
 	[Test]
-	[Arguments(NoRevAvailOid, X509RevocationMode.NoCheck)]
-	[Arguments(NoRevAvailOid, X509RevocationMode.Online)]
-	[Arguments(TestOcsp.NoCheckOid, X509RevocationMode.NoCheck)]
-	[Arguments(TestOcsp.NoCheckOid, X509RevocationMode.Online)]
-	public async Task RefusesACriticalExtension(string oid, X509RevocationMode mode)
+	[MatrixDataSource]
+	public async Task RefusesACriticalExtension([Matrix(NoRevAvailOid, TestOcsp.NoCheckOid)] string oid, [Matrix(X509RevocationMode.NoCheck, X509RevocationMode.Online)] X509RevocationMode mode)
 	{
 		using Authority root = Authority.CreateRoot();
 		Certificate leaf = root.IssueLeaf(more: [NullExtension(oid, critical: true)]);
@@ -3210,9 +3068,7 @@ public class TrustAnchorRetrievalTest
 
 		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
 		{
-			int read = base.Read(buffer.Span);
-			Consumed += read;
-			return ValueTask.FromResult(read);
+			return ValueTask.FromResult(Read(buffer.Span));
 		}
 	}
 }

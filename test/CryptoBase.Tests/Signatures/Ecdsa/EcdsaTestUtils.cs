@@ -14,15 +14,20 @@ internal static class EcdsaTestUtils
 
 	public static readonly SignatureAlgorithm[] Algorithms = [SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.EcdsaSha384, SignatureAlgorithm.EcdsaSha512];
 
+	public static (string Name, ECCurve Curve) NamedCurve<T>() where T : class, IEcdsa<T>
+	{
+		return typeof(T).Name switch
+		{
+			nameof(EcdsaP256) => ("secp256r1", ECCurve.NamedCurves.nistP256),
+			nameof(EcdsaP384) => ("secp384r1", ECCurve.NamedCurves.nistP384),
+			nameof(EcdsaP521) => ("secp521r1", ECCurve.NamedCurves.nistP521),
+			_ => throw new NotSupportedException(typeof(T).Name)
+		};
+	}
+
 	public static CurveCase CurveOf<T>() where T : class, IEcdsa<T>
 	{
-		return CurveCase.Named(typeof(T).Name switch
-		{
-			nameof(EcdsaP256) => "secp256r1",
-			nameof(EcdsaP384) => "secp384r1",
-			nameof(EcdsaP521) => "secp521r1",
-			_ => throw new NotSupportedException(typeof(T).Name)
-		});
+		return CurveCase.Named(NamedCurve<T>().Name);
 	}
 
 	public static byte[] Hash(SignatureAlgorithm algorithm, ReadOnlySpan<byte> message)

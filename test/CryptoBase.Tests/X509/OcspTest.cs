@@ -20,15 +20,9 @@ public class OcspTest
 	private static readonly Certificate RevokedLeaf = Certificate.DecodePem(OcspVectors.Revoked);
 	private static readonly Certificate UnknownLeaf = Certificate.DecodePem(OcspVectors.Unknown);
 
-	internal static RevocationResult CheckOcsp(OcspResponse response, Certificate certificate, Certificate issuer, DateTimeOffset time)
+	private static RevocationResult CheckVector(string response, Certificate certificate)
 	{
-		using ISignatureKey issuerKey = SignatureKey.ImportSubjectPublicKeyInfo(issuer.PublicKeyInfo.Encoded.Span);
-		return RevocationChecker.CheckOcsp(response, certificate, issuer, issuerKey, SignatureKey.ImportSubjectPublicKeyInfo, time, CertificateAlgorithmPolicy.Default, []);
-	}
-
-	private static RevocationResult CheckVector(string response, Certificate certificate, DateTimeOffset? time = null)
-	{
-		return CheckOcsp(Vector(response), certificate, CA, time ?? VectorTime);
+		return CheckOcsp(Vector(response), certificate, CA, VectorTime);
 	}
 
 	private static RevocationResult Check(OcspResponse response, Certificate certificate, TestPki.Authority authority, DateTimeOffset? time = null)
@@ -36,9 +30,16 @@ public class OcspTest
 		return CheckOcsp(response, certificate, authority.Certificate, time ?? Now);
 	}
 
-	private static async Task AssertStatusAsync(RevocationResult result, RevocationStatus expected)
+	private static Basic IssuerResponse(TestPki.Authority authority, Certificate leaf)
 	{
-		await Assert.That(result.Status).IsEqualTo(expected).Because(result.Detail ?? "");
+		SingleEntry entry = new() { CertificateId = CertificateIdOf(leaf, authority.Certificate) };
+		return new Basic { ResponderId = ResponderByName(authority.Name), Responses = [entry.Encode()] };
+	}
+
+	private static RevocationResult CheckEntries(TestPki.Authority authority, Certificate leaf, params byte[][] responses)
+	{
+		Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = responses };
+		return Check(basic.Decode(authority.Key), leaf, authority);
 	}
 
 	// The fields of a request, and its encoding byte for byte against OpenSSL's.
@@ -51,18 +52,19 @@ public class OcspTest
 		OcspRequest withNonce = OcspRequest.Create(GoodLeaf, CA, nonce, HashAlgorithmName.SHA1);
 		OcspRequest sha256 = OcspRequest.Create(GoodLeaf, CA, default, HashAlgorithmName.SHA256);
 		OcspRequest byDefault = OcspRequest.Create(GoodLeaf, CA);
+		byte[] expectedSha256 = Convert.FromBase64String(OcspVectors.RequestSha256);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(byDefault.Encoded).IsEquivalentTo(Convert.FromBase64String(OcspVectors.RequestSha256), CollectionOrdering.Matching);
+			await Assert.That(byDefault.Encoded).IsEquivalentTo(expectedSha256, CollectionOrdering.Matching);
 			await Assert.That(plain.Encoded).IsEquivalentTo(Convert.FromBase64String(OcspVectors.RequestGood), CollectionOrdering.Matching);
 			await Assert.That(withNonce.Encoded).IsEquivalentTo(Convert.FromBase64String(OcspVectors.RequestWithNonce), CollectionOrdering.Matching);
-			await Assert.That(sha256.Encoded).IsEquivalentTo(Convert.FromBase64String(OcspVectors.RequestSha256), CollectionOrdering.Matching);
+			await Assert.That(sha256.Encoded).IsEquivalentTo(expectedSha256, CollectionOrdering.Matching);
 			await Assert.That(plain.Nonce).IsNull();
 			await Assert.That(withNonce.Nonce?.ToArray()).IsEquivalentTo(nonce, CollectionOrdering.Matching);
 			await Assert.That(plain.CertificateId.SerialNumber).IsEquivalentTo(GoodLeaf.SerialNumber.ToArray(), CollectionOrdering.Matching);
-			await Assert.That(plain.CertificateId.HashAlgorithm.Oid).IsEqualTo("1.3.14.3.2.26");
-			await Assert.That(sha256.CertificateId.HashAlgorithm.Oid).IsEqualTo("2.16.840.1.101.3.4.2.1");
+			await Assert.That(plain.CertificateId.HashAlgorithm.Oid).IsEqualTo(Sha1Oid);
+			await Assert.That(sha256.CertificateId.HashAlgorithm.Oid).IsEqualTo(Sha256Oid);
 			await Assert.That(plain.CertificateId.Matches(GoodLeaf, CA)).IsTrue();
 			await Assert.That(sha256.CertificateId.Matches(GoodLeaf, CA)).IsTrue();
 			await Assert.That(plain.CertificateId.Matches(RevokedLeaf, CA)).IsFalse();
@@ -100,23 +102,24 @@ public class OcspTest
 		OcspResponse.Basic revoked = Vector(OcspVectors.ResponseRevoked);
 		OcspResponse.Basic unknown = Vector(OcspVectors.ResponseUnknown);
 		OcspSingleResponse single = byName.Responses.Single();
-		OcspSingleResponse revokedSingle = revoked.Responses.Single();
+		OcspResponderId.ByName name = await Assert.That(byName.Responder as OcspResponderId.ByName).IsNotNull();
+		OcspResponderId.ByKey key = await Assert.That(byKey.Responder as OcspResponderId.ByKey).IsNotNull();
+		OcspCertificateStatus.Revoked status = await Assert.That(revoked.Responses.Single().Status as OcspCertificateStatus.Revoked).IsNotNull();
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(byName.Status).IsEqualTo(OcspResponseStatus.Successful);
-			await Assert.That((byName.Responder as OcspResponderId.ByName)?.Name.ToArray()).IsEquivalentTo(CA.Subject.ToArray(), CollectionOrdering.Matching);
-			await Assert.That((byKey.Responder as OcspResponderId.ByKey)?.KeyHash.Length).IsEqualTo(20);
-			await Assert.That(byName.TbsResponseData.IsEmpty).IsFalse();
-			await Assert.That(byName.Signature.IsEmpty).IsFalse();
+			await Assert.That(name.Name).IsEquivalentTo(CA.Subject.ToArray(), CollectionOrdering.Matching);
+			await Assert.That(key.KeyHash.Length).IsEqualTo(20);
+			await Assert.That(byName.TbsResponseData).IsNotEmpty();
+			await Assert.That(byName.Signature).IsNotEmpty();
 			await Assert.That(byName.SignatureAlgorithm.Oid).IsEqualTo("1.2.840.10045.4.3.2");
 			await Assert.That(byName.Certificates.Single().Encoded).IsEquivalentTo(CA.Encoded.ToArray(), CollectionOrdering.Matching);
 			await Assert.That(byKey.Certificates.Single().Subject).IsEquivalentTo(Certificate.DecodePem(OcspVectors.Responder).Subject.ToArray(), CollectionOrdering.Matching);
 			await Assert.That(single.CertificateId.Matches(GoodLeaf, CA)).IsTrue();
 			await Assert.That(single.Status).IsTypeOf<OcspCertificateStatus.Good>();
 			await Assert.That(single.NextUpdate).IsNotNull();
-			await Assert.That(revokedSingle.Status).IsTypeOf<OcspCertificateStatus.Revoked>();
-			await Assert.That((revokedSingle.Status as OcspCertificateStatus.Revoked)?.RevocationReason).IsEqualTo(X509RevocationReason.KeyCompromise);
+			await Assert.That(status.RevocationReason).IsEqualTo(X509RevocationReason.KeyCompromise);
 			await Assert.That(unknown.Responses.Single().Status).IsTypeOf<OcspCertificateStatus.Unknown>();
 		}
 	}
@@ -185,18 +188,19 @@ public class OcspTest
 	[Test]
 	public async Task TheValidityIntervalIsCheckedWithTheClockSkew()
 	{
-		OcspSingleResponse single = Vector(OcspVectors.ResponseShortValidity).Responses.Single();
+		OcspResponse.Basic response = Vector(OcspVectors.ResponseShortValidity);
+		OcspSingleResponse single = response.Responses.Single();
 		DateTimeOffset nextUpdate = single.NextUpdate ?? throw new InvalidOperationException();
 		DateTimeOffset thisUpdate = single.ThisUpdate;
 		TimeSpan skew = RevocationChecker.OcspClockSkew;
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(CheckVector(OcspVectors.ResponseShortValidity, GoodLeaf, nextUpdate), RevocationStatus.Good);
-			await AssertStatusAsync(CheckVector(OcspVectors.ResponseShortValidity, GoodLeaf, nextUpdate + skew), RevocationStatus.Good);
-			await AssertStatusAsync(CheckVector(OcspVectors.ResponseShortValidity, GoodLeaf, nextUpdate + skew + TimeSpan.FromSeconds(1)), RevocationStatus.Invalid);
-			await AssertStatusAsync(CheckVector(OcspVectors.ResponseShortValidity, GoodLeaf, thisUpdate - skew), RevocationStatus.Good);
-			await AssertStatusAsync(CheckVector(OcspVectors.ResponseShortValidity, GoodLeaf, thisUpdate - skew - TimeSpan.FromSeconds(1)), RevocationStatus.Invalid);
+			await AssertStatusAsync(CheckOcsp(response, GoodLeaf, CA, nextUpdate), RevocationStatus.Good);
+			await AssertStatusAsync(CheckOcsp(response, GoodLeaf, CA, nextUpdate + skew), RevocationStatus.Good);
+			await AssertStatusAsync(CheckOcsp(response, GoodLeaf, CA, nextUpdate + skew + TimeSpan.FromSeconds(1)), RevocationStatus.Invalid);
+			await AssertStatusAsync(CheckOcsp(response, GoodLeaf, CA, thisUpdate - skew), RevocationStatus.Good);
+			await AssertStatusAsync(CheckOcsp(response, GoodLeaf, CA, thisUpdate - skew - TimeSpan.FromSeconds(1)), RevocationStatus.Invalid);
 		}
 	}
 
@@ -208,7 +212,7 @@ public class OcspTest
 		Certificate leaf = authority.IssueLeaf();
 		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
 		DateTimeOffset last = new(9999, 12, 31, 23, 59, 59, TimeSpan.Zero);
-		DateTimeOffset first = new(1, 1, 1, 0, 0, 0, TimeSpan.Zero);
+		DateTimeOffset first = DateTimeOffset.MinValue;
 		TimeSpan interval = TimeSpan.FromMinutes(10);
 		OcspResponse late = new Basic { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId, ThisUpdate = Time(last - interval, generalized: true), NextUpdate = Time(last, generalized: true) }.Encode()] }.Decode(authority.Key);
 		OcspResponse early = new Basic { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId, ThisUpdate = Time(first, generalized: true), NextUpdate = Time(first + interval, generalized: true) }.Encode()] }.Decode(authority.Key);
@@ -254,11 +258,11 @@ public class OcspTest
 		byte[] responderId = ResponderByName(Name("CN=Responder"));
 		SingleEntry single = new() { CertificateId = CertificateIdOf(GoodLeaf, CA) };
 		Basic basic = new() { ResponderId = responderId, Responses = [single.Encode()] };
-		byte[] errorWithBytes = Sequence([0x0A, 0x01, 0x01], Tlv(0xA0, Sequence(Oid(BasicOid), Tlv(0x04, [0x05, 0x00]))));
+		byte[] errorWithBytes = Sequence([0x0A, 0x01, 0x01], Tlv(0xA0, Sequence(Oid(BasicOid), Tlv(0x04, NullValue))));
 		byte[] notUsedStatus = Sequence([0x0A, 0x01, 0x04]);
 		byte[] undefinedStatus = Sequence([0x0A, 0x01, 0x07]);
 		byte[] noBytes = Sequence([0x0A, 0x01, 0x00]);
-		byte[] notBasic = Sequence([0x0A, 0x01, 0x00], Tlv(0xA0, Sequence(Oid(BasicOid), Tlv(0x04, Sequence()))));
+		byte[] notBasic = Successful(BasicOid, Sequence());
 		byte[] version = (basic with { Version = [0x02, 0x01, 0x00] }).Encode(key);
 		byte[] trailing = [.. basic.Encode(key), 0x00];
 		byte[] badTime = (basic with { ProducedAt = Time(Now) }).Encode(key);
@@ -312,8 +316,7 @@ public class OcspTest
 	{
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
-		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
-		Basic response = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()] };
+		Basic response = IssuerResponse(authority, leaf);
 
 		using (Assert.Multiple())
 		{
@@ -335,10 +338,9 @@ public class OcspTest
 	{
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
-		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
-		byte[] sha1 = Sequence(Oid("1.2.840.113549.1.1.5"), [0x05, 0x00]);
+		byte[] sha1 = Sequence(Oid("1.2.840.113549.1.1.5"), NullValue);
 		byte[] unknown = Sequence(Oid("1.2.3.4"));
-		Basic response = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()], Signature = new byte[64] };
+		Basic response = IssuerResponse(authority, leaf) with { Signature = new byte[64] };
 		RevocationResult weak = Check((response with { SignatureAlgorithm = sha1 }).Decode(authority.Key), leaf, authority);
 		RevocationResult unsupported = Check((response with { SignatureAlgorithm = unknown }).Decode(authority.Key), leaf, authority);
 
@@ -356,9 +358,9 @@ public class OcspTest
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
 		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
-		Basic response = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId, NextUpdate = null }.Encode()] };
+		SingleEntry entry = new() { CertificateId = certificateId, NextUpdate = null };
 
-		await AssertStatusAsync(Check(response.Decode(authority.Key), leaf, authority), RevocationStatus.Invalid);
+		await AssertStatusAsync(CheckEntries(authority, leaf, entry.Encode()), RevocationStatus.Invalid);
 	}
 
 	// Each end is within the clock skew of now, which would accept it alone; together they end before they begin.
@@ -372,7 +374,7 @@ public class OcspTest
 		RevocationResult Evaluate(DateTimeOffset thisUpdate, DateTimeOffset nextUpdate)
 		{
 			SingleEntry single = new() { CertificateId = certificateId, ThisUpdate = Time(thisUpdate, generalized: true), NextUpdate = Time(nextUpdate, generalized: true) };
-			return Check(new Basic { ResponderId = ResponderByName(authority.Name), Responses = [single.Encode()] }.Decode(authority.Key), leaf, authority);
+			return CheckEntries(authority, leaf, single.Encode());
 		}
 
 		RevocationResult inverted = Evaluate(Now.AddMinutes(4), Now.AddMinutes(-4));
@@ -392,7 +394,7 @@ public class OcspTest
 		Certificate leaf = authority.IssueLeaf();
 		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
 		DateTimeOffset revocation = Now.AddDays(-1);
-		RevocationResult result = Check(new Basic { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId, Status = Revoked(revocation) }.Encode()] }.Decode(authority.Key), leaf, authority);
+		RevocationResult result = CheckEntries(authority, leaf, new SingleEntry { CertificateId = certificateId, Status = Revoked(revocation) }.Encode());
 
 		using (Assert.Multiple())
 		{
@@ -417,9 +419,9 @@ public class OcspTest
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(new Basic { ResponderId = ResponderByName(authority.Name), Responses = [good, revoked] }.Decode(authority.Key), leaf, authority), RevocationStatus.Revoked);
-			await AssertStatusAsync(Check(new Basic { ResponderId = ResponderByName(authority.Name), Responses = [unknown, good] }.Decode(authority.Key), leaf, authority), RevocationStatus.Unknown);
-			await AssertStatusAsync(Check(new Basic { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = otherId, Status = Revoked(Now, 1) }.Encode(), good] }.Decode(authority.Key), leaf, authority), RevocationStatus.Good);
+			await AssertStatusAsync(CheckEntries(authority, leaf, good, revoked), RevocationStatus.Revoked);
+			await AssertStatusAsync(CheckEntries(authority, leaf, unknown, good), RevocationStatus.Unknown);
+			await AssertStatusAsync(CheckEntries(authority, leaf, new SingleEntry { CertificateId = otherId, Status = Revoked(Now, 1) }.Encode(), good), RevocationStatus.Good);
 		}
 	}
 
@@ -435,7 +437,7 @@ public class OcspTest
 		SingleEntry current = new() { CertificateId = certificateId };
 		SingleEntry expired = current with { ThisUpdate = Time(Now.AddDays(-3), generalized: true), NextUpdate = Time(Now.AddDays(-2), generalized: true) };
 		SingleEntry notYetValid = current with { ThisUpdate = Time(Now.AddDays(1), generalized: true), NextUpdate = Time(Now.AddDays(2), generalized: true) };
-		byte[] unknownCritical = Extension(PrivateOid, [0x05, 0x00], Critical);
+		byte[] unknownCritical = Extension(PrivateOid, NullValue, Critical);
 		byte[] good = current.Encode();
 		byte[] goodSooner = (current with { NextUpdate = Time(Now.AddMinutes(30), generalized: true) }).Encode();
 		byte[] expiredGood = expired.Encode();
@@ -445,15 +447,10 @@ public class OcspTest
 		byte[] goodWithCritical = (current with { Extensions = [unknownCritical] }).Encode();
 		byte[] expiredWithCritical = (expired with { Extensions = [unknownCritical] }).Encode();
 
-		static RevocationResult Evaluate(TestPki.Authority authority, Certificate leaf, params byte[][] responses)
-		{
-			return Check(new Basic { ResponderId = ResponderByName(authority.Name), Responses = responses }.Decode(authority.Key), leaf, authority);
-		}
-
 		static async Task AssertEitherOrder(TestPki.Authority authority, Certificate leaf, byte[] first, byte[] second, RevocationStatus expected)
 		{
-			await AssertStatusAsync(Evaluate(authority, leaf, first, second), expected);
-			await AssertStatusAsync(Evaluate(authority, leaf, second, first), expected);
+			await AssertStatusAsync(CheckEntries(authority, leaf, first, second), expected);
+			await AssertStatusAsync(CheckEntries(authority, leaf, second, first), expected);
 		}
 
 		using (Assert.Multiple())
@@ -465,13 +462,13 @@ public class OcspTest
 			await AssertEitherOrder(authority, leaf, revokedWithCritical, good, RevocationStatus.Invalid);
 			await AssertEitherOrder(authority, leaf, goodWithCritical, good, RevocationStatus.Invalid);
 			await AssertEitherOrder(authority, leaf, expiredRevoked, expiredGood, RevocationStatus.Invalid);
-			await Assert.That(Evaluate(authority, leaf, good, goodSooner).NextUpdate).IsEqualTo(Now.AddMinutes(30));
-			await Assert.That(Evaluate(authority, leaf, goodSooner, good).NextUpdate).IsEqualTo(Now.AddMinutes(30));
+			await Assert.That(CheckEntries(authority, leaf, good, goodSooner).NextUpdate).IsEqualTo(Now.AddMinutes(30));
+			await Assert.That(CheckEntries(authority, leaf, goodSooner, good).NextUpdate).IsEqualTo(Now.AddMinutes(30));
 
 			// The problem of the most severe that is not current, its critical extension before its times.
-			await Assert.That(Evaluate(authority, leaf, expiredGood, notYetRevoked).Detail).IsEqualTo("The response is not yet valid.");
-			await Assert.That(Evaluate(authority, leaf, expiredGood).Detail).IsEqualTo("The response has expired.");
-			await Assert.That(Evaluate(authority, leaf, expiredWithCritical).Detail).StartsWith("The response for the certificate");
+			await Assert.That(CheckEntries(authority, leaf, expiredGood, notYetRevoked).Detail).IsEqualTo("The response is not yet valid.");
+			await Assert.That(CheckEntries(authority, leaf, expiredGood).Detail).IsEqualTo("The response has expired.");
+			await Assert.That(CheckEntries(authority, leaf, expiredWithCritical).Detail).StartsWith("The response for the certificate");
 		}
 	}
 
@@ -481,10 +478,10 @@ public class OcspTest
 	{
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
-		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
-		Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()] };
-		byte[] unknownCritical = Extension(PrivateOid, [0x05, 0x00], Critical);
-		byte[] unknownNoncritical = Extension(PrivateOid, [0x05, 0x00]);
+		SingleEntry entry = new() { CertificateId = CertificateIdOf(leaf, authority.Certificate) };
+		Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = [entry.Encode()] };
+		byte[] unknownCritical = Extension(PrivateOid, NullValue, Critical);
+		byte[] unknownNoncritical = Extension(PrivateOid, NullValue);
 		byte[] nonceCritical = Extension(NonceOid, Tlv(0x04, [0x01]), Critical);
 
 		using (Assert.Multiple())
@@ -492,8 +489,8 @@ public class OcspTest
 			await AssertStatusAsync(Check((basic with { Extensions = [unknownCritical] }).Decode(authority.Key), leaf, authority), RevocationStatus.Invalid);
 			await AssertStatusAsync(Check((basic with { Extensions = [unknownNoncritical] }).Decode(authority.Key), leaf, authority), RevocationStatus.Good);
 			await AssertStatusAsync(Check((basic with { Extensions = [nonceCritical] }).Decode(authority.Key), leaf, authority), RevocationStatus.Good);
-			await AssertStatusAsync(Check((basic with { Responses = [new SingleEntry { CertificateId = certificateId, Extensions = [unknownCritical] }.Encode()] }).Decode(authority.Key), leaf, authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check((basic with { Responses = [new SingleEntry { CertificateId = certificateId, Extensions = [unknownNoncritical] }.Encode()] }).Decode(authority.Key), leaf, authority), RevocationStatus.Good);
+			await AssertStatusAsync(CheckEntries(authority, leaf, (entry with { Extensions = [unknownCritical] }).Encode()), RevocationStatus.Invalid);
+			await AssertStatusAsync(CheckEntries(authority, leaf, (entry with { Extensions = [unknownNoncritical] }).Encode()), RevocationStatus.Good);
 		}
 	}
 
@@ -508,7 +505,7 @@ public class OcspTest
 	{
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
-		Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()], Extensions = [Extension(oid, NullValue, Critical)] };
+		Basic basic = IssuerResponse(authority, leaf) with { Extensions = [Extension(oid, NullValue, Critical)] };
 		RevocationResult result = Check(basic.Decode(authority.Key), leaf, authority);
 
 		using (Assert.Multiple())
@@ -529,8 +526,8 @@ public class OcspTest
 	{
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
-		Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate), Extensions = [Extension(oid, WellFormedValueOf(oid), Critical)] }.Encode()] };
-		RevocationResult result = Check(basic.Decode(authority.Key), leaf, authority);
+		SingleEntry entry = new() { CertificateId = CertificateIdOf(leaf, authority.Certificate), Extensions = [Extension(oid, WellFormedValueOf(oid), Critical)] };
+		RevocationResult result = CheckEntries(authority, leaf, entry.Encode());
 
 		using (Assert.Multiple())
 		{
@@ -549,8 +546,8 @@ public class OcspTest
 		yield return static () => ("crlID with a field that it does not have", true, CrlReferenceOid, Sequence(Tlv(0xA3, NullValue)));
 		yield return static () => ("archiveCutoff as NULL", true, ArchiveCutoffOid, NullValue);
 		yield return static () => ("archiveCutoff empty", true, ArchiveCutoffOid, []);
-		yield return static () => ("archiveCutoff as a UTCTime", true, ArchiveCutoffOid, Time(Now));
-		yield return static () => ("archiveCutoff followed by another value", true, ArchiveCutoffOid, [.. Time(Now, generalized: true), .. NullValue]);
+		yield return static () => ("archiveCutoff as a UTCTime", true, ArchiveCutoffOid, Time(VectorTime));
+		yield return static () => ("archiveCutoff followed by another value", true, ArchiveCutoffOid, [.. Time(VectorTime, generalized: true), .. NullValue]);
 		yield return static () => ("reasonCode as NULL", true, ReasonCodeOid, NullValue);
 		yield return static () => ("reasonCode with a value that is not defined", true, ReasonCodeOid, [0x0A, 0x01, 0x07]);
 		yield return static () => ("invalidityDate as NULL", true, InvalidityDateOid, NullValue);
@@ -569,9 +566,8 @@ public class OcspTest
 		RevocationResult Evaluate(byte[]? critical)
 		{
 			byte[] extension = Extension(oid, value, critical);
-			Basic basic = single
-				? new Basic { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId, Extensions = [extension] }.Encode()] }
-				: new Basic { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()], Extensions = [extension] };
+			SingleEntry entry = new() { CertificateId = certificateId, Extensions = single ? [extension] : null };
+			Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = [entry.Encode()], Extensions = single ? null : [extension] };
 			return Check(basic.Decode(authority.Key), leaf, authority);
 		}
 
@@ -603,8 +599,7 @@ public class OcspTest
 	{
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
-		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
-		Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()] };
+		Basic basic = IssuerResponse(authority, leaf);
 		byte[] nonce = new byte[16];
 		byte[] longestNonce = [.. Enumerable.Range(0, 128).Select(static i => (byte)i)];
 		OcspResponse.Basic notWrapped = (basic with { Extensions = [Extension(NonceOid, nonce)] }).Decode(authority.Key);
@@ -633,8 +628,7 @@ public class OcspTest
 	{
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
-		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
-		Basic basic = new() { ResponderId = ResponderByName(authority.Name), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()] };
+		Basic basic = IssuerResponse(authority, leaf);
 		OcspResponse.Basic response = (basic with { Certificates = [[0x30, 0x00], leaf.Encoded.ToArray(), [0x04, 0x01, 0xFF]] }).Decode(authority.Key);
 
 		using (Assert.Multiple())
@@ -652,21 +646,18 @@ public class OcspTest
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		Certificate leaf = authority.IssueLeaf();
 		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
-		byte[] publicKey = ExportSubjectPublicKeyInfo(responderKey);
-		byte[] subject = Name("CN=Delegated Responder");
-		CertificateExtension signing = TestPki.ExtendedKeyUsage(OcspSigningOid);
-		TestPki.Template template = new() { Subject = subject, SubjectPublicKeyInfo = publicKey, Extensions = [signing] };
+		TestPki.Template template = ResponderTemplate(responderKey);
 
 		RevocationResult Evaluate(Certificate responder)
 		{
-			Basic basic = new() { ResponderId = ResponderByKey(responder), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()], Certificates = [responder.Encoded.ToArray()] };
+			Basic basic = DelegatedResponse(certificateId, responder);
 			return Check(basic.Decode(responderKey), leaf, authority);
 		}
 
 		Certificate valid = authority.Issue(template);
-		Certificate withNoCheck = authority.Issue(template with { Extensions = [signing, new CertificateExtension(NoCheckOid, false, NullValue)] });
-		Certificate noCheckNotNull = authority.Issue(template with { Extensions = [signing, new CertificateExtension(NoCheckOid, false, [0x02, 0x01, 0x00])] });
-		Certificate withSignatureUsage = authority.Issue(template with { Extensions = [signing, TestPki.KeyUsage(X509KeyUsageFlags.DigitalSignature)] });
+		Certificate withNoCheck = authority.Issue(template with { Extensions = [.. template.Extensions, new CertificateExtension(NoCheckOid, false, NullValue)] });
+		Certificate noCheckNotNull = authority.Issue(template with { Extensions = [.. template.Extensions, new CertificateExtension(NoCheckOid, false, [0x02, 0x01, 0x00])] });
+		Certificate withSignatureUsage = authority.Issue(template with { Extensions = [.. template.Extensions, TestPki.KeyUsage(X509KeyUsageFlags.DigitalSignature)] });
 		Certificate expired = authority.Issue(template with { NotBefore = Now.AddDays(-30), NotAfter = Now.AddDays(-1) });
 		Certificate future = authority.Issue(template with { NotBefore = Now.AddDays(1), NotAfter = Now.AddDays(30) });
 
@@ -685,12 +676,12 @@ public class OcspTest
 	[Test]
 	public async Task NameConstraintsDoNotApplyToADelegatedResponder()
 	{
-		byte[] subject = Name("CN=Delegated Responder");
-		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA", more: [TestPki.NameConstraints(null, [TestPki.DirectoryName(subject)])]);
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
+		TestPki.Template template = ResponderTemplate(responderKey);
+		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA", more: [TestPki.NameConstraints(null, [TestPki.DirectoryName(template.Subject)])]);
 		Certificate leaf = authority.IssueLeaf();
-		Certificate responder = authority.Issue(new TestPki.Template { Subject = subject, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] });
-		Basic basic = new() { ResponderId = ResponderByKey(responder), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()], Certificates = [responder.Encoded.ToArray()] };
+		Certificate responder = authority.Issue(template);
+		Basic basic = DelegatedResponse(CertificateIdOf(leaf, authority.Certificate), responder);
 
 		await AssertStatusAsync(Check(basic.Decode(responderKey), leaf, authority), RevocationStatus.Good);
 	}
@@ -703,11 +694,12 @@ public class OcspTest
 		Certificate leaf = authority.IssueLeaf();
 		CertificateExtension signing = TestPki.ExtendedKeyUsage(OcspSigningOid);
 		TestPki.Template template = new() { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey) };
+		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
 
 		RevocationResult Evaluate(params CertificateExtension[] extensions)
 		{
 			Certificate responder = authority.Issue(template with { Extensions = extensions });
-			Basic basic = new() { ResponderId = ResponderByKey(responder), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()], Certificates = [responder.Encoded.ToArray()] };
+			Basic basic = DelegatedResponse(certificateId, responder);
 			return Check(basic.Decode(responderKey), leaf, authority);
 		}
 
@@ -731,14 +723,14 @@ public class OcspTest
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		Certificate leaf = authority.IssueLeaf();
-		CertificateExtension signing = TestPki.ExtendedKeyUsage(OcspSigningOid);
 		CertificateExtension noRevAvail = new(NoRevAvailOid, false, NullValue);
-		TestPki.Template template = new() { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey) };
+		TestPki.Template template = ResponderTemplate(responderKey);
+		byte[] certificateId = CertificateIdOf(leaf, authority.Certificate);
 
 		RevocationResult Evaluate(params CertificateExtension[] more)
 		{
-			Certificate responder = authority.Issue(template with { Extensions = [signing, .. more] });
-			Basic basic = new() { ResponderId = ResponderByKey(responder), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()], Certificates = [responder.Encoded.ToArray()] };
+			Certificate responder = authority.Issue(template with { Extensions = [.. template.Extensions, .. more] });
+			Basic basic = DelegatedResponse(certificateId, responder);
 			return Check(basic.Decode(responderKey), leaf, authority);
 		}
 
@@ -771,7 +763,7 @@ public class OcspTest
 		TestPki.Template template = new() { Subject = CommonName(PrintableStringTag, "Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
 		Certificate responder = authority.Issue(template);
 		Certificate accented = authority.Issue(template with { Subject = CommonName(Utf8StringTag, "Répondeur") });
-		Basic basic = new() { ResponderId = ResponderByName(CommonName(Utf8StringTag, "ocsp  ca ")), Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()] };
+		Basic basic = IssuerResponse(authority, leaf) with { ResponderId = ResponderByName(CommonName(Utf8StringTag, "ocsp  ca ")) };
 		Basic delegated = basic with { ResponderId = ResponderByName(CommonName(Utf8StringTag, " DELEGATED responder")), Certificates = [responder.Encoded.ToArray()] };
 		Basic otherCase = basic with { ResponderId = ResponderByName(CommonName(Utf8StringTag, "RÉPONDEUR")), Certificates = [accented.Encoded.ToArray()] };
 
@@ -791,26 +783,23 @@ public class OcspTest
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		Certificate leaf = authority.IssueLeaf();
 		Certificate other = authority.Issue(new TestPki.Template { SerialNumber = [0x02], Subject = Name("CN=Other"), SubjectPublicKeyInfo = leaf.PublicKeyInfo.Encoded.ToArray() });
-		byte[] name = leaf.Issuer.ToArray();
-		byte[] key = authority.Certificate.PublicKeyInfo.PublicKey.ToArray();
-		OcspCertificateId matching = IdOf(CertificateIdOf(leaf, name, key));
+		OcspCertificateId matching = IdOf(CertificateIdOf(leaf, authority.Certificate));
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(matching.Matches(leaf, authority.Certificate)).IsTrue();
-			await Assert.That(IdOf(CertificateIdOf(leaf, [0x01], key)).Matches(leaf, authority.Certificate)).IsFalse();
-			await Assert.That(IdOf(CertificateIdOf(leaf, name, [0x01])).Matches(leaf, authority.Certificate)).IsFalse();
+			await Assert.That(IdOf(CertificateIdOf(leaf, [0x01], authority.Certificate.PublicKeyInfo.PublicKey.Span)).Matches(leaf, authority.Certificate)).IsFalse();
+			await Assert.That(IdOf(CertificateIdOf(leaf, leaf.Issuer.Span, [0x01])).Matches(leaf, authority.Certificate)).IsFalse();
 			await Assert.That(matching.Matches(other, authority.Certificate)).IsFalse();
 			await Assert.That(() => matching.Matches(null!, authority.Certificate)).Throws<ArgumentNullException>();
 			await Assert.That(() => matching.Matches(leaf, null!)).Throws<ArgumentNullException>();
-			await Assert.That(IdOf(Sequence(Sequence(Oid("1.2.840.113549.2.5"), [0x05, 0x00]), Tlv(0x04, new byte[16]), Tlv(0x04, new byte[16]), Tlv(0x02, leaf.SerialNumber.ToArray()))).Matches(leaf, authority.Certificate)).IsFalse();
+			await Assert.That(IdOf(Sequence(Sequence(Oid("1.2.840.113549.2.5"), NullValue), Tlv(0x04, new byte[16]), Tlv(0x04, new byte[16]), Tlv(0x02, leaf.SerialNumber.ToArray()))).Matches(leaf, authority.Certificate)).IsFalse();
 		}
 
 		static OcspCertificateId IdOf(byte[] encoded)
 		{
 			DerReader reader = new(encoded);
-			OcspCertificateId id = OcspCertificateId.Read(ref reader);
-			return id;
+			return OcspCertificateId.Read(ref reader);
 		}
 	}
 }

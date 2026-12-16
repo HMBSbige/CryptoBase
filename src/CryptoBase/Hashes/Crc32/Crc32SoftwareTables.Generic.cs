@@ -2,7 +2,6 @@ namespace CryptoBase.Hashes.Crc32;
 
 internal static class Crc32SoftwareTables<TAlgorithm> where TAlgorithm : unmanaged
 {
-	// ReSharper disable once StaticMemberInGenericType
 	internal static Crc32TableSet Tables;
 
 	static Crc32SoftwareTables()

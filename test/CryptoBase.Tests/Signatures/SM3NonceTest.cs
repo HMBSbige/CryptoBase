@@ -6,7 +6,7 @@ using System.Numerics;
 namespace CryptoBase.Tests.Signatures;
 
 // The nonces of SM2 and SM9 signatures: the first two candidates for empty and for 32 bytes of additional data, and the reduction of 512 bits mod n − 1 against BigInteger.
-public class SM3NonceTest
+internal sealed class SM3NonceTest
 {
 	private static readonly byte[] AdditionalData = [.. Enumerable.Range(1, 32).Select(static i => (byte)i)];
 
@@ -43,11 +43,47 @@ public class SM3NonceTest
 	// For both orders, ⌊2^512/(n − 1)⌋ = 2^256 + NonceReciprocal with a fraction below 1 − 2^−63, which keeps the quotient estimate of Reduce at most one short.
 	// Then values at the edges of the reduction, and random ones.
 	[Test]
-	public async Task ReductionMatchesBigInteger()
+	[GenerateGenericTest(typeof(SM2Order))]
+	[GenerateGenericTest(typeof(SM9Order))]
+	public async Task ReductionMatchesBigInteger<TOrder>() where TOrder : unmanaged, ISM3NonceOrder
 	{
 		List<string> failures = [];
-		Check<SM2Order>(failures);
-		Check<SM9Order>(failures);
+		BigInteger m = ToInteger(TOrder.Modulus) - 1;
+		BigInteger power = BigInteger.One << 512;
+		BigInteger last = (power - 1) / m * m;
+
+		if (power / m != (BigInteger.One << 256) + ToInteger(TOrder.NonceReciprocal))
+		{
+			failures.Add("the reciprocal");
+		}
+
+		if (power % m << 63 >= ((BigInteger.One << 63) - 1) * m)
+		{
+			failures.Add("the fraction of the reciprocal");
+		}
+
+		List<BigInteger> values = [0, 1, m - 1, m, m + 1, 2 * m - 1, 2 * m, (BigInteger.One << 256) - 1, BigInteger.One << 256, (BigInteger.One << 255) * m - 1, (BigInteger.One << 255) * m, last - 1, last, power - 1];
+		Random random = new(32918);
+
+		for (int i = 0; i < 4096; ++i)
+		{
+			byte[] bytes = new byte[64];
+			random.NextBytes(bytes);
+			values.Add(new BigInteger(bytes, true, true));
+		}
+
+		foreach (BigInteger value in values)
+		{
+			byte[] encoded = new byte[64];
+			byte[] minimal = value.ToByteArray(true, true);
+			minimal.CopyTo(encoded, encoded.Length - minimal.Length);
+			SM3Nonce<TOrder>.Reduce(encoded, out FieldElement<TOrder> result);
+
+			if (ToInteger(FieldElement<TOrder>.GetLimbs(in result)) != value % m + 1)
+			{
+				failures.Add(value.ToString("X"));
+			}
+		}
 
 		await Assert.That(failures).IsEmpty();
 	}
@@ -73,47 +109,6 @@ public class SM3NonceTest
 		}
 
 		return [.. candidates];
-	}
-
-	private static void Check<TOrder>(List<string> failures) where TOrder : unmanaged, ISM3NonceOrder
-	{
-		string name = typeof(TOrder).Name;
-		BigInteger m = ToInteger(TOrder.Modulus) - 1;
-		BigInteger power = BigInteger.One << 512;
-		BigInteger last = (power - 1) / m * m;
-
-		if (power / m != (BigInteger.One << 256) + ToInteger(TOrder.NonceReciprocal))
-		{
-			failures.Add($"{name}: the reciprocal");
-		}
-
-		if (power % m << 63 >= ((BigInteger.One << 63) - 1) * m)
-		{
-			failures.Add($"{name}: the fraction of the reciprocal");
-		}
-
-		List<BigInteger> values = [0, 1, m - 1, m, m + 1, 2 * m - 1, 2 * m, (BigInteger.One << 256) - 1, BigInteger.One << 256, (BigInteger.One << 255) * m - 1, (BigInteger.One << 255) * m, last - 1, last, power - 1];
-		Random random = new(32918);
-
-		for (int i = 0; i < 4096; ++i)
-		{
-			byte[] bytes = new byte[64];
-			random.NextBytes(bytes);
-			values.Add(new BigInteger(bytes, true, true));
-		}
-
-		foreach (BigInteger value in values)
-		{
-			byte[] encoded = new byte[64];
-			byte[] minimal = value.ToByteArray(true, true);
-			minimal.CopyTo(encoded, encoded.Length - minimal.Length);
-			SM3Nonce<TOrder>.Reduce(encoded, out FieldElement<TOrder> result);
-
-			if (ToInteger(FieldElement<TOrder>.GetLimbs(in result)) != value % m + 1)
-			{
-				failures.Add($"{name}: {value:X}");
-			}
-		}
 	}
 
 	private static BigInteger ToInteger(ReadOnlySpan<ulong> limbs)

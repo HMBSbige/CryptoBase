@@ -65,7 +65,7 @@ internal sealed class MLKemTest<T> where T : class, IKem<T>, IDerKey<T>
 			using (Assert.Multiple())
 			{
 				await Assert.That(encapsulationKey).IsEquivalentTo(MLKemReference.EncapsulationKey(d, k, Eta1(k)), CollectionOrdering.Matching).Because(entry);
-				await Assert.That(decapsulationKey.AsSpan(768 * k + 32, 32).ToArray()).IsEquivalentTo(KeccakReference.Sha3(encapsulationKey, 32), CollectionOrdering.Matching).Because(entry);
+				await Assert.That(decapsulationKey.AsMemory(768 * k + 32, 32)).IsEquivalentTo(KeccakReference.Sha3(encapsulationKey, 32), CollectionOrdering.Matching).Because(entry);
 				await Assert.That(importedCiphertext).IsEquivalentTo(ciphertext, CollectionOrdering.Matching).Because(entry);
 				await Assert.That(Decapsulate(fromDecapsulationKey, ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching).Because(entry);
 			}
@@ -121,8 +121,7 @@ internal sealed class MLKemTest<T> where T : class, IKem<T>, IDerKey<T>
 			{
 				await Assert.That(before.Values.Sum()).IsPositive();
 				await Assert.That(after.Values).All(static count => count is 0);
-				await Assert.That(arrays).IsNotEmpty();
-				await Assert.That(arrays).All(static array => !array.AsSpan().ContainsAnyExcept((short)0));
+				await Assert.That(arrays).IsNotEmpty().And.All(static array => !array.AsSpan().ContainsAnyExcept((short)0));
 			}
 		}
 
@@ -176,8 +175,8 @@ internal sealed class MLKemTest<T> where T : class, IKem<T>, IDerKey<T>
 			await Assert.That(laterSharedSecret).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
 			await Assert.That(firstRejected).IsEquivalentTo(rejected, CollectionOrdering.Matching);
 			await Assert.That(laterRejected).IsEquivalentTo(rejected, CollectionOrdering.Matching);
-			await Assert.That(firstDecapsulationKey.AsSpan(384 * k, encapsulationKey.Length).ToArray()).IsEquivalentTo(encapsulationKey, CollectionOrdering.Matching);
-			await Assert.That(firstDecapsulationKey.AsSpan(768 * k + 32, 32).ToArray()).IsEquivalentTo(encapsulationKeyHash, CollectionOrdering.Matching);
+			await Assert.That(firstDecapsulationKey.AsMemory(384 * k, encapsulationKey.Length)).IsEquivalentTo(encapsulationKey, CollectionOrdering.Matching);
+			await Assert.That(firstDecapsulationKey.AsMemory(768 * k + 32, 32)).IsEquivalentTo(encapsulationKeyHash, CollectionOrdering.Matching);
 			await Assert.That(decapsulationKey).IsEquivalentTo(firstDecapsulationKey, CollectionOrdering.Matching);
 			await Assert.That(decapsulationKeyAfterEncapsulation).IsEquivalentTo(firstDecapsulationKey, CollectionOrdering.Matching);
 			await Assert.That(sharedSecretAfterExport).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);

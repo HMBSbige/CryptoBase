@@ -8,20 +8,20 @@ namespace CryptoBase.Tests.X509.Limbo;
 // Only the fields that the harness uses are read; limbo-schema.json describes them all.
 internal static partial class LimboTestcases
 {
-	private static readonly Lazy<LimboFile> File = new(Load);
+	private static readonly Lazy<LimboFile> Data = new(Load);
 
-	public static IReadOnlyList<LimboTestcase> All => File.Value.Testcases;
+	public static IReadOnlyList<LimboTestcase> All => Data.Value.Testcases;
 
 	private static LimboFile Load()
 	{
 		string path = typeof(LimboTestcases).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static attribute => attribute.Key is "X509LimboTestcases").Value ?? throw new InvalidOperationException("The x509-limbo testcases are not set.");
 
-		if (!System.IO.File.Exists(path))
+		if (!File.Exists(path))
 		{
 			throw new FileNotFoundException("The x509-limbo testcases were not found. Run 'git submodule update --init --depth 1 test/x509-limbo'.", path);
 		}
 
-		using FileStream stream = System.IO.File.OpenRead(path);
+		using FileStream stream = File.OpenRead(path);
 		LimboFile file = JsonSerializer.Deserialize(stream, LimboJsonContext.Default.LimboFile) ?? throw new JsonException("limbo.json is empty.");
 		return file.Version is 1 ? file : throw new JsonException($"limbo.json has version {file.Version}, not 1.");
 	}
@@ -67,16 +67,9 @@ internal sealed class LimboTestcase
 	public int? MaxChainDepth { get; init; }
 
 	public string[] Crls { get; init; } = [];
-
-	public override string ToString()
-	{
-		return Id;
-	}
 }
 
 internal sealed class LimboPeerName
 {
-	public string Kind { get; init; } = "";
-
 	public string Value { get; init; } = "";
 }

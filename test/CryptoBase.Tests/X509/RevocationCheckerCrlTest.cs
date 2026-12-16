@@ -17,7 +17,22 @@ public class RevocationCheckerCrlTest
 
 		public Certificate Leaf => field ??= Authority.IssueLeaf();
 
-		public byte[] LeafSerial => SerialNumberOf(Leaf);
+		public byte[] LeafSerial => field ??= SerialNumberOf(Leaf);
+
+		public CertificateRevocationList Crl(byte[][]? entries = null, params byte[][] extensions)
+		{
+			return Conforming(Authority, entries, extensions).Decode(Authority);
+		}
+
+		public RevocationResult Check(Template template)
+		{
+			return Check(template.Decode(Authority));
+		}
+
+		public RevocationResult Check(CertificateRevocationList crl, Certificate? certificate = null, DateTimeOffset? time = null)
+		{
+			return TestCrl.Check(crl, certificate ?? Leaf, Authority, time);
+		}
 
 		public void Dispose()
 		{
@@ -25,16 +40,11 @@ public class RevocationCheckerCrlTest
 		}
 	}
 
-	private static async Task AssertStatusAsync(RevocationResult result, RevocationStatus expected)
-	{
-		await Assert.That(result.Status).IsEqualTo(expected).Because(result.Detail ?? "");
-	}
-
 	[Test]
 	public async Task AnUnlistedCertificateIsGood()
 	{
 		using Fixture fixture = new();
-		RevocationResult result = Check(Conforming(fixture.Authority).Decode(fixture.Authority), fixture.Leaf, fixture.Authority);
+		RevocationResult result = fixture.Check(fixture.Crl());
 
 		using (Assert.Multiple())
 		{
@@ -49,9 +59,9 @@ public class RevocationCheckerCrlTest
 	{
 		using Fixture fixture = new();
 		DateTimeOffset revoked = Now.AddDays(-2);
-		CertificateRevocationList crl = Conforming(fixture.Authority, [Entry(fixture.LeafSerial, revoked, ReasonCode(1))]).Decode(fixture.Authority);
+		CertificateRevocationList crl = fixture.Crl([Entry(fixture.LeafSerial, revoked, ReasonCode(1))]);
 
-		RevocationResult result = Check(crl, fixture.Leaf, fixture.Authority);
+		RevocationResult result = fixture.Check(crl);
 
 		using (Assert.Multiple())
 		{
@@ -66,9 +76,9 @@ public class RevocationCheckerCrlTest
 	public async Task AnEntryWithoutAReasonIsUnspecified()
 	{
 		using Fixture fixture = new();
-		CertificateRevocationList crl = Conforming(fixture.Authority, [Entry(fixture.LeafSerial)]).Decode(fixture.Authority);
+		CertificateRevocationList crl = fixture.Crl([Entry(fixture.LeafSerial)]);
 
-		RevocationResult result = Check(crl, fixture.Leaf, fixture.Authority);
+		RevocationResult result = fixture.Check(crl);
 
 		using (Assert.Multiple())
 		{
@@ -82,15 +92,15 @@ public class RevocationCheckerCrlTest
 	public async Task HoldIsRevokedAndRemoveFromCrlIsInvalid()
 	{
 		using Fixture fixture = new();
-		CertificateRevocationList held = Conforming(fixture.Authority, [Entry(fixture.LeafSerial, null, ReasonCode(6))]).Decode(fixture.Authority);
-		CertificateRevocationList removed = Conforming(fixture.Authority, [Entry(fixture.LeafSerial, null, ReasonCode(8))]).Decode(fixture.Authority);
-		RevocationResult heldResult = Check(held, fixture.Leaf, fixture.Authority);
+		CertificateRevocationList held = fixture.Crl([Entry(fixture.LeafSerial, null, ReasonCode(6))]);
+		CertificateRevocationList removed = fixture.Crl([Entry(fixture.LeafSerial, null, ReasonCode(8))]);
+		RevocationResult heldResult = fixture.Check(held);
 
 		using (Assert.Multiple())
 		{
 			await AssertStatusAsync(heldResult, RevocationStatus.Revoked);
 			await Assert.That(heldResult.Reason).IsEqualTo(X509RevocationReason.CertificateHold);
-			await AssertStatusAsync(Check(removed, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(removed), RevocationStatus.Invalid);
 		}
 	}
 
@@ -101,7 +111,7 @@ public class RevocationCheckerCrlTest
 		using TestPki.Authority other = TestPki.Authority.CreateRoot("CN=Other Issuer");
 		Template template = Conforming(other, [Entry(fixture.LeafSerial)]);
 
-		await AssertStatusAsync(Check(template.Decode(other), fixture.Leaf, fixture.Authority), RevocationStatus.NotApplicable);
+		await AssertStatusAsync(fixture.Check(template.Decode(other)), RevocationStatus.NotApplicable);
 	}
 
 	[Test]
@@ -114,11 +124,11 @@ public class RevocationCheckerCrlTest
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(crl, fixture.Leaf, fixture.Authority, thisUpdate), RevocationStatus.Good);
-			await AssertStatusAsync(Check(crl, fixture.Leaf, fixture.Authority, thisUpdate.AddSeconds(-1)), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(crl, fixture.Leaf, fixture.Authority, nextUpdate.AddSeconds(-1)), RevocationStatus.Good);
-			await AssertStatusAsync(Check(crl, fixture.Leaf, fixture.Authority, nextUpdate), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(crl, fixture.Leaf, fixture.Authority, nextUpdate.AddSeconds(1)), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(crl, time: thisUpdate), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(crl, time: thisUpdate.AddSeconds(-1)), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(crl, time: nextUpdate.AddSeconds(-1)), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(crl, time: nextUpdate), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(crl, time: nextUpdate.AddSeconds(1)), RevocationStatus.Invalid);
 		}
 	}
 
@@ -127,7 +137,7 @@ public class RevocationCheckerCrlTest
 	{
 		using Fixture fixture = new();
 
-		await AssertStatusAsync(Check((Conforming(fixture.Authority) with { NextUpdate = null }).Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
+		await AssertStatusAsync(fixture.Check(Conforming(fixture.Authority) with { NextUpdate = null }), RevocationStatus.Invalid);
 	}
 
 	// Sec. 6.3.3 (f): the CRL issuer's key usage must assert cRLSign.
@@ -176,16 +186,16 @@ public class RevocationCheckerCrlTest
 		Template missing = new() { Issuer = fixture.Authority.Name, Extensions = [AuthorityKeyIdentifier(fixture.Authority.KeyIdentifier)] };
 		Template noExtensions = new() { Issuer = fixture.Authority.Name };
 		Template critical = new() { Issuer = fixture.Authority.Name, Extensions = [AuthorityKeyIdentifier(fixture.Authority.KeyIdentifier), CrlNumber(1, Critical)] };
-		Template malformed = new() { Issuer = fixture.Authority.Name, Extensions = [AuthorityKeyIdentifier(fixture.Authority.KeyIdentifier), Extension(CrlNumberOid, [0x05, 0x00])] };
+		Template malformed = new() { Issuer = fixture.Authority.Name, Extensions = [AuthorityKeyIdentifier(fixture.Authority.KeyIdentifier), Extension(CrlNumberOid, NullValue)] };
 		Template version1 = new() { Issuer = fixture.Authority.Name, Version = null };
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(missing.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(noExtensions.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(critical.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(malformed.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(version1.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(missing), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(noExtensions), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(critical), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(malformed), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(version1), RevocationStatus.Good);
 		}
 	}
 
@@ -195,15 +205,15 @@ public class RevocationCheckerCrlTest
 		using Fixture fixture = new();
 		Template mismatch = new() { Issuer = fixture.Authority.Name, Extensions = [AuthorityKeyIdentifier(new byte[20]), CrlNumber(1)] };
 		Template absent = new() { Issuer = fixture.Authority.Name, Extensions = [CrlNumber(1)] };
-		Template malformed = new() { Issuer = fixture.Authority.Name, Extensions = [Extension(AuthorityKeyIdentifierOid, [0x05, 0x00]), CrlNumber(1)] };
+		Template malformed = new() { Issuer = fixture.Authority.Name, Extensions = [Extension(AuthorityKeyIdentifierOid, NullValue), CrlNumber(1)] };
 		Template issuerSerialOnly = new() { Issuer = fixture.Authority.Name, Extensions = [Extension(AuthorityKeyIdentifierOid, Sequence(Tlv(0xA1, Tlv(0xA4, fixture.Authority.Name)), Tlv(0x82, [0x09]))), CrlNumber(1)] };
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(mismatch.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(absent.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Good);
-			await AssertStatusAsync(Check(malformed.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(issuerSerialOnly.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(mismatch), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(absent), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(malformed), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(issuerSerialOnly), RevocationStatus.Good);
 		}
 	}
 
@@ -221,17 +231,17 @@ public class RevocationCheckerCrlTest
 	public async Task UnknownCriticalExtensionsMakeTheCrlInvalid()
 	{
 		using Fixture fixture = new();
-		CertificateRevocationList critical = Conforming(fixture.Authority, null, Extension(PrivateOid, [0x05, 0x00], Critical)).Decode(fixture.Authority);
-		CertificateRevocationList noncritical = Conforming(fixture.Authority, null, Extension(PrivateOid, [0x05, 0x00])).Decode(fixture.Authority);
-		CertificateRevocationList criticalFreshest = Conforming(fixture.Authority, null, Extension("2.5.29.46", [0x05, 0x00], Critical)).Decode(fixture.Authority);
-		CertificateRevocationList criticalAccess = Conforming(fixture.Authority, null, Extension("1.3.6.1.5.5.7.1.1", [0x05, 0x00], Critical)).Decode(fixture.Authority);
+		CertificateRevocationList critical = fixture.Crl(null, Extension(PrivateOid, NullValue, Critical));
+		CertificateRevocationList noncritical = fixture.Crl(null, Extension(PrivateOid, NullValue));
+		CertificateRevocationList criticalFreshest = fixture.Crl(null, Extension(FreshestCrlOid, NullValue, Critical));
+		CertificateRevocationList criticalAccess = fixture.Crl(null, Extension(AuthorityInformationAccessOid, NullValue, Critical));
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(critical, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(noncritical, fixture.Leaf, fixture.Authority), RevocationStatus.Good);
-			await AssertStatusAsync(Check(criticalFreshest, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(criticalAccess, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(critical), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(noncritical), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(criticalFreshest), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(criticalAccess), RevocationStatus.Invalid);
 		}
 	}
 
@@ -245,8 +255,8 @@ public class RevocationCheckerCrlTest
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(authorityKey.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Good);
-			await AssertStatusAsync(Check(issuerName.Decode(fixture.Authority), fixture.Leaf, fixture.Authority), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(authorityKey), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(issuerName), RevocationStatus.Good);
 		}
 	}
 
@@ -258,8 +268,8 @@ public class RevocationCheckerCrlTest
 	public async Task CriticalIssuerAlternativeNamesMustDecode(byte[] value)
 	{
 		using Fixture fixture = new();
-		RevocationResult critical = Check(Conforming(fixture.Authority, null, Extension(IssuerAlternativeNameOid, value, Critical)).Decode(fixture.Authority), fixture.Leaf, fixture.Authority);
-		RevocationResult noncritical = Check(Conforming(fixture.Authority, null, Extension(IssuerAlternativeNameOid, value)).Decode(fixture.Authority), fixture.Leaf, fixture.Authority);
+		RevocationResult critical = fixture.Check(fixture.Crl(null, Extension(IssuerAlternativeNameOid, value, Critical)));
+		RevocationResult noncritical = fixture.Check(fixture.Crl(null, Extension(IssuerAlternativeNameOid, value)));
 
 		using (Assert.Multiple())
 		{
@@ -288,8 +298,8 @@ public class RevocationCheckerCrlTest
 	public async Task CriticalIssuerAlternativeNamesMustHaveOnlyProcessedForms(string @case, string form, byte[] value)
 	{
 		using Fixture fixture = new();
-		RevocationResult critical = Check(Conforming(fixture.Authority, null, Extension(IssuerAlternativeNameOid, value, Critical)).Decode(fixture.Authority), fixture.Leaf, fixture.Authority);
-		RevocationResult noncritical = Check(Conforming(fixture.Authority, null, Extension(IssuerAlternativeNameOid, value)).Decode(fixture.Authority), fixture.Leaf, fixture.Authority);
+		RevocationResult critical = fixture.Check(fixture.Crl(null, Extension(IssuerAlternativeNameOid, value, Critical)));
+		RevocationResult noncritical = fixture.Check(fixture.Crl(null, Extension(IssuerAlternativeNameOid, value)));
 
 		using (Assert.Multiple())
 		{
@@ -304,21 +314,21 @@ public class RevocationCheckerCrlTest
 	public async Task EntryExtensionsAreCheckedForEveryEntry()
 	{
 		using Fixture fixture = new();
-		byte[] unknownCritical = Extension(PrivateOid, [0x05, 0x00], Critical);
-		byte[] unknownNoncritical = Extension(PrivateOid, [0x05, 0x00]);
-		CertificateRevocationList leafEntry = Conforming(fixture.Authority, [Entry(fixture.LeafSerial, null, unknownCritical)]).Decode(fixture.Authority);
-		CertificateRevocationList otherEntry = Conforming(fixture.Authority, [Entry([0x7F], null, unknownCritical)]).Decode(fixture.Authority);
-		CertificateRevocationList noncritical = Conforming(fixture.Authority, [Entry(fixture.LeafSerial, null, unknownNoncritical)]).Decode(fixture.Authority);
-		CertificateRevocationList certificateIssuer = Conforming(fixture.Authority, [Entry([0x7F], null, Extension("2.5.29.29", Sequence(Tlv(0xA4, Name("CN=Other"))), Critical))]).Decode(fixture.Authority);
-		CertificateRevocationList criticalReason = Conforming(fixture.Authority, [Entry(fixture.LeafSerial, null, ReasonCode(1, Critical))]).Decode(fixture.Authority);
+		byte[] unknownCritical = Extension(PrivateOid, NullValue, Critical);
+		byte[] unknownNoncritical = Extension(PrivateOid, NullValue);
+		CertificateRevocationList leafEntry = fixture.Crl([Entry(fixture.LeafSerial, null, unknownCritical)]);
+		CertificateRevocationList otherEntry = fixture.Crl([Entry([0x7F], null, unknownCritical)]);
+		CertificateRevocationList noncritical = fixture.Crl([Entry(fixture.LeafSerial, null, unknownNoncritical)]);
+		CertificateRevocationList certificateIssuer = fixture.Crl([Entry([0x7F], null, Extension("2.5.29.29", Sequence(Tlv(0xA4, Name("CN=Other"))), Critical))]);
+		CertificateRevocationList criticalReason = fixture.Crl([Entry(fixture.LeafSerial, null, ReasonCode(1, Critical))]);
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(leafEntry, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(otherEntry, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(noncritical, fixture.Leaf, fixture.Authority), RevocationStatus.Revoked);
-			await AssertStatusAsync(Check(certificateIssuer, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(criticalReason, fixture.Leaf, fixture.Authority), RevocationStatus.Revoked);
+			await AssertStatusAsync(fixture.Check(leafEntry), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(otherEntry), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(noncritical), RevocationStatus.Revoked);
+			await AssertStatusAsync(fixture.Check(certificateIssuer), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(criticalReason), RevocationStatus.Revoked);
 		}
 	}
 
@@ -328,21 +338,22 @@ public class RevocationCheckerCrlTest
 		using Fixture fixture = new();
 		using EcdsaP256 attacker = EcdsaP256.GenerateKey();
 		Template template = Conforming(fixture.Authority);
-		byte[] sha1Oid = Sequence(Oid("1.2.840.113549.1.1.5"), [0x05, 0x00]);
-		byte[] unknownOid = Sequence(Oid("1.2.840.113549.1.1.2"), [0x05, 0x00]);
+		byte[] sha1Oid = Sequence(Oid("1.2.840.113549.1.1.5"), NullValue);
+		byte[] md5Oid = Sequence(Oid("1.2.840.113549.1.1.2"), NullValue);
+		byte[] unknownOid = Sequence(Oid("1.2.3.4"));
 		CertificateRevocationList wrongKey = CertificateRevocationList.Decode(template.Encode(tbs => Signatures.SignatureTestUtils.Sign(attacker, Abstractions.Signatures.SignatureAlgorithm.EcdsaSha256, tbs)));
 		CertificateRevocationList weak = (template with { InnerSignature = sha1Oid, OuterSignature = sha1Oid }).Decode(fixture.Authority);
-		CertificateRevocationList unsupported = (template with { InnerSignature = Sequence(Oid("1.2.3.4")), OuterSignature = Sequence(Oid("1.2.3.4")) }).Decode(fixture.Authority);
-		CertificateRevocationList md5 = (template with { InnerSignature = unknownOid, OuterSignature = unknownOid }).Decode(fixture.Authority);
-		RevocationResult weakResult = Check(weak, fixture.Leaf, fixture.Authority);
-		RevocationResult md5Result = Check(md5, fixture.Leaf, fixture.Authority);
+		CertificateRevocationList unsupported = (template with { InnerSignature = unknownOid, OuterSignature = unknownOid }).Decode(fixture.Authority);
+		CertificateRevocationList md5 = (template with { InnerSignature = md5Oid, OuterSignature = md5Oid }).Decode(fixture.Authority);
+		RevocationResult weakResult = fixture.Check(weak);
+		RevocationResult md5Result = fixture.Check(md5);
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(wrongKey, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(wrongKey), RevocationStatus.Invalid);
 			await AssertStatusAsync(weakResult, RevocationStatus.Invalid);
 			await AssertStatusAsync(md5Result, RevocationStatus.Invalid);
-			await AssertStatusAsync(Check(unsupported, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
+			await AssertStatusAsync(fixture.Check(unsupported), RevocationStatus.Invalid);
 			await Assert.That(weakResult.Detail).Contains("refuses");
 			await Assert.That(md5Result.Detail).Contains("refuses");
 		}
@@ -354,15 +365,15 @@ public class RevocationCheckerCrlTest
 	{
 		using Fixture fixture = new();
 		byte[] entry = Entry(fixture.LeafSerial);
-		CertificateRevocationList delta = Conforming(fixture.Authority, [entry], Extension(DeltaCrlIndicatorOid, [0x02, 0x01, 0x01], Critical)).Decode(fixture.Authority);
-		CertificateRevocationList indirect = Conforming(fixture.Authority, [entry], IssuingDistributionPoint(Tlv(0x84, [0xFF]))).Decode(fixture.Authority);
-		CertificateRevocationList nonCriticalDelta = Conforming(fixture.Authority, null, Extension(DeltaCrlIndicatorOid, [0x02, 0x01, 0x01])).Decode(fixture.Authority);
+		CertificateRevocationList delta = fixture.Crl([entry], Extension(DeltaCrlIndicatorOid, [0x02, 0x01, 0x01], Critical));
+		CertificateRevocationList indirect = fixture.Crl([entry], IssuingDistributionPoint(Tlv(0x84, [0xFF])));
+		CertificateRevocationList nonCriticalDelta = fixture.Crl(null, Extension(DeltaCrlIndicatorOid, [0x02, 0x01, 0x01]));
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(delta, fixture.Leaf, fixture.Authority), RevocationStatus.NotApplicable);
-			await AssertStatusAsync(Check(indirect, fixture.Leaf, fixture.Authority), RevocationStatus.NotApplicable);
-			await AssertStatusAsync(Check(nonCriticalDelta, fixture.Leaf, fixture.Authority), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(delta), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(indirect), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(nonCriticalDelta), RevocationStatus.NotApplicable);
 		}
 	}
 
@@ -372,17 +383,17 @@ public class RevocationCheckerCrlTest
 	{
 		using Fixture fixture = new();
 		Certificate caCertificate = fixture.Authority.Issue(new TestPki.Template { Subject = Name("CN=Sub"), SubjectPublicKeyInfo = fixture.Authority.Certificate.PublicKeyInfo.Encoded.ToArray(), Extensions = [TestPki.BasicConstraints(true)] });
-		CertificateRevocationList userOnly = Conforming(fixture.Authority, null, IssuingDistributionPoint(Tlv(0x81, [0xFF]))).Decode(fixture.Authority);
-		CertificateRevocationList caOnly = Conforming(fixture.Authority, null, IssuingDistributionPoint(Tlv(0x82, [0xFF]))).Decode(fixture.Authority);
-		CertificateRevocationList attributeOnly = Conforming(fixture.Authority, null, IssuingDistributionPoint(Tlv(0x85, [0xFF]))).Decode(fixture.Authority);
+		CertificateRevocationList userOnly = fixture.Crl(null, IssuingDistributionPoint(Tlv(0x81, [0xFF])));
+		CertificateRevocationList caOnly = fixture.Crl(null, IssuingDistributionPoint(Tlv(0x82, [0xFF])));
+		CertificateRevocationList attributeOnly = fixture.Crl(null, IssuingDistributionPoint(Tlv(0x85, [0xFF])));
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(userOnly, fixture.Leaf, fixture.Authority), RevocationStatus.Good);
-			await AssertStatusAsync(Check(userOnly, caCertificate, fixture.Authority), RevocationStatus.NotApplicable);
-			await AssertStatusAsync(Check(caOnly, caCertificate, fixture.Authority), RevocationStatus.Good);
-			await AssertStatusAsync(Check(caOnly, fixture.Leaf, fixture.Authority), RevocationStatus.NotApplicable);
-			await AssertStatusAsync(Check(attributeOnly, fixture.Leaf, fixture.Authority), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(userOnly), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(userOnly, caCertificate), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(caOnly, caCertificate), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(caOnly), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(attributeOnly), RevocationStatus.NotApplicable);
 		}
 	}
 
@@ -392,15 +403,15 @@ public class RevocationCheckerCrlTest
 	{
 		using Fixture fixture = new();
 		byte[] onlyKeyCompromise = Tlv(0x83, [0x06, 0x40]);
-		CertificateRevocationList partial = Conforming(fixture.Authority, null, IssuingDistributionPoint(onlyKeyCompromise)).Decode(fixture.Authority);
-		CertificateRevocationList listed = Conforming(fixture.Authority, [Entry(fixture.LeafSerial)], IssuingDistributionPoint(onlyKeyCompromise)).Decode(fixture.Authority);
-		RevocationResult partialResult = Check(partial, fixture.Leaf, fixture.Authority);
+		CertificateRevocationList partial = fixture.Crl(null, IssuingDistributionPoint(onlyKeyCompromise));
+		CertificateRevocationList listed = fixture.Crl([Entry(fixture.LeafSerial)], IssuingDistributionPoint(onlyKeyCompromise));
+		RevocationResult partialResult = fixture.Check(partial);
 
 		using (Assert.Multiple())
 		{
 			await AssertStatusAsync(partialResult, RevocationStatus.NotApplicable);
 			await Assert.That(partialResult.CoveredReasons).IsEqualTo(CrlReasonFlags.KeyCompromise);
-			await AssertStatusAsync(Check(listed, fixture.Leaf, fixture.Authority), RevocationStatus.Revoked);
+			await AssertStatusAsync(fixture.Check(listed), RevocationStatus.Revoked);
 		}
 	}
 
@@ -412,17 +423,17 @@ public class RevocationCheckerCrlTest
 		byte[] uri = TestPki.UniformResourceIdentifier("http://crl.example.test/ca.crl");
 		byte[] otherUri = TestPki.UniformResourceIdentifier("http://other.example.test/ca.crl");
 		Certificate leaf = fixture.Authority.IssueLeaf(more: [DistributionPoints(Sequence(FullName(0xA0, uri)))]);
-		CertificateRevocationList matching = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, uri))).Decode(fixture.Authority);
-		CertificateRevocationList other = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, otherUri))).Decode(fixture.Authority);
-		CertificateRevocationList issuerName = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, TestPki.DirectoryName("CN=CRL Issuer")))).Decode(fixture.Authority);
+		CertificateRevocationList matching = fixture.Crl(null, IssuingDistributionPoint(FullName(0xA0, uri)));
+		CertificateRevocationList other = fixture.Crl(null, IssuingDistributionPoint(FullName(0xA0, otherUri)));
+		CertificateRevocationList issuerName = fixture.Crl(null, IssuingDistributionPoint(FullName(0xA0, TestPki.DirectoryName("CN=CRL Issuer"))));
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(matching, leaf, fixture.Authority), RevocationStatus.Good);
-			await AssertStatusAsync(Check(other, leaf, fixture.Authority), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(matching, leaf), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(other, leaf), RevocationStatus.NotApplicable);
 
 			// The last paragraph of Sec. 6.3.3 assumes a distribution point named by the certificate's issuer.
-			await AssertStatusAsync(Check(issuerName, leaf, fixture.Authority), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(issuerName, leaf), RevocationStatus.Good);
 		}
 	}
 
@@ -433,7 +444,7 @@ public class RevocationCheckerCrlTest
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=CRL Issuer, O=Example, C=US");
 		byte[] relativeIdp = RelativeName(0xA0, CommonName("Partition 1"));
 		byte[] fullEquivalent = TestPki.DirectoryName("CN=Partition 1, CN=CRL Issuer, O=Example, C=US");
-		Certificate relativeLeaf = authority.IssueLeaf(more: [DistributionPoints(Sequence(RelativeName(0xA0, CommonName("Partition 1"))))]);
+		Certificate relativeLeaf = authority.IssueLeaf(more: [DistributionPoints(Sequence(relativeIdp))]);
 		Certificate fullLeaf = authority.IssueLeaf(more: [DistributionPoints(Sequence(FullName(0xA0, fullEquivalent)))]);
 		Certificate otherLeaf = authority.IssueLeaf(more: [DistributionPoints(Sequence(RelativeName(0xA0, CommonName("Partition 2"))))]);
 		CertificateRevocationList relative = Conforming(authority, null, IssuingDistributionPoint(relativeIdp)).Decode(authority);
@@ -457,13 +468,13 @@ public class RevocationCheckerCrlTest
 		byte[] keyCompromise = Tlv(0x81, [0x06, 0x40]);
 		byte[] affiliationChanged = [0x83, 0x02, 0x04, 0x10];
 		Certificate leaf = fixture.Authority.IssueLeaf(more: [DistributionPoints(Sequence(FullName(0xA0, uri), keyCompromise))]);
-		CertificateRevocationList disjoint = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, uri), affiliationChanged)).Decode(fixture.Authority);
-		CertificateRevocationList intersecting = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, uri), Tlv(0x83, [0x04, 0x50]))).Decode(fixture.Authority);
-		RevocationResult intersectingResult = Check(intersecting, leaf, fixture.Authority);
+		CertificateRevocationList disjoint = fixture.Crl(null, IssuingDistributionPoint(FullName(0xA0, uri), affiliationChanged));
+		CertificateRevocationList intersecting = fixture.Crl(null, IssuingDistributionPoint(FullName(0xA0, uri), Tlv(0x83, [0x04, 0x50])));
+		RevocationResult intersectingResult = fixture.Check(intersecting, leaf);
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(disjoint, leaf, fixture.Authority), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(disjoint, leaf), RevocationStatus.NotApplicable);
 			await Assert.That(intersectingResult.CoveredReasons).IsEqualTo(CrlReasonFlags.KeyCompromise);
 			await AssertStatusAsync(intersectingResult, RevocationStatus.NotApplicable);
 		}
@@ -477,15 +488,15 @@ public class RevocationCheckerCrlTest
 		byte[] uri = TestPki.UniformResourceIdentifier("http://crl.example.test/ca.crl");
 		byte[] crlIssuer = Tlv(0xA2, TestPki.DirectoryName("CN=Other"));
 		Certificate leaf = fixture.Authority.IssueLeaf(more: [DistributionPoints(Sequence(FullName(0xA0, uri), crlIssuer))]);
-		CertificateRevocationList named = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, uri))).Decode(fixture.Authority);
-		CertificateRevocationList unnamed = Conforming(fixture.Authority).Decode(fixture.Authority);
+		CertificateRevocationList named = fixture.Crl(null, IssuingDistributionPoint(FullName(0xA0, uri)));
+		CertificateRevocationList unnamed = fixture.Crl();
 
 		using (Assert.Multiple())
 		{
-			await AssertStatusAsync(Check(named, leaf, fixture.Authority), RevocationStatus.NotApplicable);
+			await AssertStatusAsync(fixture.Check(named, leaf), RevocationStatus.NotApplicable);
 
 			// No IDP: the CRL of the certificate's issuer applies, by the last paragraph of Sec. 6.3.3.
-			await AssertStatusAsync(Check(unnamed, leaf, fixture.Authority), RevocationStatus.Good);
+			await AssertStatusAsync(fixture.Check(unnamed, leaf), RevocationStatus.Good);
 		}
 	}
 
@@ -493,10 +504,10 @@ public class RevocationCheckerCrlTest
 	public async Task MalformedExtensionsOfTheCertificateMakeTheCheckInvalid()
 	{
 		using Fixture fixture = new();
-		Certificate leaf = fixture.Authority.IssueLeaf(more: [new CertificateExtension(CrlDistributionPointsOid, false, [0x05, 0x00])]);
-		CertificateRevocationList crl = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, TestPki.UniformResourceIdentifier("http://crl.example.test/")))).Decode(fixture.Authority);
+		Certificate leaf = fixture.Authority.IssueLeaf(more: [new CertificateExtension(CrlDistributionPointsOid, false, NullValue)]);
+		CertificateRevocationList crl = fixture.Crl(null, IssuingDistributionPoint(FullName(0xA0, TestPki.UniformResourceIdentifier("http://crl.example.test/"))));
 
-		await AssertStatusAsync(Check(crl, leaf, fixture.Authority), RevocationStatus.Invalid);
+		await AssertStatusAsync(fixture.Check(crl, leaf), RevocationStatus.Invalid);
 	}
 
 	[Test]
@@ -505,18 +516,17 @@ public class RevocationCheckerCrlTest
 		using Fixture fixture = new();
 		byte[] uri = TestPki.UniformResourceIdentifier("http://crl.example.test/ca.crl");
 		byte[] onlySomeReasons = Tlv(0x83, [0x06, 0x40]);
-		CertificateRevocationList crl = Conforming(fixture.Authority, null, IssuingDistributionPoint(FullName(0xA0, uri), Tlv(0x81, [0xFF]), onlySomeReasons)).Decode(fixture.Authority);
+		CertificateRevocationList crl = fixture.Crl(null, IssuingDistributionPoint(FullName(0xA0, uri), Tlv(0x81, [0xFF]), onlySomeReasons));
 
-		IssuingDistributionPoint? value = crl.GetIssuingDistributionPoint();
+		IssuingDistributionPoint value = await Assert.That(crl.GetIssuingDistributionPoint()).IsNotNull();
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(value).IsNotNull();
-			await Assert.That(value?.DistributionPoint?.Uris).IsEquivalentTo((string[])["http://crl.example.test/ca.crl"], CollectionOrdering.Matching);
-			await Assert.That(value?.OnlyContainsUserCertificates).IsTrue();
-			await Assert.That(value?.OnlyContainsCACertificates).IsFalse();
-			await Assert.That(value?.IndirectCrl).IsFalse();
-			await Assert.That(value?.OnlySomeReasons).IsEqualTo(CrlReasonFlags.KeyCompromise);
+			await Assert.That(value.DistributionPoint?.Uris).IsEquivalentTo((string[])["http://crl.example.test/ca.crl"], CollectionOrdering.Matching);
+			await Assert.That(value.OnlyContainsUserCertificates).IsTrue();
+			await Assert.That(value.OnlyContainsCACertificates).IsFalse();
+			await Assert.That(value.IndirectCrl).IsFalse();
+			await Assert.That(value.OnlySomeReasons).IsEqualTo(CrlReasonFlags.KeyCompromise);
 		}
 	}
 
@@ -528,17 +538,17 @@ public class RevocationCheckerCrlTest
 		byte[] empty = IssuingDistributionPoint();
 		byte[] two = IssuingDistributionPoint(Tlv(0x81, [0xFF]), Tlv(0x82, [0xFF]));
 		byte[] explicitFalse = IssuingDistributionPoint(Tlv(0x81, [0x00]));
-		byte[] trailing = IssuingDistributionPoint(Tlv(0x81, [0xFF]), [0x05, 0x00]);
+		byte[] trailing = IssuingDistributionPoint(Tlv(0x81, [0xFF]), NullValue);
 		byte[] undefinedBit = IssuingDistributionPoint(Tlv(0x83, [0x06, 0x00, 0x40]));
 
 		using (Assert.Multiple())
 		{
 			foreach (byte[] extension in (byte[][])[empty, two, explicitFalse, trailing, undefinedBit])
 			{
-				CertificateRevocationList crl = Conforming(fixture.Authority, null, extension).Decode(fixture.Authority);
+				CertificateRevocationList crl = fixture.Crl(null, extension);
 
 				await Assert.That(crl.GetIssuingDistributionPoint).Throws<System.Security.Cryptography.CryptographicException>();
-				await AssertStatusAsync(Check(crl, fixture.Leaf, fixture.Authority), RevocationStatus.Invalid);
+				await AssertStatusAsync(fixture.Check(crl), RevocationStatus.Invalid);
 			}
 		}
 	}

@@ -49,7 +49,7 @@ public class AlgorithmIdentifierTest
 				AlgorithmIdentifier identifier = AlgorithmIdentifier.FromSignatureAlgorithm(algorithm);
 
 				await Assert.That(identifier.Oid).IsEqualTo(oid);
-				await Assert.That(identifier.Parameters.IsEmpty).IsTrue();
+				await Assert.That(identifier.Parameters).IsEmpty();
 				await Assert.That(identifier.Encoded).IsEquivalentTo(Sequence(Oid(oid)), CollectionOrdering.Matching);
 				await Assert.That(identifier.TryGetSignatureAlgorithm(out SignatureAlgorithm mapped)).IsTrue();
 				await Assert.That(mapped).IsEqualTo(algorithm);
@@ -168,7 +168,7 @@ public class AlgorithmIdentifierTest
 			("default hash, SHA-1", RsassaPssIdentifier(hash: null, saltLength: 20)),
 			("default mask generation function", RsassaPssIdentifier(maskHash: null)),
 			("MGF1 with another hash", RsassaPssIdentifier(maskHash: Sha384Oid)),
-			("SHA-1", RsassaPssIdentifier(hash: "1.3.14.3.2.26", maskHash: "1.3.14.3.2.26", saltLength: 20)),
+			("SHA-1", RsassaPssIdentifier(hash: Sha1Oid, maskHash: Sha1Oid, saltLength: 20)),
 			("SHA-224", RsassaPssIdentifier(hash: "2.16.840.1.101.3.4.2.4", maskHash: "2.16.840.1.101.3.4.2.4", saltLength: 28)),
 			("another mask generation function", RsassaPssIdentifier(maskGenerationFunction: "1.2.840.113549.1.1.99")),
 			("trailer field 2", RsassaPssIdentifier(trailerField: 2)),
@@ -185,7 +185,7 @@ public class AlgorithmIdentifierTest
 		{
 			foreach ((string @case, byte[] encoded) in cases)
 			{
-				await Assert.That(MappedAlgorithm(encoded)).IsEqualTo((SignatureAlgorithm)0).Because(@case);
+				await Assert.That(MappedAlgorithm(encoded)).IsDefault().Because(@case);
 			}
 		}
 	}
@@ -233,13 +233,13 @@ public class AlgorithmIdentifierTest
 			await Assert.That(nullParameters.Oid).IsEqualTo("1.2.840.10045.4.3.2");
 			await Assert.That(nullParameters.Parameters).IsEquivalentTo((byte[])[0x05, 0x00], CollectionOrdering.Matching);
 			await Assert.That(nullParameters.TryGetSignatureAlgorithm(out SignatureAlgorithm algorithm)).IsFalse();
-			await Assert.That(algorithm).IsEqualTo((SignatureAlgorithm)0);
+			await Assert.That(algorithm).IsDefault();
 			await Assert.That(other.TryGetSignatureAlgorithm(out _)).IsFalse();
 
 			// RFC 8410, Sec. 6: id-Ed25519 and id-Ed448 name a signature algorithm only without parameters; id-X448 names none.
-			await Assert.That(MappedAlgorithm(Sequence(Oid("1.3.101.112"), [0x05, 0x00]))).IsEqualTo((SignatureAlgorithm)0);
-			await Assert.That(MappedAlgorithm(Sequence(Oid("1.3.101.113"), [0x05, 0x00]))).IsEqualTo((SignatureAlgorithm)0);
-			await Assert.That(MappedAlgorithm(Sequence(Oid("1.3.101.111")))).IsEqualTo((SignatureAlgorithm)0);
+			await Assert.That(MappedAlgorithm(Sequence(Oid("1.3.101.112"), [0x05, 0x00]))).IsDefault();
+			await Assert.That(MappedAlgorithm(Sequence(Oid("1.3.101.113"), [0x05, 0x00]))).IsDefault();
+			await Assert.That(MappedAlgorithm(Sequence(Oid("1.3.101.111")))).IsDefault();
 		}
 	}
 
@@ -266,7 +266,7 @@ public class AlgorithmIdentifierTest
 
 			foreach ((string @case, byte[] encoded) in others)
 			{
-				await Assert.That(MappedAlgorithm(encoded)).IsEqualTo((SignatureAlgorithm)0).Because(@case);
+				await Assert.That(MappedAlgorithm(encoded)).IsDefault().Because(@case);
 			}
 		}
 	}

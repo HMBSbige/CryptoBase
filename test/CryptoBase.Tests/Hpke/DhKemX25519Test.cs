@@ -103,7 +103,7 @@ public class DhKemX25519Test
 			// The key pair binds its canonical encoding, so a sender that used another one disagrees with it.
 			using DhKemX25519 nonCanonical = DhKemX25519.ImportEncapsulationKey(withTopBit);
 			(byte[] otherEnc, byte[] otherSecret) = Encapsulate(nonCanonical);
-			await Assert.That(Decapsulate(generated, otherEnc)).IsNotEquivalentTo(otherSecret);
+			await Assert.That(Decapsulate(generated, otherEnc)).IsNotEquivalentTo(otherSecret, CollectionOrdering.Matching);
 		}
 	}
 

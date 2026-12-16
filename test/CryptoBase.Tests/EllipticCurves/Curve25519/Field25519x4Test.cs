@@ -3,7 +3,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using static CryptoBase.Tests.EllipticCurves.Curve25519.Curve25519Reference;
 using static CryptoBase.Tests.EllipticCurves.Curve25519.Field25519TestUtils;
-using static CryptoBase.Tests.TestUtils;
+using static CryptoBase.Tests.EllipticCurves.Curve25519.Field25519x4TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves.Curve25519;
 
@@ -12,65 +12,214 @@ namespace CryptoBase.Tests.EllipticCurves.Curve25519;
 // every result must extract to tight elements.
 // The bound tests write raw limbs instead: products take operands at the largest limbs that Multiply takes, and the steps start from the largest limbs of a reduced value.
 // Every operand and product must keep its limbs within its bound.
-// Field25519x8Avx512 runs the point formulas in each of its groups, with other lanes in the other group.
-public class Field25519x4Test
+[GenerateGenericTest(typeof(Field25519x4Avx2))]
+[GenerateGenericTest(typeof(Field25519x4Sse41))]
+internal sealed class Field25519x4Test<TField> where TField : unmanaged, IField25519x4<TField>
 {
-	private const int RandomCount = 6;
-
 	private const uint A24 = 121665;
 
-	[Test]
-	public async Task EveryFieldIsListed()
+	[Before(Test)]
+	public void CheckSupport()
 	{
-		SkipUnlessJit();
-		Type[] implementations = ImplementationsOf(typeof(IField25519x4<>));
-		Type[] pointFields = ImplementationsOf(typeof(IEdwardsField25519x4<>));
+		Skip.Unless(TField.IsSupported, $"{typeof(TField).Name} is not supported here.");
+	}
 
-		using (Assert.Multiple())
+	[Test]
+	public async Task CreateAndExtractKeepTheLanes()
+	{
+		List<string> failures = [];
+
+		foreach (Field25519[] lanes in Lanes())
 		{
-			await Assert.That(Field25519x4Case.All().Select(static field => field.FieldType)).IsEquivalentTo(implementations);
-			await Assert.That(pointFields.Except(implementations)).IsEquivalentTo([typeof(Field25519x8Avx512)]);
+			Check(failures, $"Create {Show(lanes)}", Extract(Create(lanes)), Values(lanes));
+		}
+
+		await Assert.That(failures).IsEmpty();
+	}
+
+	[Test]
+	public async Task ProductsMatchBigInteger()
+	{
+		List<string> failures = [];
+		List<Field25519[]> all = Lanes();
+
+		foreach (Field25519[] x in all)
+		{
+			TField left = Create(x);
+			BigInteger[] l = Values(x);
+
+			foreach (Field25519[] y in all)
+			{
+				TField right = Create(y);
+				BigInteger[] r = Values(y);
+				TField.Multiply(in left, in right, out TField product);
+				Check(failures, $"Multiply {Show(x)}; {Show(y)}", Extract(product), l[0] * r[0], l[1] * r[1], l[2] * r[2], l[3] * r[3]);
+			}
+
+			TField.MultiplySmall(in left, 0, A24, 2 * 121666, (1u << 18) - 1, out TField scaled);
+			Check(failures, $"MultiplySmall {Show(x)}", Extract(scaled), 0, l[1] * A24, l[2] * 2 * 121666, l[3] * ((1 << 18) - 1));
+		}
+
+		await Assert.That(failures).IsEmpty();
+	}
+
+	[Test]
+	public async Task PointStepsMatchBigInteger()
+	{
+		List<string> failures = [];
+		List<Field25519[]> all = Lanes();
+
+		for (int k = 0; k < all.Count; ++k)
+		{
+			RunPointSteps(failures, all, k, Create, Extract, NegateCached);
+			Field25519[] lanes = all[k];
+			string name = Show(lanes);
+			TField point = Create(lanes);
+			BigInteger[] v = Values(lanes);
+
+			// Negations, the cached one also as a product's right operand.
+			TField.NegateD(in point, out TField negated);
+			Check(failures, $"NegateD {name}", Extract(negated), v[0], v[1], v[2], -v[3]);
+			TField.NegateCached(in negated, out TField swapped);
+			Check(failures, $"NegateCached of NegateD {name}", Extract(swapped), v[1], v[0], v[2], v[3]);
+			TField.NegateCached(in point, out swapped);
+			Check(failures, $"NegateCached {name}", Extract(swapped), v[1], v[0], v[2], -v[3]);
+			TField.DiffSum(in point, out TField differences);
+			Check(failures, $"DiffSum {name}", Extract(differences), v[1] - v[0], v[1] + v[0], v[2], v[3]);
+			TField.Multiply(in differences, in swapped, out TField products);
+			Check(failures, $"Multiply DiffSum {name}; NegateCached {name}", Extract(products), (v[1] - v[0]) * v[1], (v[1] + v[0]) * v[0], v[2] * v[2], -v[3] * v[3]);
+		}
+
+		await Assert.That(failures).IsEmpty();
+	}
+
+	[Test]
+	public async Task LadderStepsMatchBigInteger()
+	{
+		List<string> failures = [];
+		List<Field25519[]> all = Lanes();
+
+		foreach (Field25519[] lanes in all)
+		{
+			string name = Show(lanes);
+			TField state = Create(lanes);
+			BigInteger[] v = Values(lanes);
+
+			foreach (ulong swap in (ulong[])[0, ulong.MaxValue])
+			{
+				BigInteger[] w = swap is 0 ? v : [v[2], v[3], v[0], v[1]];
+				BigInteger a = w[0] + w[1];
+				BigInteger b = w[0] - w[1];
+				BigInteger c = w[2] + w[3];
+				BigInteger d = w[2] - w[3];
+				BigInteger aa = a * a;
+				BigInteger bb = b * b;
+				BigInteger e = aa - bb;
+				BigInteger sum = d * a + c * b;
+				BigInteger difference = d * a - c * b;
+				BigInteger completed = aa + A24 * e;
+				TField.LadderOperands(in state, swap, out TField left, out TField right);
+				Check(failures, $"LadderOperands {name}, {swap:X}, left", Extract(left), aa, e, sum, difference);
+				Check(failures, $"LadderOperands {name}, {swap:X}, right", Extract(right), bb, completed, sum, difference);
+
+				// u at its bounds and of other kinds.
+				foreach (Field25519[] multiplierLanes in all)
+				{
+					Field25519 u = multiplierLanes[3];
+					TField[] multiplier = new TField[TField.MultiplierLength];
+					TField.CreateMultiplier(in u, multiplier);
+					TField.LadderProducts(in left, in right, in multiplier[0], out TField products);
+					Check(failures, $"LadderProducts {name}, {swap:X}; {Field25519TestUtils.Show(in u)}", Extract(products), aa * bb, e * completed, sum * sum, ValueOf(u) * difference * difference);
+				}
+
+				TField swapped = state;
+				TField.ConditionalSwapHalves(swap, ref swapped);
+				Check(failures, $"ConditionalSwapHalves {name}, {swap:X}", Extract(swapped), w);
+			}
+		}
+
+		await Assert.That(failures).IsEmpty();
+	}
+
+	[Test]
+	public async Task StepsAtTheirBoundsMatchBigInteger()
+	{
+		List<string> failures = [];
+		RunBoundPointSteps<TField>(failures, Offset);
+		RunBoundLadderSteps(failures);
+		await Assert.That(failures).IsEmpty();
+	}
+
+	private static TField Create(Field25519[] lanes)
+	{
+		TField.Create(in lanes[0], in lanes[1], in lanes[2], in lanes[3], out TField result);
+		return result;
+	}
+
+	private static Field25519[] Extract(TField value)
+	{
+		TField.Extract(in value, out Field25519 a, out Field25519 b, out Field25519 c, out Field25519 d);
+		return [a, b, c, d];
+	}
+
+	private static TField NegateCached(TField cached)
+	{
+		TField.NegateCached(in cached, out TField result);
+		return result;
+	}
+
+	// The ulong offset of a limb of a lane: one four-lane vector per limb, or, for Field25519x4Sse41, ten two-lane vectors for lanes A and B followed by ten for C and D.
+	private static int Offset(int limb, int lane)
+	{
+		return typeof(TField) == typeof(Field25519x4Sse41) ? (lane >> 1) * 20 + limb * 2 + (lane & 1) : limb * 4 + lane;
+	}
+
+	// The ladder steps and MultiplySmall from the largest limbs of a reduced value.
+	private static void RunBoundLadderSteps(List<string> failures)
+	{
+		Func<int, int, int> offset = Offset;
+		ulong[][][] states = [[ReducedMaximum, ReducedMaximum, ReducedMaximum, ReducedMaximum], [ReducedMaximum, Zero, Zero, ReducedMaximum], [EvenLimbs(ReducedMaximum), OddLimbs(ReducedMaximum), OddLimbs(ReducedMaximum), EvenLimbs(ReducedMaximum)]];
+		TField[] multiplier = new TField[TField.MultiplierLength];
+		TField.CreateMultiplier(in LargestTight, multiplier);
+		BigInteger u = ValueOf(LargestTight);
+
+		foreach (ulong[][] lanes in states)
+		{
+			TField state = FromLimbs<TField>(lanes, offset);
+			BigInteger[] v = [.. lanes.Select(ValueOfLimbs)];
+
+			foreach (ulong swap in (ulong[])[0, ulong.MaxValue])
+			{
+				BigInteger[] w = swap is 0 ? v : [v[2], v[3], v[0], v[1]];
+				BigInteger a = w[0] + w[1];
+				BigInteger b = w[0] - w[1];
+				BigInteger aa = a * a;
+				BigInteger bb = b * b;
+				BigInteger e = aa - bb;
+				BigInteger sum = (w[2] - w[3]) * a + (w[2] + w[3]) * b;
+				BigInteger difference = (w[2] - w[3]) * a - (w[2] + w[3]) * b;
+				BigInteger completed = aa + A24 * e;
+				TField.LadderOperands(in state, swap, out TField left, out TField right);
+				CheckLimbs(failures, $"LadderOperands, {swap:X}, left", left, offset, null, aa, e, sum, difference);
+				CheckLimbs(failures, $"LadderOperands, {swap:X}, right", right, offset, null, bb, completed, sum, difference);
+				TField.LadderProducts(in left, in right, in multiplier[0], out TField products);
+				CheckLimbs(failures, $"LadderProducts, {swap:X}", products, offset, ReducedMaximum, aa * bb, e * completed, sum * sum, u * difference * difference);
+			}
+
+			TField.DiffSum(in state, out TField differences);
+			TField.MultiplySmall(in differences, (1u << 18) - 1, (1u << 18) - 1, A24, 2 * 121666, out TField scaled);
+			CheckLimbs(failures, "MultiplySmall of DiffSum", scaled, offset, ReducedMaximum, (v[1] - v[0]) * ((1 << 18) - 1), (v[1] + v[0]) * ((1 << 18) - 1), v[2] * A24, v[3] * 2 * 121666);
 		}
 	}
+}
 
-	[Test]
-	[MethodDataSource(typeof(Field25519x4Case), nameof(Field25519x4Case.All))]
-	public async Task CreateAndExtractKeepTheLanes(Field25519x4Case field)
+// Field25519x8Avx512 runs the point formulas in each of its groups, with other lanes in the other group.
+internal sealed class Field25519x8Avx512Test
+{
+	[Before(Test)]
+	public void CheckSupport()
 	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new RoundTrip())).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field25519x4Case), nameof(Field25519x4Case.All))]
-	public async Task ProductsMatchBigInteger(Field25519x4Case field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new Products())).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field25519x4Case), nameof(Field25519x4Case.All))]
-	public async Task PointStepsMatchBigInteger(Field25519x4Case field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new PointSteps())).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field25519x4Case), nameof(Field25519x4Case.All))]
-	public async Task LadderStepsMatchBigInteger(Field25519x4Case field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new LadderSteps())).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field25519x4Case), nameof(Field25519x4Case.All))]
-	public async Task StepsAtTheirBoundsMatchBigInteger(Field25519x4Case field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new BoundSteps())).IsEmpty();
+		Skip.Unless(Field25519x8Avx512.IsSupported, "Field25519x8Avx512 is not supported here.");
 	}
 
 	[Test]
@@ -78,8 +227,6 @@ public class Field25519x4Test
 	[Arguments(1)]
 	public async Task EachGroupOfEightLanesHoldsTheBounds(int group)
 	{
-		Skip.Unless(Field25519x8Avx512.IsSupported, "Field25519x8Avx512 is not supported here.");
-
 		// The other group holds other limbs, so that a result that crosses the halves shows.
 		ulong[][] other = [ReducedMaximum, LeftMaximum, Zero, RightMaximum];
 		List<string> failures = [];
@@ -92,8 +239,6 @@ public class Field25519x4Test
 	[Arguments(1)]
 	public async Task EachGroupOfEightLanesMatchesBigInteger(int group)
 	{
-		Skip.Unless(Field25519x8Avx512.IsSupported, "Field25519x8Avx512 is not supported here.");
-
 		List<Field25519[]> all = Lanes();
 		List<string> failures = [];
 
@@ -122,8 +267,27 @@ public class Field25519x4Test
 		}
 	}
 
+	private static Field25519x8Avx512 CreateGroup(Field25519[] lanes, Field25519[] other, int group)
+	{
+		Field25519[] low = group is 0 ? lanes : other;
+		Field25519[] high = group is 0 ? other : lanes;
+		Field25519x8Avx512.Create(in low[0], in low[1], in low[2], in low[3], in high[0], in high[1], in high[2], in high[3], out Field25519x8Avx512 result);
+		return result;
+	}
+
+	private static Field25519[] ExtractGroup(Field25519x8Avx512 value, int group)
+	{
+		Field25519x8Avx512.Extract(in value, group, out Field25519 a, out Field25519 b, out Field25519 c, out Field25519 d);
+		return [a, b, c, d];
+	}
+}
+
+file static class Field25519x4TestUtils
+{
+	private const int RandomCount = 6;
+
 	// Lanes of 2^255 − 1 (every limb 2^51 − 1) and zero, in the orders that drive each step to its bounds, then tight elements of every kind.
-	private static List<Field25519[]> Lanes()
+	internal static List<Field25519[]> Lanes()
 	{
 		Random random = new(7);
 		List<Field25519> values = TightElements(random, RandomCount);
@@ -139,43 +303,17 @@ public class Field25519x4Test
 		return lanes;
 	}
 
-	private static BigInteger[] Values(Field25519[] lanes)
+	internal static BigInteger[] Values(Field25519[] lanes)
 	{
 		return [ValueOf(lanes[0]), ValueOf(lanes[1]), ValueOf(lanes[2]), ValueOf(lanes[3])];
 	}
 
-	private static string Show(Field25519[] lanes)
+	internal static string Show(Field25519[] lanes)
 	{
 		return string.Join(", ", lanes.Select(static lane => Field25519TestUtils.Show(in lane)));
 	}
 
-	private static TField Create<TField>(Field25519[] lanes) where TField : unmanaged, IField25519x4<TField>
-	{
-		TField.Create(in lanes[0], in lanes[1], in lanes[2], in lanes[3], out TField result);
-		return result;
-	}
-
-	private static Field25519[] Extract<TField>(TField value) where TField : unmanaged, IField25519x4<TField>
-	{
-		TField.Extract(in value, out Field25519 a, out Field25519 b, out Field25519 c, out Field25519 d);
-		return [a, b, c, d];
-	}
-
-	private static Field25519x8Avx512 CreateGroup(Field25519[] lanes, Field25519[] other, int group)
-	{
-		Field25519[] low = group is 0 ? lanes : other;
-		Field25519[] high = group is 0 ? other : lanes;
-		Field25519x8Avx512.Create(in low[0], in low[1], in low[2], in low[3], in high[0], in high[1], in high[2], in high[3], out Field25519x8Avx512 result);
-		return result;
-	}
-
-	private static Field25519[] ExtractGroup(Field25519x8Avx512 value, int group)
-	{
-		Field25519x8Avx512.Extract(in value, group, out Field25519 a, out Field25519 b, out Field25519 c, out Field25519 d);
-		return [a, b, c, d];
-	}
-
-	private static void Check(List<string> failures, string operation, Field25519[] lanes, params BigInteger[] expected)
+	internal static void Check(List<string> failures, string operation, Field25519[] lanes, params BigInteger[] expected)
 	{
 		for (int i = 0; i < lanes.Length; ++i)
 		{
@@ -188,7 +326,7 @@ public class Field25519x4Test
 
 	// DoubleOperands on lanes all[k], and AddOperands with the cached point of other lanes and, where negateCached is given, its negation.
 	// Each is checked from its operands to the product that takes them.
-	private static void RunPointSteps<TField>(List<string> failures, List<Field25519[]> all, int k, Func<Field25519[], TField> create, Func<TField, Field25519[]> extract, Func<TField, TField>? negateCached = null) where TField : unmanaged, IEdwardsField25519x4<TField>
+	internal static void RunPointSteps<TField>(List<string> failures, List<Field25519[]> all, int k, Func<Field25519[], TField> create, Func<TField, Field25519[]> extract, Func<TField, TField>? negateCached = null) where TField : unmanaged, IEdwardsField25519x4<TField>
 	{
 		Field25519[] lanes = all[k];
 		string name = Show(lanes);
@@ -239,14 +377,14 @@ public class Field25519x4Test
 
 	// The largest limbs of a reduced value, which a product may leave.
 	// Limbs 0 and 1 are below their nominal size plus 2^17.3, the others at most their nominal size plus 2^13.
-	private static readonly ulong[] ReducedMaximum = [.. Enumerable.Range(0, 10).Select(static i => i < 2 ? (ulong)Math.Ceiling(Nominal(i) + Math.Pow(2, 17.3)) - 1 : Nominal(i) + (1UL << 13))];
+	internal static readonly ulong[] ReducedMaximum = [.. Enumerable.Range(0, 10).Select(static i => i < 2 ? (ulong)Math.Ceiling(Nominal(i) + Math.Pow(2, 17.3)) - 1 : Nominal(i) + (1UL << 13))];
 
 	// The largest limbs of the left and the right operand of Multiply: m_x = 5.02 and m_y = 3.02 times the nominal sizes.
-	private static readonly ulong[] LeftMaximum = Scaled(5.02);
+	internal static readonly ulong[] LeftMaximum = Scaled(5.02);
 
-	private static readonly ulong[] RightMaximum = Scaled(3.02);
+	internal static readonly ulong[] RightMaximum = Scaled(3.02);
 
-	private static readonly ulong[] Zero = new ulong[10];
+	internal static readonly ulong[] Zero = new ulong[10];
 
 	private static ulong Nominal(int limb)
 	{
@@ -258,17 +396,17 @@ public class Field25519x4Test
 		return [.. Enumerable.Range(0, 10).Select(i => (ulong)Math.Floor(m * Nominal(i)))];
 	}
 
-	private static ulong[] EvenLimbs(ulong[] limbs)
+	internal static ulong[] EvenLimbs(ulong[] limbs)
 	{
 		return [.. limbs.Select(static (limb, i) => i % 2 is 0 ? limb : 0)];
 	}
 
-	private static ulong[] OddLimbs(ulong[] limbs)
+	internal static ulong[] OddLimbs(ulong[] limbs)
 	{
 		return [.. limbs.Select(static (limb, i) => i % 2 is 0 ? 0 : limb)];
 	}
 
-	private static BigInteger ValueOfLimbs(ulong[] limbs)
+	internal static BigInteger ValueOfLimbs(ulong[] limbs)
 	{
 		BigInteger value = BigInteger.Zero;
 
@@ -280,13 +418,7 @@ public class Field25519x4Test
 		return value;
 	}
 
-	// The ulong offset of a limb of a lane: one four-lane vector per limb, or, for Field25519x4Sse41, ten two-lane vectors for lanes A and B followed by ten for C and D.
-	private static int Offset<TField>(int limb, int lane)
-	{
-		return typeof(TField) == typeof(Field25519x4Sse41) ? (lane >> 1) * 20 + limb * 2 + (lane & 1) : limb * 4 + lane;
-	}
-
-	private static TField FromLimbs<TField>(ulong[][] lanes, Func<int, int, int> offset, TField result = default) where TField : unmanaged
+	internal static TField FromLimbs<TField>(ulong[][] lanes, Func<int, int, int> offset, TField result = default) where TField : unmanaged
 	{
 		Span<ulong> words = MemoryMarshal.Cast<TField, ulong>(new Span<TField>(ref result));
 
@@ -315,7 +447,7 @@ public class Field25519x4Test
 	}
 
 	// Each lane of value against expected modulo p and, where bound is given, every limb at most that of bound.
-	private static void CheckLimbs<TField>(List<string> failures, string operation, TField value, Func<int, int, int> offset, ulong[]? bound, params BigInteger[] expected) where TField : unmanaged
+	internal static void CheckLimbs<TField>(List<string> failures, string operation, TField value, Func<int, int, int> offset, ulong[]? bound, params BigInteger[] expected) where TField : unmanaged
 	{
 		for (int lane = 0; lane < expected.Length; ++lane)
 		{
@@ -330,7 +462,7 @@ public class Field25519x4Test
 
 	// Products of operands with the largest limbs that Multiply takes, then the point formulas from the largest limbs of a reduced value, in the lanes that offset places.
 	// otherOffset places otherLanes, if any, where they must not change the results.
-	private static void RunBoundPointSteps<TField>(List<string> failures, Func<int, int, int> offset, ulong[][]? otherLanes = null, Func<int, int, int>? otherOffset = null) where TField : unmanaged, IEdwardsField25519x4<TField>
+	internal static void RunBoundPointSteps<TField>(List<string> failures, Func<int, int, int> offset, ulong[][]? otherLanes = null, Func<int, int, int>? otherOffset = null) where TField : unmanaged, IEdwardsField25519x4<TField>
 	{
 		ulong[][] lefts = [LeftMaximum, LeftMaximum, ReducedMaximum, EvenLimbs(LeftMaximum)];
 		ulong[][] rights = [RightMaximum, ReducedMaximum, RightMaximum, OddLimbs(RightMaximum)];
@@ -384,186 +516,6 @@ public class Field25519x4Test
 		{
 			TField value = otherLanes is null ? default : FromLimbs<TField>(otherLanes, otherOffset!);
 			return FromLimbs(lanes, offset, value);
-		}
-	}
-
-	// The ladder steps and MultiplySmall from the largest limbs of a reduced value.
-	private static void RunBoundLadderSteps<TField>(List<string> failures) where TField : unmanaged, IField25519x4<TField>
-	{
-		Func<int, int, int> offset = Offset<TField>;
-		ulong[][][] states = [[ReducedMaximum, ReducedMaximum, ReducedMaximum, ReducedMaximum], [ReducedMaximum, Zero, Zero, ReducedMaximum], [EvenLimbs(ReducedMaximum), OddLimbs(ReducedMaximum), OddLimbs(ReducedMaximum), EvenLimbs(ReducedMaximum)]];
-		TField[] multiplier = new TField[TField.MultiplierLength];
-		TField.CreateMultiplier(in LargestTight, multiplier);
-		BigInteger u = ValueOf(LargestTight);
-
-		foreach (ulong[][] lanes in states)
-		{
-			TField state = FromLimbs<TField>(lanes, offset);
-			BigInteger[] v = [.. lanes.Select(ValueOfLimbs)];
-
-			foreach (ulong swap in (ulong[])[0, ulong.MaxValue])
-			{
-				BigInteger[] w = swap is 0 ? v : [v[2], v[3], v[0], v[1]];
-				BigInteger a = w[0] + w[1];
-				BigInteger b = w[0] - w[1];
-				BigInteger aa = a * a;
-				BigInteger bb = b * b;
-				BigInteger e = aa - bb;
-				BigInteger sum = (w[2] - w[3]) * a + (w[2] + w[3]) * b;
-				BigInteger difference = (w[2] - w[3]) * a - (w[2] + w[3]) * b;
-				BigInteger completed = aa + A24 * e;
-				TField.LadderOperands(in state, swap, out TField left, out TField right);
-				CheckLimbs(failures, $"LadderOperands, {swap:X}, left", left, offset, null, aa, e, sum, difference);
-				CheckLimbs(failures, $"LadderOperands, {swap:X}, right", right, offset, null, bb, completed, sum, difference);
-				TField.LadderProducts(in left, in right, in multiplier[0], out TField products);
-				CheckLimbs(failures, $"LadderProducts, {swap:X}", products, offset, ReducedMaximum, aa * bb, e * completed, sum * sum, u * difference * difference);
-			}
-
-			TField.DiffSum(in state, out TField differences);
-			TField.MultiplySmall(in differences, (1u << 18) - 1, (1u << 18) - 1, A24, 2 * 121666, out TField scaled);
-			CheckLimbs(failures, "MultiplySmall of DiffSum", scaled, offset, ReducedMaximum, (v[1] - v[0]) * ((1 << 18) - 1), (v[1] + v[0]) * ((1 << 18) - 1), v[2] * A24, v[3] * 2 * 121666);
-		}
-	}
-
-	private sealed class BoundSteps : IField25519x4Visitor<List<string>>
-	{
-		public List<string> Visit<TField>() where TField : unmanaged, IField25519x4<TField>
-		{
-			List<string> failures = [];
-			RunBoundPointSteps<TField>(failures, Offset<TField>);
-			RunBoundLadderSteps<TField>(failures);
-			return failures;
-		}
-	}
-
-	private sealed class RoundTrip : IField25519x4Visitor<List<string>>
-	{
-		public List<string> Visit<TField>() where TField : unmanaged, IField25519x4<TField>
-		{
-			List<string> failures = [];
-
-			foreach (Field25519[] lanes in Lanes())
-			{
-				Check(failures, $"Create {Show(lanes)}", Extract(Create<TField>(lanes)), Values(lanes));
-			}
-
-			return failures;
-		}
-	}
-
-	private sealed class Products : IField25519x4Visitor<List<string>>
-	{
-		public List<string> Visit<TField>() where TField : unmanaged, IField25519x4<TField>
-		{
-			List<string> failures = [];
-			List<Field25519[]> all = Lanes();
-
-			foreach (Field25519[] x in all)
-			{
-				TField left = Create<TField>(x);
-				BigInteger[] l = Values(x);
-
-				foreach (Field25519[] y in all)
-				{
-					TField right = Create<TField>(y);
-					BigInteger[] r = Values(y);
-					TField.Multiply(in left, in right, out TField product);
-					Check(failures, $"Multiply {Show(x)}; {Show(y)}", Extract(product), l[0] * r[0], l[1] * r[1], l[2] * r[2], l[3] * r[3]);
-				}
-
-				TField.MultiplySmall(in left, 0, A24, 2 * 121666, (1u << 18) - 1, out TField scaled);
-				Check(failures, $"MultiplySmall {Show(x)}", Extract(scaled), 0, l[1] * A24, l[2] * 2 * 121666, l[3] * ((1 << 18) - 1));
-			}
-
-			return failures;
-		}
-	}
-
-	private sealed class PointSteps : IField25519x4Visitor<List<string>>
-	{
-		public List<string> Visit<TField>() where TField : unmanaged, IField25519x4<TField>
-		{
-			List<string> failures = [];
-			List<Field25519[]> all = Lanes();
-
-			for (int k = 0; k < all.Count; ++k)
-			{
-				RunPointSteps(failures, all, k, Create<TField>, Extract, NegateCached);
-				Field25519[] lanes = all[k];
-				string name = Show(lanes);
-				TField point = Create<TField>(lanes);
-				BigInteger[] v = Values(lanes);
-
-				// Negations, the cached one also as a product's right operand.
-				TField.NegateD(in point, out TField negated);
-				Check(failures, $"NegateD {name}", Extract(negated), v[0], v[1], v[2], -v[3]);
-				TField.NegateCached(in negated, out TField swapped);
-				Check(failures, $"NegateCached of NegateD {name}", Extract(swapped), v[1], v[0], v[2], v[3]);
-				TField.NegateCached(in point, out swapped);
-				Check(failures, $"NegateCached {name}", Extract(swapped), v[1], v[0], v[2], -v[3]);
-				TField.DiffSum(in point, out TField differences);
-				Check(failures, $"DiffSum {name}", Extract(differences), v[1] - v[0], v[1] + v[0], v[2], v[3]);
-				TField.Multiply(in differences, in swapped, out TField products);
-				Check(failures, $"Multiply DiffSum {name}; NegateCached {name}", Extract(products), (v[1] - v[0]) * v[1], (v[1] + v[0]) * v[0], v[2] * v[2], -v[3] * v[3]);
-			}
-
-			return failures;
-		}
-
-		private static TField NegateCached<TField>(TField cached) where TField : unmanaged, IField25519x4<TField>
-		{
-			TField.NegateCached(in cached, out TField result);
-			return result;
-		}
-	}
-
-	private sealed class LadderSteps : IField25519x4Visitor<List<string>>
-	{
-		public List<string> Visit<TField>() where TField : unmanaged, IField25519x4<TField>
-		{
-			List<string> failures = [];
-			List<Field25519[]> all = Lanes();
-
-			foreach (Field25519[] lanes in all)
-			{
-				string name = Show(lanes);
-				TField state = Create<TField>(lanes);
-				BigInteger[] v = Values(lanes);
-
-				foreach (ulong swap in (ulong[])[0, ulong.MaxValue])
-				{
-					BigInteger[] w = swap is 0 ? v : [v[2], v[3], v[0], v[1]];
-					BigInteger a = w[0] + w[1];
-					BigInteger b = w[0] - w[1];
-					BigInteger c = w[2] + w[3];
-					BigInteger d = w[2] - w[3];
-					BigInteger aa = a * a;
-					BigInteger bb = b * b;
-					BigInteger e = aa - bb;
-					BigInteger sum = d * a + c * b;
-					BigInteger difference = d * a - c * b;
-					BigInteger completed = aa + A24 * e;
-					TField.LadderOperands(in state, swap, out TField left, out TField right);
-					Check(failures, $"LadderOperands {name}, {swap:X}, left", Extract(left), aa, e, sum, difference);
-					Check(failures, $"LadderOperands {name}, {swap:X}, right", Extract(right), bb, completed, sum, difference);
-
-					// u at its bounds and of other kinds.
-					foreach (Field25519[] multiplierLanes in all)
-					{
-						Field25519 u = multiplierLanes[3];
-						TField[] multiplier = new TField[TField.MultiplierLength];
-						TField.CreateMultiplier(in u, multiplier);
-						TField.LadderProducts(in left, in right, in multiplier[0], out TField products);
-						Check(failures, $"LadderProducts {name}, {swap:X}; {Field25519TestUtils.Show(in u)}", Extract(products), aa * bb, e * completed, sum * sum, ValueOf(u) * difference * difference);
-					}
-
-					TField swapped = state;
-					TField.ConditionalSwapHalves(swap, ref swapped);
-					Check(failures, $"ConditionalSwapHalves {name}, {swap:X}", Extract(swapped), w);
-				}
-			}
-
-			return failures;
 		}
 	}
 }

@@ -42,19 +42,18 @@ internal static class TestCrl
 
 		public byte[][] AfterSignature { get; init; } = [];
 
-		public static byte[] EcdsaSha256 => Sequence(Oid("1.2.840.10045.4.3.2"));
+		public static readonly byte[] EcdsaSha256 = Sequence(Oid("1.2.840.10045.4.3.2"));
 
 		public byte[] TbsCertList()
 		{
-			return Sequence([
-				.. Version is null ? [] : (byte[][])[Version],
+			return Sequence(
+				Version ?? [],
 				InnerSignature,
 				Issuer,
 				ThisUpdate,
-				.. NextUpdate is null ? [] : (byte[][])[NextUpdate],
-				.. Entries is null ? [] : (byte[][])[Sequence(Entries)],
-				.. Extensions is null ? [] : (byte[][])[Tlv(0xA0, Sequence(Extensions))]
-			]);
+				NextUpdate ?? [],
+				Entries is null ? [] : Sequence(Entries),
+				Extensions is null ? [] : Tlv(0xA0, Sequence(Extensions)));
 		}
 
 		public byte[] Encode(Func<byte[], byte[]> sign)
@@ -88,8 +87,7 @@ internal static class TestCrl
 
 	public static byte[] Entry(byte[] serialNumber, DateTimeOffset? date = null, params byte[][] extensions)
 	{
-		byte[] time = Time(date ?? Now.AddHours(-2));
-		return extensions.Length is 0 ? Sequence(Tlv(0x02, serialNumber), time) : Sequence(Tlv(0x02, serialNumber), time, Sequence(extensions));
+		return Sequence(Tlv(0x02, serialNumber), Time(date ?? Now.AddHours(-2)), extensions.Length is 0 ? [] : Sequence(extensions));
 	}
 
 	public static byte[] AuthorityKeyIdentifier(byte[] keyIdentifier, byte[]? critical = null)
@@ -139,6 +137,11 @@ internal static class TestCrl
 	public static RevocationResult Check(CertificateRevocationList crl, Certificate certificate, TestPki.Authority authority, DateTimeOffset? time = null)
 	{
 		return RevocationChecker.CheckCrl(crl, certificate, authority.Certificate, authority.Key, time ?? Now, CertificateAlgorithmPolicy.Default);
+	}
+
+	public static async Task AssertStatusAsync(RevocationResult result, RevocationStatus expected)
+	{
+		await Assert.That(result.Status).IsEqualTo(expected).Because(result.Detail ?? "");
 	}
 
 	public static byte[] SerialNumberOf(Certificate certificate)

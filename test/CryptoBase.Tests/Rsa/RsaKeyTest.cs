@@ -11,26 +11,13 @@ namespace CryptoBase.Tests.Rsa;
 
 internal sealed class RsaKeyTest
 {
-	// The shortest modulus, in bits, that each algorithm fits (RFC 8017).
-	// EMSA-PKCS1-v1_5 needs k ≥ tLen + 11 bytes, where the DigestInfo T has 19 bytes before the hash (Sec. 9.2, step 3).
-	// EMSA-PSS with a salt as long as the hash needs emLen = ⌈(modBits − 1)/8⌉ ≥ 2·hLen + 2 bytes (Sec. 9.1.1, step 3).
-	private static readonly Dictionary<SignatureAlgorithm, int> MinModulusBits = new()
-	{
-		[SignatureAlgorithm.RsaPkcs1Sha256] = 489,
-		[SignatureAlgorithm.RsaPkcs1Sha384] = 617,
-		[SignatureAlgorithm.RsaPkcs1Sha512] = 745,
-		[SignatureAlgorithm.RsaPssSha256] = 522,
-		[SignatureAlgorithm.RsaPssSha384] = 778,
-		[SignatureAlgorithm.RsaPssSha512] = 1034,
-	};
-
 	// FIPS 186-5: p and q of nlen/2 bits, each at least √2·2^(nlen/2 − 1), more than 2^(nlen/2 − 100) apart, and probably prime, with gcd(p − 1, e) = gcd(q − 1, e) = 1 (Appendix A.1.3);
 	// and 2^(nlen/2) < d < LCM(p − 1, q − 1) with e·d ≡ 1 modulo the LCM (Appendix A.1.1, criterion 3).
 	// The values of the Chinese remainder theorem follow from them (RFC 8017, Sec. 3.2).
 	[Test]
-	[Arguments(8589934591UL)]
-	public async Task GeneratedKeysMeetFips186(ulong publicExponent)
+	public async Task GeneratedKeysMeetFips186()
 	{
+		const ulong publicExponent = 8589934591;
 		using RsaKey key = RsaKey.GenerateKey(2048, publicExponent);
 		AsnReader reader = new AsnReader(ExportRsaPrivateKey(key), AsnEncodingRules.DER).ReadSequence();
 		BigInteger version = reader.ReadInteger();
@@ -53,13 +40,13 @@ internal sealed class RsaKeyTest
 			await Assert.That(n.GetBitLength()).IsEqualTo(2048);
 			await Assert.That((p.GetBitLength(), q.GetBitLength())).IsEqualTo((1024L, 1024L));
 			await Assert.That(p * p > lowerBound && q * q > lowerBound).IsTrue();
-			await Assert.That(BigInteger.Abs(p - q) > BigInteger.One << 924).IsTrue();
+			await Assert.That(BigInteger.Abs(p - q)).IsGreaterThan(BigInteger.One << 924);
 			await Assert.That(BigInteger.GreatestCommonDivisor(p - 1, e).IsOne && BigInteger.GreatestCommonDivisor(q - 1, e).IsOne).IsTrue();
 			await Assert.That(IsProbablePrime(p) && IsProbablePrime(q)).IsTrue();
-			await Assert.That(d > BigInteger.One << 1024 && d < lcm).IsTrue();
+			await Assert.That(d).IsGreaterThan(BigInteger.One << 1024).And.IsLessThan(lcm);
 			await Assert.That(e * d % lcm).IsEqualTo(BigInteger.One);
 			await Assert.That((dP, dQ, qInv * q % p)).IsEqualTo((d % (p - 1), d % (q - 1), BigInteger.One));
-			await Assert.That(Algorithms.Where(key.Supports)).IsEquivalentTo(Algorithms, CollectionOrdering.Matching);
+			await Assert.That(Algorithms).All(key.Supports);
 
 			foreach (SignatureAlgorithm algorithm in Algorithms)
 			{
@@ -70,51 +57,22 @@ internal sealed class RsaKeyTest
 	}
 
 	[Test]
-	[Arguments(0)]
-	[Arguments(-2048)]
-	[Arguments(1024)]
-	[Arguments(2040)]
-	[Arguments(2047)]
-	[Arguments(2049)]
-	[Arguments(2052)]
-	[Arguments(16392)]
-	[Arguments(int.MaxValue)]
-	[Arguments(int.MinValue)]
-	public async Task GenerateKeyRejectsOtherModulusSizes(int modulusBits)
+	[MatrixDataSource]
+	public async Task GenerateKeyRejectsOtherModulusSizes([Matrix(0, -2048, 1024, 2040, 2047, 2049, 2052, 16392, int.MaxValue, int.MinValue)] int modulusBits)
 	{
 		await Assert.That(() => RsaKey.GenerateKey(modulusBits)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("modulusBits");
 	}
 
 	[Test]
-	[Arguments(0UL)]
-	[Arguments(1UL)]
-	[Arguments(3UL)]
-	[Arguments(65535UL)]
-	[Arguments(65536UL)]
-	[Arguments(65538UL)]
-	[Arguments(8589934592UL)]
-	[Arguments(8589934593UL)]
-	[Arguments(ulong.MaxValue)]
-	public async Task GenerateKeyRejectsOtherPublicExponents(ulong publicExponent)
+	[MatrixDataSource]
+	public async Task GenerateKeyRejectsOtherPublicExponents([Matrix<ulong>(0, 1, 3, 65535, 65536, 65538, 8589934592, 8589934593, ulong.MaxValue)] ulong publicExponent)
 	{
 		await Assert.That(() => RsaKey.GenerateKey(2048, publicExponent)).ThrowsExactly<ArgumentException>().WithParameterName("publicExponent");
 	}
 
 	[Test]
-	[Arguments(512)]
-	[Arguments(521)]
-	[Arguments(522)]
-	[Arguments(616)]
-	[Arguments(617)]
-	[Arguments(744)]
-	[Arguments(745)]
-	[Arguments(777)]
-	[Arguments(778)]
-	[Arguments(1033)]
-	[Arguments(1034)]
-	[Arguments(2048)]
-	[Arguments(16384)]
-	public async Task SupportsTheAlgorithmsThatFitTheModulus(int bits)
+	[MatrixDataSource]
+	public async Task SupportsTheAlgorithmsThatFitTheModulus([Matrix(512, 521, 522, 616, 617, 744, 745, 777, 778, 1033, 1034, 2048, 16384)] int bits)
 	{
 		using RsaKey key = RsaKey.ImportRsaPublicKey(RsaPublicKey(Modulus(bits), 65537));
 		byte[] message = CreateDeterministicSource(10);
@@ -179,125 +137,11 @@ internal sealed class RsaKeyTest
 
 				if (padding == RSASignaturePadding.Pss)
 				{
-					await Assert.That(Sign(key, algorithm, message)).IsNotEquivalentTo(expected).Because($"{@case}, {algorithm}");
+					await Assert.That(Sign(key, algorithm, message)).IsNotEquivalentTo(expected, CollectionOrdering.Matching).Because($"{@case}, {algorithm}");
 				}
 				else
 				{
 					await Assert.That(Sign(key, algorithm, message)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"{@case}, {algorithm}");
-				}
-			}
-		}
-	}
-
-	// RFC 8017, Sec. 9.1.2, for keys whose EM fills its bytes but for one bit (2048), whose EM is a byte shorter than the modulus (1025), and whose EM leaves 7 bits unused (1026).
-	[Test]
-	[Arguments(2048)]
-	[Arguments(1025)]
-	[Arguments(1026)]
-	public async Task PssVerificationFollowsRfc8017(int bits)
-	{
-		RSAParameters parameters = KeyOf(bits);
-		BigInteger modulus = Os2Ip(parameters.Modulus);
-		int length = parameters.Modulus!.Length;
-		using RsaKey key = RsaKey.ImportRsaPublicKey(RsaPublicKey(modulus, Os2Ip(parameters.Exponent)));
-		byte[] message = "message"u8.ToArray();
-		byte[] mHash = SHA256.HashData(message);
-		int zeroBits = 8 * ((bits + 6) / 8) - (bits - 1);
-		List<(string Case, byte[] EncodedMessage)> invalid =
-		[
-			("salt of 0 bytes", EncodePss(bits, HashAlgorithmName.SHA256, mHash, [])),
-			("salt of 20 bytes", EncodePss(bits, HashAlgorithmName.SHA256, mHash, RandomNumberGenerator.GetBytes(20))),
-			("salt of 33 bytes", EncodePss(bits, HashAlgorithmName.SHA256, mHash, RandomNumberGenerator.GetBytes(33))),
-			("trailer field 0xCC", EncodePss(bits, HashAlgorithmName.SHA256, mHash, RandomNumberGenerator.GetBytes(32), trailer: 0xCC)),
-			("MGF1 with SHA-1", EncodePss(bits, HashAlgorithmName.SHA256, mHash, RandomNumberGenerator.GetBytes(32), maskHash: HashAlgorithmName.SHA1)),
-			("0x02 after the padding", EncodePss(bits, HashAlgorithmName.SHA256, mHash, RandomNumberGenerator.GetBytes(32), changeDb: static db => db[^33] = 0x02)),
-			("nonzero padding", EncodePss(bits, HashAlgorithmName.SHA256, mHash, RandomNumberGenerator.GetBytes(32), changeDb: static db => db[1] = 0x01)),
-			("another message", EncodePss(bits, HashAlgorithmName.SHA256, SHA256.HashData("massage"u8), RandomNumberGenerator.GetBytes(32))),
-			("SHA-384", EncodePss(bits, HashAlgorithmName.SHA384, SHA384.HashData(message), RandomNumberGenerator.GetBytes(32))),
-			("RSASSA-PKCS1-v1_5", EncodePkcs1((bits + 6) / 8, DigestInfo(HashAlgorithmName.SHA256, mHash))),
-		];
-
-		if (zeroBits > 0)
-		{
-			// The lowest of the bits that must be zero (step 6), in an EM below the modulus, so that a signature gives it.
-			byte topBit = (byte)(0x80 >> zeroBits - 1);
-			byte[] encodedMessage;
-
-			do
-			{
-				encodedMessage = EncodePss(bits, HashAlgorithmName.SHA256, mHash, RandomNumberGenerator.GetBytes(32), topBits: topBit);
-			}
-			while (Os2Ip(encodedMessage) >= modulus);
-
-			invalid.Add(("a bit beyond emBits", encodedMessage));
-		}
-
-		byte[] valid = RawSign(parameters, EncodePss(bits, HashAlgorithmName.SHA256, mHash, RandomNumberGenerator.GetBytes(32)));
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, valid)).IsTrue();
-
-			foreach ((string @case, byte[] encodedMessage) in invalid)
-			{
-				await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, RawSign(parameters, encodedMessage))).IsFalse().Because(@case);
-			}
-
-			// A message representative of k bytes does not fit an EM one byte shorter (RFC 8017, Sec. 8.1.2, step 2c), and one at or above the modulus is out of range (step 2b).
-			if (bits is 1025)
-			{
-				await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, I2Osp(modulus - 1, length))).IsFalse();
-			}
-
-			foreach (byte[] signature in (byte[][])[I2Osp(modulus, length), I2Osp(modulus + 1, length), Enumerable.Repeat((byte)0xFF, length).ToArray(), new byte[length], valid.AsSpan(1).ToArray(), [0x00, .. valid], []])
-			{
-				await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, signature)).IsFalse().Because(Convert.ToHexString(signature.AsSpan(0, Math.Min(4, signature.Length))));
-			}
-		}
-	}
-
-	// RFC 8017, Sec. 8.2.2: the encoded message must equal EMSA-PKCS1-V1_5-ENCODE of the message, whose DigestInfo has NULL or absent parameters (RFC 5246, Sec. 4.7).
-	[Test]
-	[Arguments(2048)]
-	[Arguments(1025)]
-	public async Task Pkcs1VerificationComparesTheWholeEncoding(int bits)
-	{
-		RSAParameters parameters = KeyOf(bits);
-		BigInteger modulus = Os2Ip(parameters.Modulus);
-		int length = parameters.Modulus!.Length;
-		using RsaKey key = RsaKey.ImportRsaPublicKey(RsaPublicKey(modulus, Os2Ip(parameters.Exponent)));
-		byte[] message = "message"u8.ToArray();
-		byte[] digest = SHA256.HashData(message);
-		byte[] digestInfo = DigestInfo(HashAlgorithmName.SHA256, digest);
-		byte[] withoutNull = DigestInfo(HashAlgorithmName.SHA256, digest, nullParameters: false);
-		byte[] valid = EncodePkcs1(length, digestInfo);
-		(string Case, byte[] EncodedMessage)[] invalid =
-		[
-			("DigestInfo without parameters, with a long-form length", EncodePkcs1(length, X509.X509TestUtils.WithRedundantLengthByte(withoutNull))),
-			("DigestInfo with a long-form length", EncodePkcs1(length, X509.X509TestUtils.WithRedundantLengthByte(digestInfo))),
-			("DigestInfo of SHA-384", EncodePkcs1(length, DigestInfo(HashAlgorithmName.SHA384, SHA384.HashData(message)))),
-			("DigestInfo of SHA-256 with a hash of SHA-384's length", EncodePkcs1(length, Sequence(Sequence(Oid(HashOid(HashAlgorithmName.SHA256)), [0x05, 0x00]), Tlv(0x04, SHA384.HashData(message))))),
-			("hash of another message", EncodePkcs1(length, DigestInfo(HashAlgorithmName.SHA256, SHA256.HashData("massage"u8)))),
-			("block type 2", [.. valid.AsSpan(0, 1), 0x02, .. valid.AsSpan(2)]),
-			("0xFE in the padding", [.. valid.AsSpan(0, 5), 0xFE, .. valid.AsSpan(6)]),
-			("no separator", [.. valid.AsSpan(0, length - digestInfo.Length - 1), 0xFF, .. digestInfo]),
-			("padding cut short by a garbage byte", [0x00, 0x01, .. Enumerable.Repeat((byte)0xFF, length - digestInfo.Length - 5), 0x00, 0x00, 0x00, .. digestInfo]),
-			("no leading zero byte", [.. valid.AsSpan(1), 0x00]),
-			("RSASSA-PSS", EncodePss(bits, HashAlgorithmName.SHA256, digest, RandomNumberGenerator.GetBytes(32))),
-		];
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(key.Verify(SignatureAlgorithm.RsaPkcs1Sha256, message, RawSign(parameters, valid))).IsTrue();
-			await Assert.That(key.Verify(SignatureAlgorithm.RsaPkcs1Sha256, message, RawSign(parameters, EncodePkcs1(length, withoutNull)))).IsTrue();
-			await Assert.That(key.Verify(SignatureAlgorithm.RsaPkcs1Sha384, message, RawSign(parameters, valid))).IsFalse();
-
-			foreach ((string @case, byte[] encodedMessage) in invalid)
-			{
-				// An encoding at or above the modulus has no signature.
-				if (Os2Ip(encodedMessage) < modulus)
-				{
-					await Assert.That(key.Verify(SignatureAlgorithm.RsaPkcs1Sha256, message, RawSign(parameters, encodedMessage))).IsFalse().Because(@case);
 				}
 			}
 		}
@@ -358,16 +202,6 @@ internal sealed class RsaKeyTest
 			await Assert.That(() => key.ExportRsaPrivateKey(destination)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => key.Sign(SignatureAlgorithm.RsaPssSha256, [], new byte[32], destination)).ThrowsExactly<ObjectDisposedException>();
 		}
-	}
-
-	private static RSAParameters KeyOf(int bits)
-	{
-		return bits switch
-		{
-			1025 => PssExamples[1].Key,
-			1026 => PssExamples[2].Key,
-			_ => PrivateParameters(bits)
-		};
 	}
 
 	// Miller-Rabin with the first 32 primes as bases.

@@ -4,7 +4,7 @@ using BclAes = System.Security.Cryptography.Aes;
 
 namespace CryptoBase.Tests.Ciphers.Blocks.Aes;
 
-public class AesBitsliceFusionTest
+internal sealed class AesBitsliceFusionTest
 {
 	[Before(Class)]
 	public static void SkipWhenUnavailable()
@@ -13,8 +13,10 @@ public class AesBitsliceFusionTest
 	}
 
 	[Test]
+	[GenerateGenericTest(typeof(Encryption))]
+	[GenerateGenericTest(typeof(Decryption))]
 	[MatrixDataSource]
-	public async Task MaskedBatchesAndAliasesMatchBcl([Matrix(16, 24, 32)] int keyLength, [Matrix(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 129)] int blocks, [Matrix] bool decrypt, [Matrix] bool xorInput)
+	public async Task MaskedBatchesAndAliasesMatchBcl<TDirection>([Matrix(16, 24, 32)] int keyLength, [Matrix(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 129)] int blocks, [Matrix] bool xorInput) where TDirection : struct, IBlockDirection
 	{
 		Random random = new(197 + keyLength);
 		byte[] key = new byte[keyLength];
@@ -23,32 +25,20 @@ public class AesBitsliceFusionTest
 		reference.SetKey(key);
 		using AesCipherBitslice crypto = AesCipherBitslice.Create(key);
 
-		await AesTestUtils.AssertMaskedTransformsMatchBcl(reference, random, blocks, decrypt, xorInput, (source, xorOperand, destination) => TransformWithMask(in crypto, source, xorOperand, destination, decrypt, xorInput));
-	}
+		await AesTestUtils.AssertMaskedTransformsMatchBcl(reference, random, blocks, TDirection.IsDecrypt, xorInput, TransformWithMask);
 
-	private static void TransformWithMask(in AesCipherBitslice crypto, ReadOnlySpan<byte> source, ReadOnlySpan<byte> xorOperand, Span<byte> destination, bool decrypt, bool xorInput)
-	{
-		if (xorInput)
+		void TransformWithMask(ReadOnlySpan<byte> source, ReadOnlySpan<byte> xorOperand, Span<byte> destination)
 		{
-			AesInputOutputMaskPolicy policy = new(xorOperand);
-			TransformWithPolicy(in crypto, ref policy, source, destination, decrypt);
-		}
-		else
-		{
-			AesOutputMaskPolicy policy = new(xorOperand);
-			TransformWithPolicy(in crypto, ref policy, source, destination, decrypt);
-		}
-	}
-
-	private static void TransformWithPolicy<TPolicy>(in AesCipherBitslice crypto, ref TPolicy policy, ReadOnlySpan<byte> source, Span<byte> destination, bool decrypt) where TPolicy : struct, IAesModePolicy, allows ref struct
-	{
-		if (decrypt)
-		{
-			crypto.TransformWithPolicy<TPolicy, Decryption>(ref policy, source, destination);
-		}
-		else
-		{
-			crypto.TransformWithPolicy<TPolicy, Encryption>(ref policy, source, destination);
+			if (xorInput)
+			{
+				AesInputOutputMaskPolicy policy = new(xorOperand);
+				crypto.TransformWithPolicy<AesInputOutputMaskPolicy, TDirection>(ref policy, source, destination);
+			}
+			else
+			{
+				AesOutputMaskPolicy policy = new(xorOperand);
+				crypto.TransformWithPolicy<AesOutputMaskPolicy, TDirection>(ref policy, source, destination);
+			}
 		}
 	}
 }

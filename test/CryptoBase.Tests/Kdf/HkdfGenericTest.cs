@@ -99,13 +99,8 @@ public class HkdfGenericTest<TMac> where TMac : class, IMacAlgorithm<TMac>
 	}
 
 	[Test]
-	[Arguments(0)]
-	[Arguments(1)]
-	[Arguments(31)]
-	[Arguments(32)]
-	[Arguments(33)]
-	[Arguments(300)]
-	public async Task MatchesNonGenericHkdf(int infoLength)
+	[MatrixDataSource]
+	public async Task MatchesNonGenericHkdf([Matrix(0, 1, 31, 32, 33, 300)] int infoLength)
 	{
 		await Assert.That(TMac.MacLength).IsEqualTo(MacLength);
 

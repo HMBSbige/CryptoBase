@@ -41,7 +41,6 @@ public class SM2KernelTest
 	// What the reference gives for the tables of TCurve, once for all the kernels.
 	private static class TableMultiples<TCurve> where TCurve : struct, IECCurve
 	{
-		// ReSharper disable once StaticMemberInGenericType
 		internal static readonly Lazy<(CurvePoint Point, CurvePoint?[] Bases)[]> Bases = new(ComputeBases);
 
 		// (j + 1)·2^(wi)·P at entry i·L + j of the windows, for the table of the first point of FixedProducts.
@@ -427,7 +426,7 @@ public class SM2KernelTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(equal).IsEquivalentTo((BigInteger[])[n - 38]);
+			await Assert.That(equal).HasSingleItem().Item.IsEqualTo(n - 38);
 			await Assert.That(failures).IsEmpty();
 		}
 	}
@@ -656,8 +655,10 @@ public class SM2KernelTest
 		}
 
 		// The last fold of a blocks adds the first a/2 of them, the first W mod a blocks one window longer.
-		int[] splits = [.. ((int[])[8, 4, 2]).Select(blocks => blocks / 2 * (windowCount / blocks) + Math.Min(blocks / 2, windowCount % blocks))];
-		await Assert.That(clear).IsNotEmpty().And.DoesNotContain(splits[0]).And.DoesNotContain(splits[1]).And.DoesNotContain(splits[2]);
+		int[] blockCounts = [8, 4, 2];
+		IEnumerable<int> splits = blockCounts.Select(blocks => blocks / 2 * (windowCount / blocks) + Math.Min(blocks / 2, windowCount % blocks));
+		await Assert.That(clear).IsNotEmpty();
+		await Assert.That(splits).DoesNotContain(clear.Contains);
 	}
 
 	// The windows of SM2VerificationCurve meet no equal points at any split.
@@ -728,13 +729,12 @@ public class SM2KernelTest
 	public async Task OddWindowsMeetEqualPointsJustAtTheException()
 	{
 		BigInteger n = Curve.Order;
-		List<BigInteger> below = EqualScalars(0);
-		List<BigInteger> above = EqualScalars(1);
 
-		await Assert.That(below).IsEquivalentTo((BigInteger[])[SplitException]);
-		await Assert.That(above).HasSingleItem().And.DoesNotContain(SplitException);
+		await Assert.That(EqualScalars(0)).HasSingleItem().Item.IsEqualTo(SplitException);
+		BigInteger above = await Assert.That(EqualScalars(1)).HasSingleItem();
+		await Assert.That(above).IsNotEqualTo(SplitException);
 		await Assert.That(OddS(SplitException)).IsGreaterThanOrEqualTo(n);
-		await Assert.That(OddS(above[0])).IsLessThan(n);
+		await Assert.That(OddS(above)).IsLessThan(n);
 		await Assert.That(n >> 130).IsGreaterThanOrEqualTo((BigInteger.One << 126) - (BigInteger.One << 95));
 	}
 

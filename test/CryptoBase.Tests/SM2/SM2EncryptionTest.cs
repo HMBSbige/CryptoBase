@@ -77,7 +77,7 @@ public class SM2EncryptionTest
 			await Assert.That(DecryptDer(other, der)).IsNull();
 			await Assert.That(() => encryptor.TryDecrypt(ciphertext, new byte[ciphertext.Length], out _)).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => encryptor.TryDecryptDer(der, new byte[der.Length], out _)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(Encrypt(encryptor, plaintext)).IsNotEquivalentTo(ciphertext);
+			await Assert.That(Encrypt(encryptor, plaintext)).IsNotEquivalentTo(ciphertext, CollectionOrdering.Matching);
 		}
 	}
 
@@ -324,9 +324,9 @@ public class SM2EncryptionTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(decrypted).IsTrue();
-			await Assert.That(ciphertext.AsSpan(0, written).ToArray()).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+			await Assert.That(ciphertext.AsMemory(0, written)).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 			await Assert.That(decryptedDer).IsTrue();
-			await Assert.That(der.AsSpan(3, derWritten).ToArray()).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+			await Assert.That(der.AsMemory(3, derWritten)).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 		}
 	}
 

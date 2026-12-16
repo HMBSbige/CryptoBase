@@ -54,15 +54,18 @@ public class DerReaderTest
 			};
 
 			byte tag = random.Next(8) is 0 ? (byte)0x26 : (byte)0x06;
-			byte[] encoded = [.. Tlv(tag, contents), 0x05, 0x00];
-			encoded = random.Next(8) is 0 ? encoded.AsSpan(0, random.Next(encoded.Length)).ToArray() : encoded;
-
-			int? consumed = ReadWithTheBcl(encoded);
-			(int Consumed, byte[] Contents)? read = ReadContents(encoded);
-
-			if (Skip(encoded) != consumed || read?.Consumed != consumed || read is { } value && !value.Contents.AsSpan().SequenceEqual(ContentsOf(encoded)))
+			ReadOnlyMemory<byte> encoded = (byte[])[.. Tlv(tag, contents), 0x05, 0x00];
+			if (random.Next(8) is 0)
 			{
-				differences.Add(Convert.ToHexString(encoded));
+				encoded = encoded.Slice(0, random.Next(encoded.Length));
+			}
+
+			int? consumed = ReadWithTheBcl(encoded.Span);
+			(int Consumed, ReadOnlyMemory<byte> Contents)? read = ReadContents(encoded);
+
+			if (Skip(encoded) != consumed || read?.Consumed != consumed || read is { } value && !value.Contents.Span.SequenceEqual(X509TestUtils.Contents(encoded.Span)))
+			{
+				differences.Add(Convert.ToHexString(encoded.Span));
 			}
 		}
 
@@ -124,14 +127,8 @@ public class DerReaderTest
 		return [.. Enumerable.Repeat(value, count)];
 	}
 
-	private static byte[] ContentsOf(byte[] encoded)
-	{
-		AsnDecoder.ReadEncodedValue(encoded, AsnEncodingRules.DER, out int offset, out int length, out _);
-		return encoded.AsSpan(offset, length).ToArray();
-	}
-
 	// How many bytes AsnDecoder consumes, or null if it refuses the value.
-	private static int? ReadWithTheBcl(byte[] encoded)
+	private static int? ReadWithTheBcl(ReadOnlySpan<byte> encoded)
 	{
 		try
 		{
@@ -144,7 +141,7 @@ public class DerReaderTest
 		}
 	}
 
-	private static int? Skip(byte[] encoded)
+	private static int? Skip(ReadOnlyMemory<byte> encoded)
 	{
 		try
 		{
@@ -158,12 +155,12 @@ public class DerReaderTest
 		}
 	}
 
-	private static (int Consumed, byte[] Contents)? ReadContents(byte[] encoded)
+	private static (int Consumed, ReadOnlyMemory<byte> Contents)? ReadContents(ReadOnlyMemory<byte> encoded)
 	{
 		try
 		{
 			DerReader reader = new(encoded);
-			byte[] contents = reader.ReadObjectIdentifierContents().ToArray();
+			ReadOnlyMemory<byte> contents = reader.ReadObjectIdentifierContents();
 			return (encoded.Length - reader.GetRemaining().Length, contents);
 		}
 		catch (AsnContentException)

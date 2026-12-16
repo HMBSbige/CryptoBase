@@ -44,7 +44,7 @@ public class GHashKeyTest
 			key.Dispose();
 		}
 
-		await Assert.That(key.Value.AsReadOnlySpan().ToArray()).All(static value => value is 0);
+		await Assert.That(key.Value).IsDefault();
 
 		foreach (Func<byte[]> table in tables)
 		{

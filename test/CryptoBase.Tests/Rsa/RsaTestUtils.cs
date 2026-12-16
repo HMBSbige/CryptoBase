@@ -15,15 +15,25 @@ internal static class RsaTestUtils
 	public const string RsaEncryptionOid = "1.2.840.113549.1.1.1";
 	public const string RsassaPssOid = "1.2.840.113549.1.1.10";
 
-	public static readonly SignatureAlgorithm[] Algorithms =
-	[
-		SignatureAlgorithm.RsaPkcs1Sha256, SignatureAlgorithm.RsaPkcs1Sha384, SignatureAlgorithm.RsaPkcs1Sha512,
-		SignatureAlgorithm.RsaPssSha256, SignatureAlgorithm.RsaPssSha384, SignatureAlgorithm.RsaPssSha512
-	];
-
 	public static readonly SignatureAlgorithm[] Pkcs1Algorithms = [SignatureAlgorithm.RsaPkcs1Sha256, SignatureAlgorithm.RsaPkcs1Sha384, SignatureAlgorithm.RsaPkcs1Sha512];
 
 	public static readonly SignatureAlgorithm[] PssAlgorithms = [SignatureAlgorithm.RsaPssSha256, SignatureAlgorithm.RsaPssSha384, SignatureAlgorithm.RsaPssSha512];
+
+	// CombinedDataSources looks this up by reflection; Native AOT preserves public properties here, not fields.
+	public static SignatureAlgorithm[] Algorithms { get; } = [.. Pkcs1Algorithms, .. PssAlgorithms];
+
+	// The shortest modulus, in bits, that each algorithm fits (RFC 8017).
+	// EMSA-PKCS1-v1_5 needs k ≥ tLen + 11 bytes, where the DigestInfo T has 19 bytes before the hash (Sec. 9.2, step 3).
+	// EMSA-PSS with a salt as long as the hash needs emLen = ⌈(modBits − 1)/8⌉ ≥ 2·hLen + 2 bytes (Sec. 9.1.1, step 3).
+	public static readonly Dictionary<SignatureAlgorithm, int> MinModulusBits = new()
+	{
+		[SignatureAlgorithm.RsaPkcs1Sha256] = 489,
+		[SignatureAlgorithm.RsaPkcs1Sha384] = 617,
+		[SignatureAlgorithm.RsaPkcs1Sha512] = 745,
+		[SignatureAlgorithm.RsaPssSha256] = 522,
+		[SignatureAlgorithm.RsaPssSha384] = 778,
+		[SignatureAlgorithm.RsaPssSha512] = 1034,
+	};
 
 	// rsaEncryption with NULL parameters.
 	public static readonly byte[] RsaEncryption = Sequence(Oid(RsaEncryptionOid), [0x05, 0x00]);
@@ -73,7 +83,12 @@ internal static class RsaTestUtils
 		AsnReader privateKeyInfo = new AsnReader(pkcs8, AsnEncodingRules.DER).ReadSequence();
 		privateKeyInfo.ReadInteger();
 		privateKeyInfo.ReadSequence();
-		AsnReader key = new AsnReader(privateKeyInfo.ReadOctetString(), AsnEncodingRules.DER).ReadSequence();
+		return ParseRsaPrivateKey(privateKeyInfo.ReadOctetString());
+	}
+
+	public static RSAParameters ParseRsaPrivateKey(byte[] rsaPrivateKey)
+	{
+		AsnReader key = new AsnReader(rsaPrivateKey, AsnEncodingRules.DER).ReadSequence();
 		key.ReadInteger();
 		return new RSAParameters
 		{

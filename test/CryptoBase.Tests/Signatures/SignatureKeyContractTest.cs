@@ -73,20 +73,19 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 	}
 
 	[Test]
-	public async Task ShortOutputsThrowAndStayUnchanged()
+	[Arguments(1)]
+	[Arguments(int.MaxValue)]
+	public async Task ShortOutputsThrowAndStayUnchanged(int shortfall)
 	{
 		using T key = GenerateKey<T>();
 
-		foreach (int shortfall in (int[])[1, int.MaxValue])
+		using (Assert.Multiple())
 		{
-			using (Assert.Multiple())
+			foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
 			{
-				foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
-				{
-					byte[] signature = ShortBuffer(key.GetMaxSignatureLength(algorithm), shortfall);
-					await Assert.That(() => key.Sign(algorithm, [1, 2, 3], signature)).Throws<ArgumentException>().WithParameterName("destination");
-					await Assert.That(signature).All(static value => value is DestinationSentinel);
-				}
+				byte[] signature = ShortBuffer(key.GetMaxSignatureLength(algorithm), shortfall);
+				await Assert.That(() => key.Sign(algorithm, [1, 2, 3], signature)).Throws<ArgumentException>().WithParameterName("destination").Because(algorithm.ToString());
+				await Assert.That(signature).All(static value => value is DestinationSentinel).Because(algorithm.ToString());
 			}
 		}
 	}
@@ -150,22 +149,14 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 		foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
 		{
 			byte[] signature = Sign(key, algorithm, message);
-			List<int> accepted = [];
-			int index = 0;
-
-			foreach (byte[] tampered in Tampered(signature))
-			{
-				if (key.Verify(algorithm, message, tampered))
-				{
-					accepted.Add(index);
-				}
-
-				++index;
-			}
 
 			using (Assert.Multiple())
 			{
-				await Assert.That(accepted).IsEmpty();
+				foreach ((int index, byte[] tampered) in Tampered(signature).Index())
+				{
+					await Assert.That(key.Verify(algorithm, message, tampered)).IsFalse().Because($"{algorithm}, tampered signature {index}");
+				}
+
 				await Assert.That(key.Verify(algorithm, message, signature)).IsTrue();
 				await Assert.That(key.Verify(algorithm, Flip(message, 0), signature)).IsFalse();
 				await Assert.That(key.Verify(algorithm, message, Resize(signature, -1))).IsFalse();
@@ -186,7 +177,7 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(ExportPkcs8PrivateKey(first)).IsNotEquivalentTo(ExportPkcs8PrivateKey(second));
+			await Assert.That(ExportPkcs8PrivateKey(first)).IsNotEquivalentTo(ExportPkcs8PrivateKey(second), CollectionOrdering.Matching);
 
 			foreach (SignatureAlgorithm algorithm in AlgorithmsOf<T>())
 			{
@@ -199,7 +190,7 @@ public class SignatureKeyContractTest<T> where T : class, ISignatureKey<T>
 				}
 				else
 				{
-					await Assert.That(firstSignature).IsNotEquivalentTo(secondSignature);
+					await Assert.That(firstSignature).IsNotEquivalentTo(secondSignature, CollectionOrdering.Matching);
 				}
 
 				await Assert.That(first.Verify(algorithm, message, firstSignature)).IsTrue();

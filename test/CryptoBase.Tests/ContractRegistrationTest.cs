@@ -26,12 +26,11 @@ public class ContractRegistrationTest
 	{
 		SkipUnlessJit();
 		Type[] implementations = [.. LibraryAssemblies().SelectMany(static assembly => assembly.GetExportedTypes()).Where(type => type is { IsClass: true, IsAbstract: false } && type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == contract))];
-		Type[] listed = [.. contractTest.GetCustomAttributes<GenerateGenericTestAttribute>().Select(static attribute => attribute.TypeArguments.Single())];
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(implementations).IsNotEmpty();
-			await Assert.That(listed).IsEquivalentTo(implementations);
+			await Assert.That(GenericTestTypes(contractTest)).IsEquivalentTo(implementations);
 		}
 	}
 

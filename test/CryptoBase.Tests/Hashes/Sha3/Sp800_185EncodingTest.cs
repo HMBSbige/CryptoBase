@@ -51,7 +51,7 @@ public class Sp800_185EncodingTest
 			await Assert.That(right.Length).IsEqualTo(encodedLength);
 			await Assert.That(right[^1]).IsEqualTo((byte)(encodedLength - 1));
 			await Assert.That(DecodeBigEndian(right.AsSpan(0, encodedLength - 1))).IsEqualTo(value);
-			await Assert.That(left.AsSpan(1).ToArray()).IsEquivalentTo(right.AsSpan(0, encodedLength - 1).ToArray(), CollectionOrdering.Matching);
+			await Assert.That(left.AsMemory(1)).IsEquivalentTo(right.AsSpan(0, encodedLength - 1).ToArray(), CollectionOrdering.Matching);
 			await Assert.That(left).IsEquivalentTo(KeccakReference.LeftEncode(value), CollectionOrdering.Matching);
 			await Assert.That(right).IsEquivalentTo(KeccakReference.RightEncode(value), CollectionOrdering.Matching);
 		}
@@ -66,8 +66,8 @@ public class Sp800_185EncodingTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(Bytes(Sp800_185Encoding.LeftEncode(value)).AsSpan(length).ToArray()).All(static b => b is 0);
-			await Assert.That(Bytes(Sp800_185Encoding.RightEncode(value)).AsSpan(length).ToArray()).All(static b => b is 0);
+			await Assert.That(Bytes(Sp800_185Encoding.LeftEncode(value)).AsMemory(length)).All(static b => b is 0);
+			await Assert.That(Bytes(Sp800_185Encoding.RightEncode(value)).AsMemory(length)).All(static b => b is 0);
 		}
 	}
 

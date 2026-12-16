@@ -44,17 +44,15 @@ public class SM9MasterKeyTest
 	[Test]
 	public async Task PrivateKeysOutsideTheRangeThrow()
 	{
-		List<string> failures = [];
-
-		foreach (byte[] encoded in (byte[][])[Encode(0), Encode(N), Encode(N + 1), Encode((BigInteger.One << 256) - 1), new byte[31], new byte[33]])
+		using (Assert.Multiple())
 		{
-			if (!Throws(() => SM9SignatureMasterKey.ImportPrivateKey(encoded)) || !Throws(() => SM9EncryptionMasterKey.ImportPrivateKey(encoded)))
+			foreach (byte[] encoded in (byte[][])[Encode(0), Encode(N), Encode(N + 1), Encode((BigInteger.One << 256) - 1), new byte[31], new byte[33]])
 			{
-				failures.Add(Convert.ToHexString(encoded));
+				string hex = Convert.ToHexString(encoded);
+				await Assert.That(() => SM9SignatureMasterKey.ImportPrivateKey(encoded).Dispose()).Throws<ArgumentException>().WithParameterName("source").Because(hex);
+				await Assert.That(() => SM9EncryptionMasterKey.ImportPrivateKey(encoded).Dispose()).Throws<ArgumentException>().WithParameterName("source").Because(hex);
 			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// A signature master public key lies in G2 and an encryption one on the curve, uncompressed.
@@ -68,25 +66,19 @@ public class SM9MasterKeyTest
 		G1Value point = new(new BigInteger(g1.AsSpan(1, 32), true, true), new BigInteger(g1.AsSpan(33, 32), true, true));
 		byte[][] invalidG2 = [[], g2.AsSpan(1).ToArray(), [.. g2, 0], [0x02, .. g2.AsSpan(1, 64)], [0x00, .. g2.AsSpan(1)], new byte[129], [0x04, .. new byte[128]], [.. g2.AsSpan(0, 128), (byte)(g2[128] ^ 1)], EncodeTwistPointOutsideG2(), [0x04, .. Encode(P), .. g2.AsSpan(33)]];
 		byte[][] invalidG1 = [[], g1.AsSpan(1).ToArray(), [.. g1, 0], [0x02, .. g1.AsSpan(1, 32)], [0x03, .. g1.AsSpan(1)], [0x04, .. new byte[64]], [0x04, .. Encode(point.X), .. Encode((point.Y + 1) % P)], [0x04, .. Encode(P), .. Encode(point.Y)], [0x04, .. Encode(point.X), .. Encode(P)]];
-		List<string> failures = [];
 
-		foreach (byte[] encoded in invalidG2)
+		using (Assert.Multiple())
 		{
-			if (!Throws(() => SM9SignatureMasterKey.ImportPublicKey(encoded)))
+			foreach (byte[] encoded in invalidG2)
 			{
-				failures.Add($"G2 {Convert.ToHexString(encoded)}");
+				await Assert.That(() => SM9SignatureMasterKey.ImportPublicKey(encoded).Dispose()).Throws<ArgumentException>().WithParameterName("source").Because($"G2 {Convert.ToHexString(encoded)}");
+			}
+
+			foreach (byte[] encoded in invalidG1)
+			{
+				await Assert.That(() => SM9EncryptionMasterKey.ImportPublicKey(encoded).Dispose()).Throws<ArgumentException>().WithParameterName("source").Because($"G1 {Convert.ToHexString(encoded)}");
 			}
 		}
-
-		foreach (byte[] encoded in invalidG1)
-		{
-			if (!Throws(() => SM9EncryptionMasterKey.ImportPublicKey(encoded)))
-			{
-				failures.Add($"G1 {Convert.ToHexString(encoded)}");
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// GenerateKey draws again for 0 and the values from N on, and keeps the hid.
@@ -267,19 +259,6 @@ public class SM9MasterKeyTest
 			await Assert.That(() => encrypt.EncryptDer([1], new byte[200], "Alice"u8)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => encrypt.Encapsulate(new byte[65], new byte[16], "Alice"u8)).ThrowsExactly<ObjectDisposedException>();
 			await Assert.That(() => encrypt.ExportPublicKey(new byte[65])).ThrowsExactly<ObjectDisposedException>();
-		}
-	}
-
-	private static bool Throws(Func<IDisposable> import)
-	{
-		try
-		{
-			using IDisposable _ = import();
-			return false;
-		}
-		catch (ArgumentException e) when (e.ParamName is "source")
-		{
-			return true;
 		}
 	}
 

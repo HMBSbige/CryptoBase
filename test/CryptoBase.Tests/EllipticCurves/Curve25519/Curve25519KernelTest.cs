@@ -10,7 +10,8 @@ namespace CryptoBase.Tests.EllipticCurves.Curve25519;
 
 // Every kernel against Curve25519Reference.
 // Inputs cover points of every order, u-coordinates on the curve, on its twist and of p or more, and the largest limbs a tight input may have.
-public class Curve25519KernelTest
+[MethodDataSource(typeof(Curve25519KernelCase), nameof(Curve25519KernelCase.All))]
+public class Curve25519KernelTest(Curve25519KernelCase kernel)
 {
 	private const int RandomCount = 10;
 
@@ -18,18 +19,15 @@ public class Curve25519KernelTest
 
 	private static readonly ConcurrentDictionary<(EdwardsValue Value, BigInteger A, BigInteger B), Lazy<EdwardsValue>> DoubleProducts = new();
 
-	[Test]
-	public async Task EveryKernelIsListed()
+	[Before(Test)]
+	public void CheckSupport()
 	{
-		await Assert.That(Curve25519KernelCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(ImplementationsOf(typeof(ICurve25519Kernel)));
+		SkipUnlessSupported(kernel);
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Curve25519KernelCase), nameof(Curve25519KernelCase.All))]
-	public async Task LadderMatchesTheReference(Curve25519KernelCase kernel)
+	public async Task LadderMatchesTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(1);
 		List<BigInteger> us = [0, 1, 9, P - 1, P, P + 1, (BigInteger.One << 255) - 1, .. TorsionPoints().Select(ToMontgomeryU)];
 		int twist = 0;
@@ -69,11 +67,8 @@ public class Curve25519KernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Curve25519KernelCase), nameof(Curve25519KernelCase.All))]
-	public async Task MultiplyBaseMatchesTheReference(Curve25519KernelCase kernel)
+	public async Task MultiplyBaseMatchesTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 
 		foreach (BigInteger scalar in Scalars(new Random(2), RandomCount))
@@ -91,11 +86,8 @@ public class Curve25519KernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Curve25519KernelCase), nameof(Curve25519KernelCase.All))]
-	public async Task DoubleScalarMultiplyMatchesTheReference(Curve25519KernelCase kernel)
+	public async Task DoubleScalarMultiplyMatchesTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(3);
 		List<BigInteger> scalars = Scalars(random, 2);
 		EdwardsValue[] torsion = TorsionPoints();
@@ -123,11 +115,8 @@ public class Curve25519KernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Curve25519KernelCase), nameof(Curve25519KernelCase.All))]
-	public async Task DoubleScalarMultiplyWithTableMatchesTheReference(Curve25519KernelCase kernel)
+	public async Task DoubleScalarMultiplyWithTableMatchesTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(6);
 		List<BigInteger> scalars = Scalars(random, 2);
 		EdwardsValue[] torsion = TorsionPoints();
@@ -157,11 +146,8 @@ public class Curve25519KernelTest
 
 	// X25519 public keys need the fixed-base product, mapped to Curve25519, to equal the ladder from u = 9, the image of B.
 	[Test]
-	[MethodDataSource(typeof(Curve25519KernelCase), nameof(Curve25519KernelCase.All))]
-	public async Task MultiplyBaseAgreesWithTheLadderFromNine(Curve25519KernelCase kernel)
+	public async Task MultiplyBaseAgreesWithTheLadderFromNine()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 		Field25519 nine = Element(9);
 

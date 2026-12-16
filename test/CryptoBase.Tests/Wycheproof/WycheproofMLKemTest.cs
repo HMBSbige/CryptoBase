@@ -6,95 +6,26 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Wycheproof;
 
-public class WycheproofMLKemTest
+[GenerateGenericTest(typeof(MLKem512))]
+[GenerateGenericTest(typeof(MLKem768))]
+[GenerateGenericTest(typeof(MLKem1024))]
+internal sealed class WycheproofMLKemTest<T> where T : class, IKem<T>
 {
-	[Test]
-	[WycheproofVectors<MLKemTestVector>("mlkem_512_test.json")]
-	public Task Decapsulation512(MLKemTestVector vector)
-	{
-		return VerifyDecapsulation<MLKem512>(vector);
-	}
+	private static int Level => 256 * Rank<T>();
 
-	[Test]
-	[WycheproofVectors<MLKemTestVector>("mlkem_768_test.json")]
-	public Task Decapsulation768(MLKemTestVector vector)
-	{
-		return VerifyDecapsulation<MLKem768>(vector);
-	}
+	public static IEnumerable<MLKemTestVector> DecapsulationVectors => WycheproofVectors.Load<MLKemTestVector>($"mlkem_{Level}_test.json");
 
-	[Test]
-	[WycheproofVectors<MLKemTestVector>("mlkem_1024_test.json")]
-	public Task Decapsulation1024(MLKemTestVector vector)
-	{
-		return VerifyDecapsulation<MLKem1024>(vector);
-	}
+	public static IEnumerable<MLKemEncapsTestVector> EncapsulationVectors => WycheproofVectors.Load<MLKemEncapsTestVector>($"mlkem_{Level}_encaps_test.json");
 
-	[Test]
-	[WycheproofVectors<MLKemEncapsTestVector>("mlkem_512_encaps_test.json")]
-	public Task Encapsulation512(MLKemEncapsTestVector vector)
-	{
-		return VerifyEncapsulation<MLKem512>(vector);
-	}
+	public static IEnumerable<MLKemKeyGenTestVector> KeyGenerationVectors => WycheproofVectors.Load<MLKemKeyGenTestVector>($"mlkem_{Level}_keygen_seed_test.json");
 
-	[Test]
-	[WycheproofVectors<MLKemEncapsTestVector>("mlkem_768_encaps_test.json")]
-	public Task Encapsulation768(MLKemEncapsTestVector vector)
-	{
-		return VerifyEncapsulation<MLKem768>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLKemEncapsTestVector>("mlkem_1024_encaps_test.json")]
-	public Task Encapsulation1024(MLKemEncapsTestVector vector)
-	{
-		return VerifyEncapsulation<MLKem1024>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLKemKeyGenTestVector>("mlkem_512_keygen_seed_test.json")]
-	public Task KeyGeneration512(MLKemKeyGenTestVector vector)
-	{
-		return VerifyKeyGeneration<MLKem512>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLKemKeyGenTestVector>("mlkem_768_keygen_seed_test.json")]
-	public Task KeyGeneration768(MLKemKeyGenTestVector vector)
-	{
-		return VerifyKeyGeneration<MLKem768>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLKemKeyGenTestVector>("mlkem_1024_keygen_seed_test.json")]
-	public Task KeyGeneration1024(MLKemKeyGenTestVector vector)
-	{
-		return VerifyKeyGeneration<MLKem1024>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLKemDecapsValidationTestVector>("mlkem_512_semi_expanded_decaps_test.json")]
-	public Task DecapsulationKey512(MLKemDecapsValidationTestVector vector)
-	{
-		return VerifyDecapsulationKey<MLKem512>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLKemDecapsValidationTestVector>("mlkem_768_semi_expanded_decaps_test.json")]
-	public Task DecapsulationKey768(MLKemDecapsValidationTestVector vector)
-	{
-		return VerifyDecapsulationKey<MLKem768>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLKemDecapsValidationTestVector>("mlkem_1024_semi_expanded_decaps_test.json")]
-	public Task DecapsulationKey1024(MLKemDecapsValidationTestVector vector)
-	{
-		return VerifyDecapsulationKey<MLKem1024>(vector);
-	}
+	public static IEnumerable<MLKemDecapsValidationTestVector> DecapsulationKeyVectors => WycheproofVectors.Load<MLKemDecapsValidationTestVector>($"mlkem_{Level}_semi_expanded_decaps_test.json");
 
 	// The invalid vectors have a seed or a ciphertext of the wrong length.
 	// The valid ones include ciphertexts that decapsulation must reject implicitly.
-	private static async Task VerifyDecapsulation<T>(MLKemTestVector vector) where T : class, IKem<T>
+	[Test]
+	[MethodDataSource(nameof(DecapsulationVectors))]
+	public async Task Decapsulation(MLKemTestVector vector)
 	{
 		if (vector.Seed.Length != T.PrivateSeedLength)
 		{
@@ -132,7 +63,9 @@ public class WycheproofMLKemTest
 	}
 
 	// The invalid vectors have an encapsulation key of the wrong length or with a coefficient of q or more.
-	private static async Task VerifyEncapsulation<T>(MLKemEncapsTestVector vector) where T : class, IKem<T>
+	[Test]
+	[MethodDataSource(nameof(EncapsulationVectors))]
+	public async Task Encapsulation(MLKemEncapsTestVector vector)
 	{
 		if (vector.Result is WycheproofResult.Invalid)
 		{
@@ -151,7 +84,9 @@ public class WycheproofMLKemTest
 		}
 	}
 
-	private static async Task VerifyKeyGeneration<T>(MLKemKeyGenTestVector vector) where T : class, IKem<T>
+	[Test]
+	[MethodDataSource(nameof(KeyGenerationVectors))]
+	public async Task KeyGeneration(MLKemKeyGenTestVector vector)
 	{
 		await Assert.That(vector.Result).IsEqualTo(WycheproofResult.Valid);
 
@@ -169,7 +104,9 @@ public class WycheproofMLKemTest
 	}
 
 	// The invalid vectors have a ciphertext or a decapsulation key of the wrong length, or a decapsulation key whose hash or embedded encapsulation key was corrupted.
-	private static async Task VerifyDecapsulationKey<T>(MLKemDecapsValidationTestVector vector) where T : class, IKem<T>
+	[Test]
+	[MethodDataSource(nameof(DecapsulationKeyVectors))]
+	public async Task DecapsulationKey(MLKemDecapsValidationTestVector vector)
 	{
 		if (vector.Flags.Contains("IncorrectCiphertextLength"))
 		{

@@ -187,8 +187,8 @@ public class DhKemTest<TKem, TEcdh> where TKem : class, IHpkeAuthKem<TKem> where
 		{
 			await Assert.That(TryAuthDecapsulate(recipient, enc, sender).Output).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
 			await Assert.That(otherResult).IsTrue();
-			await Assert.That(otherSecret).IsNotEquivalentTo(sharedSecret);
-			await Assert.That(Decapsulate(recipient, enc)).IsNotEquivalentTo(sharedSecret);
+			await Assert.That(otherSecret).IsNotEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+			await Assert.That(Decapsulate(recipient, enc)).IsNotEquivalentTo(sharedSecret, CollectionOrdering.Matching);
 		}
 	}
 
@@ -245,7 +245,7 @@ public class DhKemTest<TKem, TEcdh> where TKem : class, IHpkeAuthKem<TKem> where
 		using (Assert.Multiple())
 		{
 			await Assert.That(decapsulated).IsTrue();
-			await Assert.That(inPlace.AsSpan(1, TKem.SharedSecretLength).ToArray()).IsEquivalentTo(TryAuthDecapsulate(recipient, enc, sender).Output, CollectionOrdering.Matching);
+			await Assert.That(inPlace.AsMemory(1, TKem.SharedSecretLength)).IsEquivalentTo(TryAuthDecapsulate(recipient, enc, sender).Output, CollectionOrdering.Matching);
 			await Assert.That(TryAuthDecapsulate(recipient, selfEnc, recipientPublic).Output).IsEquivalentTo(selfSecret, CollectionOrdering.Matching);
 		}
 	}

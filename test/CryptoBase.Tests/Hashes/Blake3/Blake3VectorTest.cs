@@ -3,17 +3,16 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hashes.Blake3;
 
-public class Blake3VectorTest
+[MethodDataSource(typeof(Blake3TestVectors), nameof(Blake3TestVectors.InputLengths))]
+public class Blake3VectorTest(int inputLength)
 {
 	private static readonly int[] Boundaries = [0, 1, 31, 32, 33, 63, 64, 65, 127, 128, 129, 130, Blake3TestVectors.OutputLength];
 
 	private static readonly int[] PieceLengths = [1, 7, 63, 64, 65, 1023, 1024, 1025, 3072, 4097, 9000];
 
-	public static IEnumerable<int> InputLengths => Blake3TestVectors.InputLengths;
-
 	[Test]
-	[CombinedDataSources]
-	public async Task OneShotMatches([MethodDataSource(nameof(InputLengths))] int inputLength, [MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))] Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task OneShotMatches([Matrix] Blake3Mode mode)
 	{
 		byte[] input = Blake3TestVectors.CreateInput(inputLength);
 		byte[] expected = Blake3TestVectors.GetExpected(mode, inputLength);
@@ -28,8 +27,8 @@ public class Blake3VectorTest
 	}
 
 	[Test]
-	[CombinedDataSources]
-	public async Task IncrementalMatches([MethodDataSource(nameof(InputLengths))] int inputLength, [MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))] Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task IncrementalMatches([Matrix] Blake3Mode mode)
 	{
 		byte[] input = Blake3TestVectors.CreateInput(inputLength);
 		byte[] expected = Blake3TestVectors.GetExpected(mode, inputLength);
@@ -51,8 +50,8 @@ public class Blake3VectorTest
 	}
 
 	[Test]
-	[CombinedDataSources]
-	public async Task SeekMatches([MethodDataSource(nameof(InputLengths))] int inputLength, [MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))] Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task SeekMatches([Matrix] Blake3Mode mode)
 	{
 		byte[] expected = Blake3TestVectors.GetExpected(mode, inputLength);
 		byte[] destination = new byte[expected.Length + 1];

@@ -1,7 +1,6 @@
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Tests.Wycheproof;
 using CryptoBase.X509;
-using System.Formats.Asn1;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -15,11 +14,6 @@ namespace CryptoBase.Tests.X509;
 
 public class PlatformRsaKeyTest
 {
-	// RSAPrivateKey (RFC 8017, Appendix A.1.2) of 1025 bits, so that emLen = k − 1 for RSASSA-PSS, and of 1026 bits, so that emBits leaves 7 bits of EM unused.
-	private static readonly RSAParameters Key1025 = ReadRsaPrivateKey("MIICXAIBAAKBgQHRW6qTT3FttewNs0udSu/tyFTyUR2TslWZBMMOMWbZIT4n0pswTJ0LLuhvrx36G1RIbddTzOyQ19jmuYHxs6b4PMuQPqjiZczew3aPHFHi3Fe8v3sbNrI0tyn6QfqhGQ7fjr0MeYNd00Po9zz4Wh02UUxZEdtRoq8F7dt0xgWcawIDAQABAoGAFUQ+KFtCEMR2lC20b+zDyDcWgrhoRJ6qwMJx840YaSXWxFUgmHV329H591imYw6qrGCwrXi4+umSVQD3SkdugtnaYYVkw2JGWjg7gpH12cT/pBFGouiu0R1pXxu+ieCsN9ku/tTTjlZr7ri1wBeYcCNOnzJHn0KKp72VBUZMgmkCQQH3ZSNFM2Kfw5tbJpVNxHpydweHLYvNBRn8rXB9JoFFyY2x7B4sYqpwSN5a4Yy7Kby51Xr9Ja0K+j/sAKX2wvPPAkEA7KgKA0OvjSHAqjzCuGDQBevmSkc4HV6nqJSZDyMi4mRNje9xxz1SM9xCB5bB7AFCZWVjLNRIWahw2mKkIUAIpQJANXXYOREr+Cud5CBE2u1y05Uwh3qezjcse1kwCRp9wBuXoL2itrQDxcj3VE9/0qCsGlBBr4DAz9mj0DyBY6NwoQJAWvRqhL6q5e8nAUbA/+QVj3EO3VVp97+9aElUWkEC00gBlp+EdzLWOSBaMFh8x5vkTNwetcgQ1oSqewSWWEEoEQJBAItH6YuoaYqGxECDZ0Utpj2f7iMjvMo7A5CayliQjidupdm9PlSzJxv/bmoGh0Y1sXq5gUtuN8WWuDUMPWtZIcU=");
-
-	private static readonly RSAParameters Key1026 = ReadRsaPrivateKey("MIICXwIBAAKBgQONBoWcTTQrxwl6Q0VQ1jJFT+LrwEfuPobdakVhdumar9Ir3WeTMf+yks/5FW3Fqy4+DSv/2Ph2NS2r53TniVWHDV2RxngvrrQzt4XGxL3zkYezbqhHVbC29NzPYRtA4TPi8wHIhz5qpVGIfaV1BoT6/HoTnTCde+LXyXxcVkWF4QIDAQABAoGBAyvySWGlLBZ2QCbu83kS+fAjPQNqylUpkHkxNSurdVlv9oCr0JoPrN8qd4168IQBNNrEFSr/+F5Nfa/wm+E8MB+Ew48rd1EwDGsY+pPKcId1cyB7ki4gPV8tmJ9MAShm6edMFERjgb+uQYD22p7r+0jXGbfC9L1pVhdoz0UgThBJAkEB+ThnGWs1bdwKy9vWCrMWgKQQKAkwUlPJfb+s+YlWcLS54/wbUU7mUWizvB419SUoSNoKQipsA3fEUTUkA5q26wJBAcycqTuSchLiK2YAfezQcAqfyrXoj7rZLG1B5ozCBzuCZUlu0w69/UGZFZVIJEQezptMftFIZv1XH0POJKLyG2MCQQDYabG4MLVVVuGFC6k3Mhmchyqoi68YRO3VoMqOpabSZogOQcrN3HdKPghnt6UzWnRUKJomV5enMKF2i8XeiWJ7AkEBloBT4l02C3BK+LRKberuVpH7JlteLXpoeOwF+gdqtpw3o30JCyOlFHVz1NFcIDpIAEqcSTrqmX5/+yk8sAmXHQJBALuvzSDY3CyPtiu6l3vAYDInvhFMQs3GBPwm5x0hU8amc2RXohThj9ZAS+QNeBRFb6aaj5a4ZmXWBJQc38d+hZ4=");
-
 	public enum PssBehavior
 	{
 		Sign,
@@ -45,10 +39,9 @@ public class PlatformRsaKeyTest
 			await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
 			await Assert.That(ExportSubjectPublicKeyInfo(publicKey)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
 
-			// A 1024-bit modulus is too short for RSASSA-PSS with SHA-512, which needs 1034 bits (RFC 8017, Sec. 9.1.1).
 			foreach (SignatureAlgorithm algorithm in (SignatureAlgorithm[])[.. Enum.GetValues<SignatureAlgorithm>(), 0, (SignatureAlgorithm)int.MaxValue])
 			{
-				bool supported = Algorithms.Contains(algorithm) && !(bits is 1024 && algorithm is SignatureAlgorithm.RsaPssSha512);
+				bool supported = MinModulusBits.TryGetValue(algorithm, out int minimum) && bits >= minimum;
 				await Assert.That(key.Supports(algorithm)).IsEqualTo(supported).Because(algorithm.ToString());
 				await Assert.That(publicKey.Supports(algorithm)).IsEqualTo(supported).Because(algorithm.ToString());
 			}
@@ -84,19 +77,17 @@ public class PlatformRsaKeyTest
 	{
 		TestRsa platform = new(PrivateParameters(), pss);
 		using PlatformRsaKey key = new(platform);
-		(int pssRequests, int pkcs1Requests) = (platform.PssRequests, platform.Pkcs1Requests);
 		byte[] message = [1, 2, 3];
 		using RSA verifier = CreateBclKey();
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(pssRequests).IsEqualTo(1);
-			await Assert.That(pkcs1Requests).IsEqualTo(pkcs1Signatures);
+			await Assert.That(platform.PssRequests).IsEqualTo(1);
+			await Assert.That(platform.Pkcs1Requests).IsEqualTo(pkcs1Signatures);
 
 			foreach (SignatureAlgorithm algorithm in Algorithms)
 			{
-				bool isPss = algorithm is SignatureAlgorithm.RsaPssSha256 or SignatureAlgorithm.RsaPssSha384 or SignatureAlgorithm.RsaPssSha512;
-				await Assert.That(key.Supports(algorithm)).IsEqualTo(makesPss || !isPss).Because(algorithm.ToString());
+				await Assert.That(key.Supports(algorithm)).IsEqualTo(makesPss || Pkcs1Algorithms.Contains(algorithm)).Because(algorithm.ToString());
 			}
 
 			byte[] signature = Sign(key, SignatureAlgorithm.RsaPkcs1Sha384, message);
@@ -123,15 +114,15 @@ public class PlatformRsaKeyTest
 		platform.ImportParameters(PrivateParameters());
 		using PlatformRsaKey key = new(platform);
 
-		await Assert.That(Algorithms.Where(key.Supports)).IsEquivalentTo([SignatureAlgorithm.RsaPkcs1Sha256, SignatureAlgorithm.RsaPkcs1Sha384, SignatureAlgorithm.RsaPkcs1Sha512], CollectionOrdering.Matching);
+		await Assert.That(Algorithms.Where(key.Supports)).IsEquivalentTo(Pkcs1Algorithms, CollectionOrdering.Matching);
 	}
 
 	[Test]
 	public async Task KeysThatFailToSignAreRefused()
 	{
-		RSA publicOnly = RSA.Create();
-		publicOnly.ImportParameters(new RSAParameters { Modulus = PrivateParameters().Modulus, Exponent = PrivateParameters().Exponent });
-		TestRsa corrupt = new(PrivateParameters(), corrupt: true);
+		RSAParameters parameters = PrivateParameters();
+		using RSA publicOnly = RSA.Create(new RSAParameters { Modulus = parameters.Modulus, Exponent = parameters.Exponent });
+		using TestRsa corrupt = new(parameters, corrupt: true);
 
 		using (Assert.Multiple())
 		{
@@ -143,9 +134,6 @@ public class PlatformRsaKeyTest
 			await Assert.That(corrupt.IsDisposed).IsFalse();
 			await Assert.That(corrupt.PssRequests + corrupt.Pkcs1Requests).IsEqualTo(2);
 		}
-
-		publicOnly.Dispose();
-		corrupt.Dispose();
 	}
 
 	// The caller names the algorithms, and the constructor signs nothing; those that the modulus does not fit are left out.
@@ -154,13 +142,12 @@ public class PlatformRsaKeyTest
 	{
 		TestRsa refusing = new(PrivateParameters(), PssBehavior.Refuse);
 		using PlatformRsaKey declared = new(refusing, [SignatureAlgorithm.RsaPkcs1Sha256, SignatureAlgorithm.RsaPssSha256, SignatureAlgorithm.RsaPkcs1Sha256]);
-		(int pssRequests, int pkcs1Requests) = (refusing.PssRequests, refusing.Pkcs1Requests);
 		using PlatformRsaKey shortModulus = new(CreateBclKey(1024), [SignatureAlgorithm.RsaPssSha512, SignatureAlgorithm.RsaPssSha384]);
 		byte[] destination = CreateGuardedBuffer(0, 256);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(pssRequests + pkcs1Requests).IsZero();
+			await Assert.That(refusing.PssRequests + refusing.Pkcs1Requests).IsZero();
 			await Assert.That(Algorithms.Where(declared.Supports)).IsEquivalentTo([SignatureAlgorithm.RsaPkcs1Sha256, SignatureAlgorithm.RsaPssSha256], CollectionOrdering.Matching);
 			await Assert.That(Algorithms.Where(shortModulus.Supports)).IsEquivalentTo([SignatureAlgorithm.RsaPssSha384], CollectionOrdering.Matching);
 			await Assert.That(declared.Verify(SignatureAlgorithm.RsaPkcs1Sha256, [1], Sign(declared, SignatureAlgorithm.RsaPkcs1Sha256, [1]))).IsTrue();
@@ -179,10 +166,9 @@ public class PlatformRsaKeyTest
 		{
 			foreach (SignatureAlgorithm algorithm in (SignatureAlgorithm[])[SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.MLDsa44, 0, (SignatureAlgorithm)7000])
 			{
-				TestRsa platform = new(PrivateParameters());
+				using TestRsa platform = new(PrivateParameters());
 				await Assert.That(() => new PlatformRsaKey(platform, [SignatureAlgorithm.RsaPkcs1Sha256, algorithm])).Throws<ArgumentException>().WithParameterName("algorithms").Because(algorithm.ToString());
 				await Assert.That(platform.IsDisposed).IsFalse();
-				platform.Dispose();
 			}
 
 			await Assert.That(static () => new PlatformRsaKey(null!, Algorithms)).ThrowsExactly<ArgumentNullException>();
@@ -210,7 +196,8 @@ public class PlatformRsaKeyTest
 	[Test]
 	public async Task PublicKeysVerifyButDoNotSign()
 	{
-		using PlatformRsaKey key = PlatformRsaKey.ImportSubjectPublicKeyInfo(CreateBclKey().ExportSubjectPublicKeyInfo());
+		using RSA platform = CreateBclKey();
+		using PlatformRsaKey key = PlatformRsaKey.ImportSubjectPublicKeyInfo(platform.ExportSubjectPublicKeyInfo());
 		byte[] destination = CreateGuardedBuffer(0, 256);
 
 		using (Assert.Multiple())
@@ -237,19 +224,8 @@ public class PlatformRsaKeyTest
 
 		using (Assert.Multiple())
 		{
-			foreach (PlatformRsaKey disposed in (PlatformRsaKey[])[key, publicKey])
-			{
-				await Assert.That(() => disposed.HasPrivateKey).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => disposed.SubjectPublicKeyInfoLength).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => disposed.Pkcs8PrivateKeyLength).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => disposed.Supports(SignatureAlgorithm.RsaPssSha256)).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => disposed.GetMaxSignatureLength(SignatureAlgorithm.RsaPssSha256)).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => disposed.Sign(SignatureAlgorithm.RsaPssSha256, message, new byte[256])).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => disposed.Verify(SignatureAlgorithm.RsaPssSha256, message, signature)).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => disposed.ExportSubjectPublicKeyInfo(new byte[300])).ThrowsExactly<ObjectDisposedException>();
-				await Assert.That(() => disposed.ExportPkcs8PrivateKey(new byte[2000])).ThrowsExactly<ObjectDisposedException>();
-			}
-
+			await PlatformKeyTest.AssertDisposed(key, SignatureAlgorithm.RsaPssSha256, message, signature);
+			await PlatformKeyTest.AssertDisposed(publicKey, SignatureAlgorithm.RsaPssSha256, message, signature);
 			await Assert.That(platform.IsDisposed).IsTrue();
 		}
 	}
@@ -409,24 +385,13 @@ public class PlatformRsaKeyTest
 		}
 	}
 
-	// The thresholds of RFC 8017: k ≥ 19 + hLen + 11 bytes for RSASSA-PKCS1-v1_5 (Sec. 9.2) and ⌈(modBits − 1)/8⌉ ≥ 2hLen + 2 for RSASSA-PSS (Sec. 9.1.1).
 	[Test]
-	[Arguments(512, "RsaPkcs1Sha256")]
-	[Arguments(521, "RsaPkcs1Sha256")]
-	[Arguments(522, "RsaPkcs1Sha256 RsaPssSha256")]
-	[Arguments(616, "RsaPkcs1Sha256 RsaPssSha256")]
-	[Arguments(617, "RsaPkcs1Sha256 RsaPkcs1Sha384 RsaPssSha256")]
-	[Arguments(744, "RsaPkcs1Sha256 RsaPkcs1Sha384 RsaPssSha256")]
-	[Arguments(745, "RsaPkcs1Sha256 RsaPkcs1Sha384 RsaPkcs1Sha512 RsaPssSha256")]
-	[Arguments(777, "RsaPkcs1Sha256 RsaPkcs1Sha384 RsaPkcs1Sha512 RsaPssSha256")]
-	[Arguments(778, "RsaPkcs1Sha256 RsaPkcs1Sha384 RsaPkcs1Sha512 RsaPssSha256 RsaPssSha384")]
-	[Arguments(1033, "RsaPkcs1Sha256 RsaPkcs1Sha384 RsaPkcs1Sha512 RsaPssSha256 RsaPssSha384")]
-	[Arguments(1034, "RsaPkcs1Sha256 RsaPkcs1Sha384 RsaPkcs1Sha512 RsaPssSha256 RsaPssSha384 RsaPssSha512")]
-	public async Task TheModulusDecidesTheAlgorithms(int bits, string expected)
+	[MatrixDataSource]
+	public async Task TheModulusDecidesTheAlgorithms([Matrix(512, 521, 522, 616, 617, 744, 745, 777, 778, 1033, 1034)] int bits)
 	{
 		using PlatformRsaKey key = PlatformRsaKey.ImportSubjectPublicKeyInfo(RsaSubjectPublicKeyInfo(Modulus(bits), 65537));
 
-		await Assert.That(string.Join(' ', Algorithms.Where(key.Supports))).IsEqualTo(expected);
+		await Assert.That(Algorithms.Where(key.Supports)).IsEquivalentTo(Algorithms.Where(algorithm => bits >= MinModulusBits[algorithm]), CollectionOrdering.Matching);
 	}
 
 	// An id-RSASSA-PSS key signs with RSASSA-PSS alone; with parameters, only with their hash and MGF1 with it, and a salt at least as long as their saltLength (RFC 4055, Sec. 3.3).
@@ -436,7 +401,7 @@ public class PlatformRsaKeyTest
 	{
 		(string Case, byte[] Algorithm, SignatureAlgorithm[] Allowed)[] supported =
 		[
-			("no parameters", RsassaPssIdentifier(withParameters: false), [SignatureAlgorithm.RsaPssSha256, SignatureAlgorithm.RsaPssSha384, SignatureAlgorithm.RsaPssSha512]),
+			("no parameters", RsassaPssIdentifier(withParameters: false), PssAlgorithms),
 			("SHA-256", RsassaPssIdentifier(), [SignatureAlgorithm.RsaPssSha256]),
 			("SHA-384", RsassaPssIdentifier(hash: Sha384Oid, maskHash: Sha384Oid, saltLength: 48), [SignatureAlgorithm.RsaPssSha384]),
 			("SHA-512", RsassaPssIdentifier(hash: Sha512Oid, maskHash: Sha512Oid, saltLength: 64), [SignatureAlgorithm.RsaPssSha512]),
@@ -473,129 +438,9 @@ public class PlatformRsaKeyTest
 
 			foreach ((string @case, byte[] algorithm) in unsupported)
 			{
-				await Assert.That(() => PlatformRsaKey.ImportSubjectPublicKeyInfo(RsaSubjectPublicKeyInfo(modulus, 65537, algorithm))).ThrowsExactly<NotSupportedException>().Because(@case);
-				await Assert.That(() => RsaKey.ImportSubjectPublicKeyInfo(RsaSubjectPublicKeyInfo(modulus, 65537, algorithm))).ThrowsExactly<NotSupportedException>().Because(@case);
-			}
-		}
-	}
-
-	// RFC 8017, Sec. 9.1.2, for keys whose EM fills its bytes but for one bit (2048), whose EM is a byte shorter than the modulus (1025), and whose EM leaves 7 bits unused (1026).
-	[Test]
-	[Arguments(2048)]
-	[Arguments(1025)]
-	[Arguments(1026)]
-	public async Task RsassaPssVerificationFollowsRfc8017(int bits)
-	{
-		RSAParameters parameters = bits switch
-		{
-			1025 => Key1025,
-			1026 => Key1026,
-			_ => PrivateParameters(bits)
-		};
-		using PlatformRsaKey key = PlatformRsaKey.ImportSubjectPublicKeyInfo(RsaSubjectPublicKeyInfo(Os2Ip(parameters.Modulus), Os2Ip(parameters.Exponent)));
-		byte[] message = "message"u8.ToArray();
-		byte[] mHash = SHA256.HashData(message);
-		int zeroBits = 8 * ((bits + 6) / 8) - (bits - 1);
-		BigInteger modulus = Os2Ip(parameters.Modulus);
-		byte[] salt = CreateDeterministicSource(32);
-		List<(string Case, byte[] EncodedMessage)> invalid =
-		[
-			("salt of 0 bytes", EncodePss(bits, HashAlgorithmName.SHA256, mHash, [])),
-			("salt of 20 bytes", EncodePss(bits, HashAlgorithmName.SHA256, mHash, CreateDeterministicSource(20))),
-			("salt of 33 bytes", EncodePss(bits, HashAlgorithmName.SHA256, mHash, CreateDeterministicSource(33))),
-			("trailer field 0xCC", EncodePss(bits, HashAlgorithmName.SHA256, mHash, salt, trailer: 0xCC)),
-			("MGF1 with SHA-1", EncodePss(bits, HashAlgorithmName.SHA256, mHash, salt, maskHash: HashAlgorithmName.SHA1)),
-			("0x02 after the padding", EncodePss(bits, HashAlgorithmName.SHA256, mHash, salt, changeDb: static db => db[^33] = 0x02)),
-			("nonzero padding", EncodePss(bits, HashAlgorithmName.SHA256, mHash, salt, changeDb: static db => db[1] = 0x01)),
-			("another message", EncodePss(bits, HashAlgorithmName.SHA256, SHA256.HashData("massage"u8), salt)),
-			("SHA-384", EncodePss(bits, HashAlgorithmName.SHA384, SHA384.HashData(message), salt)),
-			("RSASSA-PKCS1-v1_5", EncodePkcs1((bits + 6) / 8, DigestInfo(HashAlgorithmName.SHA256, mHash))),
-		];
-
-		if (zeroBits > 0)
-		{
-			// The lowest of the bits that must be zero (step 6), in an EM below the modulus, so that a signature gives it.
-			// Each salt gives another EM, until one is below the modulus.
-			byte topBit = (byte)(0x80 >> zeroBits - 1);
-			byte[] otherSalt = [.. salt];
-			byte[] encodedMessage;
-
-			do
-			{
-				++otherSalt[0];
-				encodedMessage = EncodePss(bits, HashAlgorithmName.SHA256, mHash, otherSalt, topBits: topBit);
-			}
-			while (Os2Ip(encodedMessage) >= modulus);
-
-			invalid.Add(("a bit beyond emBits", encodedMessage));
-		}
-
-		byte[] valid = RawSign(parameters, EncodePss(bits, HashAlgorithmName.SHA256, mHash, salt));
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, valid)).IsTrue();
-
-			foreach ((string @case, byte[] encodedMessage) in invalid)
-			{
-				await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, RawSign(parameters, encodedMessage))).IsFalse().Because(@case);
-			}
-
-			// A message representative of k bytes does not fit an EM one byte shorter (RFC 8017, Sec. 8.1.2, step 2c), and one at or above the modulus is out of range (step 2b).
-			if (bits is 1025)
-			{
-				await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, I2Osp(modulus - 1, valid.Length))).IsFalse();
-			}
-
-			foreach (byte[] signature in (byte[][])[I2Osp(modulus, valid.Length), I2Osp(modulus + 1, valid.Length), Enumerable.Repeat((byte)0xFF, valid.Length).ToArray(), new byte[valid.Length], valid.AsSpan(1).ToArray(), [0x00, .. valid]])
-			{
-				await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, signature)).IsFalse().Because(Convert.ToHexString(signature.AsSpan(0, 4)));
-			}
-		}
-
-		// The platform's RSA, as an independent check, verifies the valid signature too.
-		if (bits is 2048)
-		{
-			using RSA bcl = CreateBclKey();
-			await Assert.That(bcl.VerifyData(message, valid, HashAlgorithmName.SHA256, RSASignaturePadding.Pss)).IsTrue();
-		}
-	}
-
-	// RFC 8017, Sec. 8.2.2: the encoded message must equal EMSA-PKCS1-V1_5-ENCODE of the message, whose DigestInfo has NULL or absent parameters (RFC 5246, Sec. 4.7).
-	[Test]
-	[Arguments(2048)]
-	[Arguments(1025)]
-	public async Task RsassaPkcs1VerificationComparesTheWholeEncoding(int bits)
-	{
-		RSAParameters parameters = bits is 1025 ? Key1025 : PrivateParameters(bits);
-		using PlatformRsaKey key = PlatformRsaKey.ImportSubjectPublicKeyInfo(RsaSubjectPublicKeyInfo(Os2Ip(parameters.Modulus), Os2Ip(parameters.Exponent)));
-		int length = (bits + 7) / 8;
-		byte[] message = "message"u8.ToArray();
-		byte[] digest = SHA256.HashData(message);
-		byte[] digestInfo = DigestInfo(HashAlgorithmName.SHA256, digest);
-		byte[] withoutNull = DigestInfo(HashAlgorithmName.SHA256, digest, nullParameters: false);
-		byte[] valid = EncodePkcs1(length, digestInfo);
-		(string Case, byte[] EncodedMessage)[] invalid =
-		[
-			("DigestInfo without parameters, with a long-form length", EncodePkcs1(length, WithRedundantLengthByte(withoutNull))),
-			("DigestInfo with a long-form length", EncodePkcs1(length, WithRedundantLengthByte(digestInfo))),
-			("DigestInfo of SHA-384", EncodePkcs1(length, DigestInfo(HashAlgorithmName.SHA384, SHA384.HashData(message)))),
-			("hash of another message", EncodePkcs1(length, DigestInfo(HashAlgorithmName.SHA256, SHA256.HashData("massage"u8)))),
-			("block type 2", [.. valid.AsSpan(0, 1), 0x02, .. valid.AsSpan(2)]),
-			("0xFE in the padding", [.. valid.AsSpan(0, 5), 0xFE, .. valid.AsSpan(6)]),
-			("no separator", [.. valid.AsSpan(0, length - digestInfo.Length - 1), 0xFF, .. digestInfo]),
-			("padding cut short by a garbage byte", [0x00, 0x01, .. Enumerable.Repeat((byte)0xFF, length - digestInfo.Length - 5), 0x00, 0x00, 0x00, .. digestInfo]),
-			("RSASSA-PSS", EncodePss(bits, HashAlgorithmName.SHA256, digest, CreateDeterministicSource(32))),
-		];
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(key.Verify(SignatureAlgorithm.RsaPkcs1Sha256, message, RawSign(parameters, valid))).IsTrue();
-			await Assert.That(key.Verify(SignatureAlgorithm.RsaPkcs1Sha256, message, RawSign(parameters, EncodePkcs1(length, withoutNull)))).IsTrue();
-
-			foreach ((string @case, byte[] encodedMessage) in invalid)
-			{
-				await Assert.That(key.Verify(SignatureAlgorithm.RsaPkcs1Sha256, message, RawSign(parameters, encodedMessage))).IsFalse().Because(@case);
+				byte[] subjectPublicKeyInfo = RsaSubjectPublicKeyInfo(modulus, 65537, algorithm);
+				await Assert.That(() => PlatformRsaKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo)).ThrowsExactly<NotSupportedException>().Because(@case);
+				await Assert.That(() => RsaKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo)).ThrowsExactly<NotSupportedException>().Because(@case);
 			}
 		}
 	}
@@ -686,14 +531,13 @@ public class PlatformRsaKeyTest
 	}
 
 	// The RSA signature files of Wycheproof: RSASSA-PKCS1-v1_5 generation and verification, and RSASSA-PSS verification.
-	public static IEnumerable<Func<string>> WycheproofSignatureFiles()
+	public static IEnumerable<string> WycheproofSignatureFiles()
 	{
 		return Directory.EnumerateFiles(WycheproofVectors.VectorsDirectory, "rsa_*_test.json")
 			.Select(Path.GetFileName)
 			.OfType<string>()
 			.Where(static fileName => fileName.StartsWith("rsa_signature_", StringComparison.Ordinal) || fileName.StartsWith("rsa_pss_", StringComparison.Ordinal) || fileName.EndsWith("_sig_gen_test.json", StringComparison.Ordinal))
-			.Order(StringComparer.Ordinal)
-			.Select(static fileName => (Func<string>)(() => fileName));
+			.Order(StringComparer.Ordinal);
 	}
 
 	// PlatformRsaKey and RsaKey import the same keys of every vector, or both throw the same exception, support the same algorithms, export the same SubjectPublicKeyInfo, and verify each signature alike with the algorithm of its group where they support it, and otherwise with one that they do.
@@ -788,13 +632,13 @@ public class PlatformRsaKeyTest
 			("OpenSSL, RSASSA-PSS with SHA-256", Certificate.DecodePem(OpenSslCertificates.RsaPssSha256), Algorithms),
 			("OpenSSL, RSASSA-PKCS1-v1_5 with SHA-384", Certificate.DecodePem(OpenSslCertificates.RsaPkcs1Sha384), Algorithms),
 			("OpenSSL, id-RSASSA-PSS key with parameters", Certificate.DecodePem(OpenSslCertificates.RsassaPssKeySha512), [SignatureAlgorithm.RsaPssSha512]),
-			("OpenSSL, id-RSASSA-PSS key without parameters", Certificate.DecodePem(OpenSslCertificates.RsassaPssKeyWithoutParametersSha384), [SignatureAlgorithm.RsaPssSha256, SignatureAlgorithm.RsaPssSha384, SignatureAlgorithm.RsaPssSha512]),
+			("OpenSSL, id-RSASSA-PSS key without parameters", Certificate.DecodePem(OpenSslCertificates.RsassaPssKeyWithoutParametersSha384), PssAlgorithms),
 		];
 
 		foreach (SignatureAlgorithm algorithm in Algorithms)
 		{
 			using X509Certificate2 bcl = BclSelfSigned(bclKey, algorithm);
-			certificates.Add(($"BCL, {algorithm}", Certificate.Decode(bcl.RawData), Algorithms));
+			certificates.Add(($"BCL, {algorithm}", Certificate.Decode(bcl.RawDataMemory.Span), Algorithms));
 		}
 
 		using (Assert.Multiple())
@@ -828,16 +672,6 @@ public class PlatformRsaKeyTest
 			("SHA-512", true) => (SignatureAlgorithm.RsaPssSha512, 64),
 			_ => (0, 0)
 		};
-	}
-
-	private static RSAParameters ReadRsaPrivateKey(string base64)
-	{
-		AsnReader key = new AsnReader(Convert.FromBase64String(base64), AsnEncodingRules.DER).ReadSequence();
-		key.ReadInteger();
-		BigInteger modulus = key.ReadInteger();
-		BigInteger exponent = key.ReadInteger();
-		BigInteger d = key.ReadInteger();
-		return new RSAParameters { Modulus = modulus.ToByteArray(true, true), Exponent = exponent.ToByteArray(true, true), D = d.ToByteArray(true, true) };
 	}
 
 	// A platform key that signs with an RSA key of the BCL and calls OnSign during each signature, and records how many signatures overlap, as a key store or device that needs one signature at a time would see them.
@@ -948,7 +782,7 @@ public class PlatformRsaKeyTest
 			if (padding == RSASignaturePadding.Pss)
 			{
 				++PssRequests;
-				int modulusBits = (int)new BigInteger(_parameters.Modulus, true, true).GetBitLength();
+				int modulusBits = ModulusBits(_parameters);
 
 				signature = pss switch
 				{

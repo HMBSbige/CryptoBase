@@ -31,6 +31,11 @@ internal static class Sha3TestUtils
 		};
 	}
 
+	public static int[] ShakeOutputLengths(int rate)
+	{
+		return [0, 1, rate - 1, rate, rate + 1, 3 * rate + 11];
+	}
+
 	public static byte[] Shake256Output(byte[] source, int outputLength)
 	{
 		return Shake256.IsSupported

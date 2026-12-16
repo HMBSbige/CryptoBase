@@ -9,7 +9,6 @@ namespace CryptoBase.Tests.X509;
 // The authority and subject key identifier extensions (RFC 5280, Sec. 4.2.1.1 and 4.2.1.2).
 public class KeyIdentifierTest
 {
-
 	[Test]
 	public async Task AuthorityKeyIdentifiersDecodeAsTheBclEncodes()
 	{
@@ -40,7 +39,7 @@ public class KeyIdentifierTest
 	{
 		AuthorityKeyIdentifier empty = AuthorityKeyIdentifier.Decode(Sequence());
 		AuthorityKeyIdentifier emptyKeyIdentifier = AuthorityKeyIdentifier.Decode(Sequence(Tlv(0x80)));
-		AuthorityKeyIdentifier negativeSerialNumber = AuthorityKeyIdentifier.Decode(Sequence(Tlv(0xA1, Tlv(0xA4, Name("CN=Issuer"))), Tlv(0x82, [0xFF])));
+		AuthorityKeyIdentifier negativeSerialNumber = AuthorityKeyIdentifier.Decode(Sequence(Tlv(0xA1, TestPki.DirectoryName("CN=Issuer")), Tlv(0x82, [0xFF])));
 
 		using (Assert.Multiple())
 		{
@@ -68,7 +67,7 @@ public class KeyIdentifierTest
 		yield return static () => ("serial number with a redundant leading byte", Sequence(Tlv(0x82, [0x00, 0x01])));
 		yield return static () => ("empty serial number", Sequence(Tlv(0x82)));
 		yield return static () => ("constructed serial number", Sequence(Tlv(0xA2, [0x02, 0x01, 0x01])));
-		yield return static () => ("authorityCertIssuer without a serial number", Sequence(Tlv(0xA1, Tlv(0xA4, Name("CN=Issuer")))));
+		yield return static () => ("authorityCertIssuer without a serial number", Sequence(Tlv(0xA1, TestPki.DirectoryName("CN=Issuer"))));
 		yield return static () => ("serial number without authorityCertIssuer", Sequence(Tlv(0x80, [0x01]), Tlv(0x82, [0x01])));
 		yield return static () => ("fields out of order", Sequence(Tlv(0x82, [0x01]), Tlv(0x80, [0x01])));
 		yield return static () => ("unknown field", Sequence(Tlv(0x80, [0x01]), Tlv(0x83, [0x01])));
@@ -143,12 +142,13 @@ public class KeyIdentifierTest
 
 		Certificate selfSigned = Certificate.Decode(root.RawData);
 		Certificate rolledOver = Certificate.Decode(rollover.RawData);
+		byte[] identifier = rootIdentifier.SubjectKeyIdentifierBytes.ToArray();
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(selfSigned.GetSubjectKeyIdentifier()?.ToArray()).IsEquivalentTo(rootIdentifier.SubjectKeyIdentifierBytes.ToArray(), CollectionOrdering.Matching);
-			await Assert.That(selfSigned.GetAuthorityKeyIdentifier()?.KeyIdentifier?.ToArray()).IsEquivalentTo(rootIdentifier.SubjectKeyIdentifierBytes.ToArray(), CollectionOrdering.Matching);
-			await Assert.That(rolledOver.GetAuthorityKeyIdentifier()?.KeyIdentifier?.ToArray()).IsEquivalentTo(rootIdentifier.SubjectKeyIdentifierBytes.ToArray(), CollectionOrdering.Matching);
+			await Assert.That(selfSigned.GetSubjectKeyIdentifier()?.ToArray()).IsEquivalentTo(identifier, CollectionOrdering.Matching);
+			await Assert.That(selfSigned.GetAuthorityKeyIdentifier()?.KeyIdentifier?.ToArray()).IsEquivalentTo(identifier, CollectionOrdering.Matching);
+			await Assert.That(rolledOver.GetAuthorityKeyIdentifier()?.KeyIdentifier?.ToArray()).IsEquivalentTo(identifier, CollectionOrdering.Matching);
 			await Assert.That(rolledOver.GetSubjectKeyIdentifier() is { } subjectKey && rolledOver.GetAuthorityKeyIdentifier()?.KeyIdentifier is { } authorityKey && !subjectKey.Span.SequenceEqual(authorityKey.Span)).IsTrue();
 			await Assert.That(rolledOver.Subject).IsEquivalentTo(rolledOver.Issuer.ToArray(), CollectionOrdering.Matching);
 		}

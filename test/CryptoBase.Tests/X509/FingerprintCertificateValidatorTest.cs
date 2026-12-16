@@ -95,9 +95,7 @@ public class FingerprintCertificateValidatorTest
 	{
 		Certificate certificate = SelfSignedP256();
 		FingerprintCertificateValidator validator = new([Fingerprint(certificate, HashAlgorithmName.SHA256)]);
-		using CancellationTokenSource canceled = new();
-		await canceled.CancelAsync();
-		CancellationToken token = canceled.Token;
+		CancellationToken token = new(canceled: true);
 
 		using (Assert.Multiple())
 		{
@@ -131,7 +129,7 @@ public class FingerprintCertificateValidatorTest
 			await Assert.That(Convert.ToHexString(fingerprint.Digest.Span)).IsEqualTo(digest);
 			await Assert.That(fingerprint.ToString()).IsEqualTo(formatted ?? value);
 			await Assert.That(CertificateFingerprint.TryParse(value, out CertificateFingerprint? parsed)).IsTrue();
-			await Assert.That(parsed!.ToString()).IsEqualTo(fingerprint.ToString());
+			await Assert.That(parsed?.ToString()).IsEqualTo(formatted ?? value);
 		}
 	}
 
@@ -235,11 +233,12 @@ public class FingerprintCertificateValidatorTest
 			int registered = Array.FindIndex(RegisteredHashFunctions, function => Ascii.EqualsIgnoreCase(function.Name, name));
 			int algorithm = Array.FindIndex(RegisteredHashFunctions, function => function.Algorithm == name);
 			int function = registered >= 0 ? registered : algorithm;
-			byte[] digest = RandomNumberGenerator.GetBytes(function >= 0 && random.Next(2) is 0 ? RegisteredHashFunctions[function].Length : random.Next(0, 70));
+			byte[] digest = new byte[function >= 0 && random.Next(2) is 0 ? RegisteredHashFunctions[function].Length : random.Next(70)];
+			random.NextBytes(digest);
 			bool token = name.Length > 0 && name.All(static c => c is '\x21' or >= '\x23' and <= '\x27' or '\x2A' or '\x2B' or '\x2D' or '\x2E' or >= '\x30' and <= '\x39' or >= '\x41' and <= '\x5A' or >= '\x5E' and <= '\x7E');
 			string text = $"{name} {string.Join(':', digest.Select(value => value.ToString(random.Next(2) is 0 ? "X2" : "x2", CultureInfo.InvariantCulture)))}";
 			bool constructs = token && (function >= 0 ? digest.Length == RegisteredHashFunctions[function].Length : digest.Length > 0);
-			bool parses = token && (registered >= 0 ? digest.Length == RegisteredHashFunctions[registered].Length : algorithm < 0 && digest.Length > 0);
+			bool parses = constructs && (registered >= 0 || algorithm < 0);
 			string expectedName = function >= 0 ? RegisteredHashFunctions[function].Algorithm : name;
 			CertificateFingerprint? constructed;
 
@@ -300,9 +299,9 @@ public class FingerprintCertificateValidatorTest
 				string algorithm = RegisteredHashFunctions[random.Next(RegisteredHashFunctions.Length)].Algorithm;
 				return random.Next(2) is 0 ? algorithm : RandomCase(algorithm, random);
 			case 2 or 3:
-				return string.Concat(Enumerable.Range(0, random.Next(1, 12)).Select(_ => tokenCharacters[random.Next(tokenCharacters.Length)]));
+				return random.GetString(tokenCharacters, random.Next(1, 12));
 			default:
-				string name = string.Concat(Enumerable.Range(0, random.Next(0, 8)).Select(_ => tokenCharacters[random.Next(tokenCharacters.Length)]));
+				string name = random.GetString(tokenCharacters, random.Next(8));
 				return random.Next(4) is 0 ? name : name.Insert(random.Next(name.Length + 1), otherCharacters[random.Next(otherCharacters.Length)].ToString());
 		}
 

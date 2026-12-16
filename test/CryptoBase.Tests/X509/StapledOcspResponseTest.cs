@@ -34,9 +34,9 @@ public class StapledOcspResponseTest
 		Unknown
 	}
 
-	private static async Task<CertificateValidationResult> Validate(ICertificateValidator validator, ReadOnlyMemory<byte> stapled, params Certificate[] presented)
+	private static ValueTask<CertificateValidationResult> Validate(ICertificateValidator validator, ReadOnlyMemory<byte> stapled, params Certificate[] presented)
 	{
-		return await validator.ValidateAsync(new CertificateValidationContext(presented, CertificateUsage.ServerAuthentication)
+		return validator.ValidateAsync(new CertificateValidationContext(presented, CertificateUsage.ServerAuthentication)
 		{
 			StapledOcspResponse = stapled,
 			TimeProvider = new FixedTimeProvider(Now)
@@ -44,12 +44,12 @@ public class StapledOcspResponseTest
 	}
 
 	// A response that the issuer signs, with one response for the certificate.
-	private static byte[] Staple(Certificate certificate, Authority issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate, byte[]? status = null)
+	private static byte[] Staple(Certificate certificate, Authority issuer, DateTimeOffset thisUpdate, DateTimeOffset nextUpdate)
 	{
 		return new TestOcsp.Basic
 		{
 			ResponderId = TestOcsp.ResponderByKey(issuer.Certificate),
-			Responses = [Entry(certificate, issuer, thisUpdate, nextUpdate, status)]
+			Responses = [Entry(certificate, issuer, thisUpdate, nextUpdate)]
 		}.Encode(issuer.Key);
 	}
 
@@ -80,15 +80,10 @@ public class StapledOcspResponseTest
 			}
 		);
 
-		return new TestOcsp.Basic
-		{
-			ResponderId = TestOcsp.ResponderByKey(responder),
-			Certificates = [responder.Encoded.ToArray()],
-			Responses = [Entry(certificate, issuer, Now.AddMinutes(-1), Now.AddHours(1))]
-		}.Encode(responderKey);
+		return TestOcsp.DelegatedResponse(TestOcsp.CertificateIdOf(certificate, issuer.Certificate), responder).Encode(responderKey);
 	}
 
-	private static byte[] CreateDefective(Defect defect, Certificate leaf, Authority issuer, Authority stranger)
+	private static byte[] CreateDefective(Defect defect, Certificate leaf, Authority issuer)
 	{
 		return defect switch
 		{
@@ -99,25 +94,31 @@ public class StapledOcspResponseTest
 			Defect.NotBasic => TestOcsp.Successful("1.3.6.1.5.5.7.48.1.99", [0x05, 0x00]),
 
 			// A response for another certificate of the issuer, which has another serial number.
-			Defect.OtherCertificate => Staple(issuer.Issue(new Template { Subject = Name("CN=Other"), SerialNumber = [0x02], SubjectPublicKeyInfo = leaf.PublicKeyInfo.Encoded.ToArray() }), issuer, Now.AddMinutes(-1), Now.AddHours(1)),
-			Defect.UnauthorizedSigner => SignedByDelegatedResponder(leaf, issuer, [ExtendedKeyUsage("1.3.6.1.5.5.7.3.1")]),
+			Defect.OtherCertificate => Ocsp(issuer.Issue(new Template { Subject = Name("CN=Other"), SerialNumber = [0x02], SubjectPublicKeyInfo = leaf.PublicKeyInfo.Encoded.ToArray() }), issuer, TestOcsp.Good),
+			Defect.UnauthorizedSigner => SignedByDelegatedResponder(leaf, issuer, [ExtendedKeyUsage(ServerAuthenticationOid)]),
 
 			// A second ago, beyond which no clock skew widens the validity of the responder's certificate.
 			Defect.ExpiredResponder => SignedByDelegatedResponder(leaf, issuer, [ExtendedKeyUsage(TestOcsp.OcspSigningOid)], Now.AddSeconds(-1)),
 
 			// The responder ID names the issuer, whose key does not verify the signature.
-			Defect.BadSignature => new TestOcsp.Basic
-			{
-				ResponderId = TestOcsp.ResponderByKey(issuer.Certificate),
-				Responses = [Entry(leaf, issuer, Now.AddMinutes(-1), Now.AddHours(1))]
-			}.Encode(stranger.Key),
+			Defect.BadSignature => SignedWithAnotherKey(leaf, issuer),
 
 			// Beyond the 5 minutes of clock skew at either end.
 			Defect.Expired => Staple(leaf, issuer, Now.AddHours(-2), Now.AddMinutes(-6)),
 			Defect.NotYetValid => Staple(leaf, issuer, Now.AddMinutes(6), Now.AddHours(1)),
-			Defect.Unknown => Staple(leaf, issuer, Now.AddMinutes(-1), Now.AddHours(1), TestOcsp.UnknownStatus),
+			Defect.Unknown => Ocsp(leaf, issuer, TestOcsp.UnknownStatus),
 			_ => throw new UnreachableException()
 		};
+
+		static byte[] SignedWithAnotherKey(Certificate leaf, Authority issuer)
+		{
+			using EcdsaP256 other = EcdsaP256.GenerateKey();
+			return new TestOcsp.Basic
+			{
+				ResponderId = TestOcsp.ResponderByKey(issuer.Certificate),
+				Responses = [Entry(leaf, issuer, Now.AddMinutes(-1), Now.AddHours(1))]
+			}.Encode(other);
+		}
 	}
 
 	private static TrustAnchorCertificateValidator Ignoring(Authority root, X509RevocationMode mode, FakeRetriever? retriever = null, bool ignoreRevocationUnknown = false)
@@ -136,7 +137,7 @@ public class StapledOcspResponseTest
 	{
 		CertificateValidationContext context = new([SelfSignedP256()], CertificateUsage.ServerAuthentication);
 
-		await Assert.That(context.StapledOcspResponse.IsEmpty).IsTrue();
+		await Assert.That(context.StapledOcspResponse).IsEmpty();
 	}
 
 	[Test]
@@ -153,8 +154,8 @@ public class StapledOcspResponseTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(whole.StapledOcspResponse.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(slice.StapledOcspResponse.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
+			await Assert.That(whole.StapledOcspResponse).IsEquivalentTo(expected, CollectionOrdering.Matching);
+			await Assert.That(slice.StapledOcspResponse).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		}
 	}
 
@@ -207,8 +208,8 @@ public class StapledOcspResponseTest
 		using Authority first = Authority.CreateRoot("CN=First");
 		using Authority second = Authority.CreateRoot("CN=Second");
 		using Authority firstAgain = Authority.CreateRoot("CN=First");
-		byte[] printable = Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x13, "Third"u8.ToArray()))));
-		byte[] utf8 = Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x0C, "Third"u8.ToArray()))));
+		byte[] printable = CommonName(PrintableStringTag, "Third");
+		byte[] utf8 = CommonName(Utf8StringTag, "Third");
 		using TrustAnchorCertificateValidator validator = new([second.Certificate, first.Certificate, firstAgain.Certificate, second.Certificate, CreateRoot(printable), CreateRoot(utf8)], SignatureKey.ImportSubjectPublicKeyInfo);
 		IReadOnlyList<ReadOnlyMemory<byte>> subjects = validator.TrustAnchorSubjects;
 		ICertificateValidator contract = validator;
@@ -408,7 +409,7 @@ public class StapledOcspResponseTest
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		CertificateExtension[] extensions = [ExtendedKeyUsage(TestOcsp.OcspSigningOid)];
 		Certificate responder = root.Issue(new Template { Subject = Name("CN=Responder"), SerialNumber = [0x03], SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(responderKey), Extensions = noCheck ? [.. extensions, NullExtension(TestOcsp.NoCheckOid)] : extensions });
-		byte[] response = new TestOcsp.Basic { ResponderId = TestOcsp.ResponderByKey(responder), Certificates = [responder.Encoded.ToArray()], Responses = [Entry(leaf, root, Now.AddMinutes(-1), Now.AddHours(1))] }.Encode(responderKey);
+		byte[] response = TestOcsp.DelegatedResponse(TestOcsp.CertificateIdOf(leaf, root.Certificate), responder).Encode(responderKey);
 		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo)
 		{
 			RevocationMode = X509RevocationMode.Offline,
@@ -472,12 +473,10 @@ public class StapledOcspResponseTest
 		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { RevocationMode = X509RevocationMode.Offline };
 		byte[] good = Ocsp(leaf, root, TestOcsp.Good);
 		byte[] tooLong = new byte[(64 << 10) + 1];
-		byte[] longest = new byte[64 << 10];
 		good.CopyTo(tooLong, 0);
-		good.CopyTo(longest, 0);
 
 		CertificateValidationResult tooLongResult = await Validate(validator, tooLong, leaf);
-		CertificateValidationResult longestResult = await Validate(validator, longest, leaf);
+		CertificateValidationResult longestResult = await Validate(validator, tooLong.AsMemory(0, 64 << 10), leaf);
 
 		using (Assert.Multiple())
 		{
@@ -590,9 +589,8 @@ public class StapledOcspResponseTest
 	public async Task RefusesAStapledResponseThatIsNotAcceptable(Defect defect, string detail)
 	{
 		using Authority root = Authority.CreateRoot();
-		using Authority stranger = Authority.CreateRoot("CN=Stranger");
 		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri]), Cdp(CrlUri)]);
-		byte[] stapled = CreateDefective(defect, leaf, root, stranger);
+		byte[] stapled = CreateDefective(defect, leaf, root);
 		FakeRetriever retriever = new()
 		{
 			Responder = Ocsp(leaf, root, TestOcsp.Good),
@@ -726,11 +724,7 @@ public class StapledOcspResponseTest
 			RevocationFlag = X509RevocationFlag.EndCertificateOnly
 		};
 
-		ValueTask<CertificateValidationResult> stapled = validator.ValidateAsync(new CertificateValidationContext([leaf, intermediate.Certificate], CertificateUsage.ServerAuthentication)
-		{
-			StapledOcspResponse = Ocsp(leaf, intermediate, TestOcsp.Good),
-			TimeProvider = new FixedTimeProvider(Now)
-		});
+		ValueTask<CertificateValidationResult> stapled = Validate(validator, Ocsp(leaf, intermediate, TestOcsp.Good), leaf, intermediate.Certificate);
 
 		using (Assert.Multiple())
 		{
@@ -769,7 +763,6 @@ public class StapledOcspResponseTest
 		using Authority issuer = root.CreateIntermediate();
 		using EcdsaP256 impostorKey = EcdsaP256.GenerateKey();
 		byte[] impostorKeyInfo = ExportSubjectPublicKeyInfo(impostorKey);
-		byte[] issuerKeyInfo = issuer.Certificate.PublicKeyInfo.Encoded.ToArray();
 		Certificate impostor = root.Issue
 		(
 			new Template
@@ -805,7 +798,7 @@ public class StapledOcspResponseTest
 
 		TrustAnchorCertificateValidator Create(X509RevocationMode mode, X509RevocationFlag flag, params CertificateRevocationList[] lists)
 		{
-			return new TrustAnchorCertificateValidator([root.Certificate], subjectPublicKeyInfo => SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo.SequenceEqual(impostorKeyInfo) ? issuerKeyInfo : subjectPublicKeyInfo))
+			return new TrustAnchorCertificateValidator([root.Certificate], subjectPublicKeyInfo => SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo.SequenceEqual(impostorKeyInfo) ? issuer.Certificate.PublicKeyInfo.Encoded.Span : subjectPublicKeyInfo))
 			{
 				RevocationMode = mode,
 				RevocationFlag = flag,

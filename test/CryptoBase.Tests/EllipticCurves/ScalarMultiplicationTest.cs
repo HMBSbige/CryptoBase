@@ -5,7 +5,8 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
-public class ScalarMultiplicationTest
+[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
+public class ScalarMultiplicationTest(CurveCase curve)
 {
 	private const int RandomCount = 16;
 
@@ -20,8 +21,7 @@ public class ScalarMultiplicationTest
 	private static readonly ConcurrentDictionary<(string Curve, CurvePoint Point), Lazy<(BigInteger Scalar, CurvePoint? Product)[]>> PowerProducts = new();
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task MultiplyBaseMatchesTheReference(CurveCase curve)
+	public async Task MultiplyBaseMatchesTheReference()
 	{
 		List<string> failures = [];
 
@@ -34,20 +34,9 @@ public class ScalarMultiplicationTest
 	}
 
 	// A test of its own for each point, so that the points of the larger curves multiply in parallel.
-	public static IEnumerable<(CurveCase Curve, int PointIndex)> MultiplyCases()
-	{
-		foreach (CurveCase curve in CurveCase.All())
-		{
-			for (int pointIndex = 0; pointIndex < 3; ++pointIndex)
-			{
-				yield return (curve, pointIndex);
-			}
-		}
-	}
-
 	[Test]
-	[MethodDataSource(nameof(MultiplyCases))]
-	public async Task MultiplyMatchesTheReference(CurveCase curve, int pointIndex)
+	[MatrixDataSource]
+	public async Task MultiplyMatchesTheReference([MatrixRange<int>(0, 2)] int pointIndex)
 	{
 		CurvePoint point = MultiplyPoint(curve, pointIndex);
 		List<string> failures = [];
@@ -61,8 +50,8 @@ public class ScalarMultiplicationTest
 	}
 
 	[Test]
-	[MethodDataSource(nameof(MultiplyCases))]
-	public async Task MultiplyHandlesExceptionalScalars(CurveCase curve, int pointIndex)
+	[MatrixDataSource]
+	public async Task MultiplyHandlesExceptionalScalars([MatrixRange<int>(0, 2)] int pointIndex)
 	{
 		CurvePoint point = MultiplyPoint(curve, pointIndex);
 		BigInteger[] scalars = [.. ExceptionalScalars(curve)];
@@ -77,8 +66,7 @@ public class ScalarMultiplicationTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task MultiplyBaseHandlesExceptionalScalars(CurveCase curve)
+	public async Task MultiplyBaseHandlesExceptionalScalars()
 	{
 		BigInteger[] scalars = [.. ExceptionalScalars(curve)];
 		List<string> failures = [];
@@ -94,8 +82,7 @@ public class ScalarMultiplicationTest
 	// Follows the digits of both multiplications on the scalars alone to find the additions of equal points, which only P-521 and SM2 have, at k = n − 18 and k = n − 6: there the last addition of k·P adds −9·P or −3·P to itself.
 	// The tests above would miss a wrong result there if the scalars did not hold it.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task ExceptionalScalarsMeetEqualPointsOnlyWhereExpected(CurveCase curve)
+	public async Task ExceptionalScalarsMeetEqualPointsOnlyWhereExpected()
 	{
 		BigInteger n = curve.Order;
 		List<string> found = [];
@@ -116,8 +103,7 @@ public class ScalarMultiplicationTest
 
 	// The entry takes k in [1, n − 1].
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task MultiplyBaseToAffineMatchesTheReference(CurveCase curve)
+	public async Task MultiplyBaseToAffineMatchesTheReference()
 	{
 		List<string> failures = [];
 
@@ -141,8 +127,7 @@ public class ScalarMultiplicationTest
 
 	// The entry takes k in [1, n − 1].
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task MultiplyBaseReduceXMatchesTheReference(CurveCase curve)
+	public async Task MultiplyBaseReduceXMatchesTheReference()
 	{
 		List<string> failures = [];
 
@@ -165,8 +150,7 @@ public class ScalarMultiplicationTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task TryMultiplyExportXMatchesTheReference(CurveCase curve)
+	public async Task TryMultiplyExportXMatchesTheReference()
 	{
 		byte[] destination = new byte[curve.FieldLength];
 		CurvePoint point = curve.Reference.RandomPoint(new Random(7));
@@ -188,8 +172,7 @@ public class ScalarMultiplicationTest
 
 	// The entry takes k in [1, n − 1] and normalizes k·G and k·P with one inversion; each must match its own normalization.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task MultiplyEncodeExportXMatchesSeparateNormalizations(CurveCase curve)
+	public async Task MultiplyEncodeExportXMatchesSeparateNormalizations()
 	{
 		CurvePoint point = curve.Reference.RandomPoint(new Random(9));
 		List<string> failures = [];
@@ -218,8 +201,7 @@ public class ScalarMultiplicationTest
 	// k·G and k·P must match the reference, by the kernels of a curve that has them and by the windows of ECGroup otherwise.
 	// The scalars are those of ExceptionalScalars, whose windows of G the table of P shares, and random ones.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task MultiplyEncodeWithTheTableMatchesTheReference(CurveCase curve)
+	public async Task MultiplyEncodeWithTheTableMatchesTheReference()
 	{
 		CurvePoint point = MultiplyPoint(curve, 1);
 		object pointWindows = curve.PointWindows(point);
@@ -245,8 +227,7 @@ public class ScalarMultiplicationTest
 	// k·P + l·Q from the table of P and from P itself, with Q = c·P for a known c, so that l = ∓k/c makes the sum the point at infinity or a double.
 	// k from ExceptionalScalars and 0 takes l random, 0 and ±k/c, and l takes the same scalars with a random k, and both 0.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task MultiplyAddEncodeMatchesTheReference(CurveCase curve)
+	public async Task MultiplyAddEncodeMatchesTheReference()
 	{
 		ECReference reference = curve.Reference;
 		BigInteger n = curve.Order;
@@ -292,8 +273,7 @@ public class ScalarMultiplicationTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task GeneratorTableHoldsTheMultiples(CurveCase curve)
+	public async Task GeneratorTableHoldsTheMultiples()
 	{
 		ECReference reference = curve.Reference;
 		CurvePoint[] table = curve.GeneratorTable();
@@ -326,8 +306,7 @@ public class ScalarMultiplicationTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task SelectFromGeneratorTableGivesEveryDigit(CurveCase curve)
+	public async Task SelectFromGeneratorTableGivesEveryDigit()
 	{
 		ECReference reference = curve.Reference;
 		int half = curve.GeneratorWindowLength;
@@ -365,8 +344,7 @@ public class ScalarMultiplicationTest
 
 	// The multiples stand for 1·P to 2^(w − 1)·P; a digit of 0 gives (0, 0).
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task SelectFromMultiplesGivesEveryDigit(CurveCase curve)
+	public async Task SelectFromMultiplesGivesEveryDigit()
 	{
 		Random random = new(9);
 		BigInteger p = curve.FieldModulus;
@@ -389,8 +367,8 @@ public class ScalarMultiplicationTest
 	}
 
 	[Test]
-	[MethodDataSource(nameof(MultiplyCases))]
-	public async Task MultiplesHoldEachMultiple(CurveCase curve, int pointIndex)
+	[MatrixDataSource]
+	public async Task MultiplesHoldEachMultiple([MatrixRange<int>(0, 2)] int pointIndex)
 	{
 		CurvePoint point = MultiplyPoint(curve, pointIndex);
 		CurvePoint[] multiples = curve.Multiples(point, MultiplyWindowLength);
@@ -400,8 +378,7 @@ public class ScalarMultiplicationTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.All))]
-	public async Task PatternScalarsGiveTheirDigits(CurveCase curve)
+	public async Task PatternScalarsGiveTheirDigits()
 	{
 		List<string> failures = [];
 

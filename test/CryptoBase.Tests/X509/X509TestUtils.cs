@@ -60,9 +60,10 @@ internal static class X509TestUtils
 	// The DER of the first PEM block with the label.
 	public static byte[] PemBlock(string text, string label)
 	{
-		string block = text.Substring(text.IndexOf($"-----BEGIN {label}-----", StringComparison.Ordinal));
+		ReadOnlySpan<char> block = text.AsSpan(text.IndexOf($"-----BEGIN {label}-----", StringComparison.Ordinal));
 		PemFields fields = PemEncoding.Find(block);
-		return Convert.FromBase64String(block[fields.Base64Data]);
+		byte[] der = new byte[fields.DecodedDataLength];
+		return Convert.TryFromBase64Chars(block[fields.Base64Data], der, out _) ? der : throw new FormatException();
 	}
 
 	// A Name of one common name whose value has the string type of tag, which X500DistinguishedName chooses by itself.
@@ -71,18 +72,16 @@ internal static class X509TestUtils
 		return Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(tag, System.Text.Encoding.UTF8.GetBytes(value)))));
 	}
 
-	// The contents of a DER TLV with a one-byte tag.
-	public static byte[] Contents(byte[] tlv)
+	public static ReadOnlySpan<byte> Contents(ReadOnlySpan<byte> tlv)
 	{
-		int lengthOfLength = tlv[1] < 0x80 ? 0 : tlv[1] & 0x7F;
-		return tlv.AsSpan(2 + lengthOfLength).ToArray();
+		AsnDecoder.ReadEncodedValue(tlv, AsnEncodingRules.DER, out int offset, out int length, out _);
+		return tlv.Slice(offset, length);
 	}
 
 	// The TLV with its length in one byte more than DER allows.
 	public static byte[] WithRedundantLengthByte(byte[] tlv)
 	{
-		int lengthOfLength = tlv[1] < 0x80 ? 0 : tlv[1] & 0x7F;
-		byte[] length = lengthOfLength is 0 ? [tlv[1]] : tlv.AsSpan(2, lengthOfLength).ToArray();
+		ReadOnlySpan<byte> length = tlv[1] < 0x80 ? tlv.AsSpan(1, 1) : tlv.AsSpan(2, tlv[1] & 0x7F);
 		return [tlv[0], (byte)(0x80 | length.Length + 1), 0x00, .. length, .. Contents(tlv)];
 	}
 
@@ -147,6 +146,15 @@ internal static class X509TestUtils
 		return SelfSigned(key, SignatureAlgorithm.EcdsaSha256);
 	}
 
+	// The SubjectPublicKeyInfo of a P-256 key, for the leaves whose private key no test uses.
+	public static byte[] LeafPublicKey { get; } = CreateLeafPublicKey();
+
+	private static byte[] CreateLeafPublicKey()
+	{
+		using EcdsaP256 key = EcdsaP256.GenerateKey();
+		return ExportSubjectPublicKeyInfo(key);
+	}
+
 	// The certificate with the last byte of its signature changed.
 	public static Certificate Tampered(Certificate certificate)
 	{
@@ -178,61 +186,22 @@ internal static class X509TestUtils
 	// Null fields are left out, and the hash AlgorithmIdentifiers have NULL parameters where nullParameters and maskNullParameters are set.
 	public static byte[] RsassaPssIdentifier(bool withParameters = true, string? hash = Sha256Oid, string? maskHash = Sha256Oid, int? saltLength = 32, int? trailerField = null, bool nullParameters = true, bool maskNullParameters = true, string maskGenerationFunction = Mgf1Oid)
 	{
-		AsnWriter writer = new(AsnEncodingRules.DER);
+		byte[] oid = Oid("1.2.840.113549.1.1.10");
 
-		using (writer.PushSequence())
+		if (!withParameters)
 		{
-			writer.WriteObjectIdentifier("1.2.840.113549.1.1.10");
-
-			if (withParameters)
-			{
-				using (writer.PushSequence())
-				{
-					if (hash is not null)
-					{
-						using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 0, true)))
-						{
-							WriteHashIdentifier(writer, hash, nullParameters);
-						}
-					}
-
-					if (maskHash is not null)
-					{
-						using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, 1, true)))
-						using (writer.PushSequence())
-						{
-							writer.WriteObjectIdentifier(maskGenerationFunction);
-							WriteHashIdentifier(writer, maskHash, maskNullParameters);
-						}
-					}
-
-					foreach ((int tagNumber, int? value) in (ReadOnlySpan<(int, int?)>)[(2, saltLength), (3, trailerField)])
-					{
-						if (value is { } integer)
-						{
-							using (writer.PushSequence(new Asn1Tag(TagClass.ContextSpecific, tagNumber, true)))
-							{
-								writer.WriteInteger(integer);
-							}
-						}
-					}
-				}
-			}
+			return Sequence(oid);
 		}
 
-		return writer.Encode();
-	}
+		return Sequence(oid, Sequence(
+			hash is null ? [] : Tlv(0xA0, HashIdentifier(hash, nullParameters)),
+			maskHash is null ? [] : Tlv(0xA1, Sequence(Oid(maskGenerationFunction), HashIdentifier(maskHash, maskNullParameters))),
+			saltLength is { } salt ? Tlv(0xA2, RsaTestUtils.Integer(salt)) : [],
+			trailerField is { } trailer ? Tlv(0xA3, RsaTestUtils.Integer(trailer)) : []));
 
-	private static void WriteHashIdentifier(AsnWriter writer, string hash, bool nullParameters)
-	{
-		using (writer.PushSequence())
+		static byte[] HashIdentifier(string hash, bool nullParameters)
 		{
-			writer.WriteObjectIdentifier(hash);
-
-			if (nullParameters)
-			{
-				writer.WriteNull();
-			}
+			return Sequence(Oid(hash), nullParameters ? [0x05, 0x00] : []);
 		}
 	}
 
@@ -470,16 +439,16 @@ internal static class X509TestUtils
 	}
 
 	// A loopback server that accepts connections and never answers, as an unreachable responder would, without the network.
-	public sealed class SilentServer : IDisposable
+	public sealed class SilentServer : IAsyncDisposable
 	{
 		private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-		private readonly List<Socket> _sockets = [];
+		private readonly Task _acceptLoop;
 		private int _connections;
 
 		public SilentServer()
 		{
 			_listener.Start();
-			_ = AcceptAsync();
+			_acceptLoop = AcceptAsync();
 		}
 
 		public int Connections => Volatile.Read(ref _connections);
@@ -489,37 +458,34 @@ internal static class X509TestUtils
 			return $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/{path}";
 		}
 
-		public void Dispose()
+		public async ValueTask DisposeAsync()
 		{
 			_listener.Dispose();
-
-			lock (_sockets)
-			{
-				foreach (Socket socket in _sockets)
-				{
-					socket.Dispose();
-				}
-			}
+			await _acceptLoop;
 		}
 
 		private async Task AcceptAsync()
 		{
+			List<Socket> sockets = [];
+
 			try
 			{
 				while (true)
 				{
-					Socket socket = await _listener.AcceptSocketAsync();
+					sockets.Add(await _listener.AcceptSocketAsync());
 					Interlocked.Increment(ref _connections);
-
-					lock (_sockets)
-					{
-						_sockets.Add(socket);
-					}
 				}
 			}
-			catch (Exception e) when (e is SocketException or ObjectDisposedException)
+			catch (Exception e) when (e is SocketException or InvalidOperationException)
 			{
-				// Dispose stops the listener, which ends the loop.
+				// Dispose stops the listener before or during an accept.
+			}
+			finally
+			{
+				foreach (Socket socket in sockets)
+				{
+					socket.Dispose();
+				}
 			}
 		}
 	}
@@ -539,7 +505,7 @@ internal static class X509TestUtils
 
 		public byte[] Subject { get; init; } = Name("CN=Subject");
 
-		public byte[] SubjectPublicKeyInfo { get; init; } = DefaultSubjectPublicKeyInfo;
+		public byte[] SubjectPublicKeyInfo { get; init; } = LeafPublicKey;
 
 		public byte[][] AfterSubjectPublicKeyInfo { get; init; } = [];
 
@@ -553,8 +519,6 @@ internal static class X509TestUtils
 
 		private static byte[] EcdsaSha256 => Sequence(Oid("1.2.840.10045.4.3.2"));
 
-		private static byte[] DefaultSubjectPublicKeyInfo { get; } = CreateSubjectPublicKeyInfo();
-
 		public byte[] Encode()
 		{
 			return Sequence([TbsCertificate(), OuterSignature, SignatureValue, .. AfterSignature]);
@@ -562,13 +526,7 @@ internal static class X509TestUtils
 
 		private byte[] TbsCertificate()
 		{
-			return Sequence([.. Version is null ? [] : (byte[][])[Version], SerialNumber, InnerSignature, Issuer, Validity, Subject, SubjectPublicKeyInfo, .. AfterSubjectPublicKeyInfo]);
-		}
-
-		private static byte[] CreateSubjectPublicKeyInfo()
-		{
-			using EcdsaP256 key = EcdsaP256.GenerateKey();
-			return ExportSubjectPublicKeyInfo(key);
+			return Sequence([Version ?? [], SerialNumber, InnerSignature, Issuer, Validity, Subject, SubjectPublicKeyInfo, .. AfterSubjectPublicKeyInfo]);
 		}
 	}
 }

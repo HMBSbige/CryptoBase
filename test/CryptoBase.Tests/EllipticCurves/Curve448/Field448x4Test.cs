@@ -3,12 +3,15 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using static CryptoBase.Tests.EllipticCurves.Curve448.Curve448Reference;
 using static CryptoBase.Tests.EllipticCurves.Curve448.Field448TestUtils;
-using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves.Curve448;
 
 // The bound states of 0, 1, limbs of 2^28 − 1 and the largest reduced limbs, combined, take the operands of the first and second products to their largest.
-public class Field448x4Test
+[GenerateGenericTest(typeof(Field448x4Avx2))]
+[GenerateGenericTest(typeof(Field448x4Avx512))]
+[GenerateGenericTest(typeof(Field448x4AdvSimd))]
+[GenerateGenericTest(typeof(Field448x4Sse41))]
+internal sealed class Field448x4Test<TField> where TField : unmanaged, IEdwardsField448x4<TField>
 {
 	private const int RandomCount = 6;
 
@@ -31,68 +34,10 @@ public class Field448x4Test
 
 	private static readonly (int Comb, uint Index, ulong Negative)[] Entries = [(0, 0, 0), (0, 0, ulong.MaxValue), (14, 31, ulong.MaxValue), (14, 31, 0), (7, 13, ulong.MaxValue), (3, 30, 0)];
 
-	[Test]
-	public async Task EveryFieldIsListed()
+	[Before(Test)]
+	public void CheckSupport()
 	{
-		SkipUnlessJit();
-		await Assert.That(Field448VectorCase.All().Select(static field => field.FieldType)).IsEquivalentTo(ImplementationsOf(typeof(IField448x4<>)));
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field448VectorCase), nameof(Field448VectorCase.All))]
-	public async Task CreateAndExtractKeepTheLanes(Field448VectorCase field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new RoundTrip())).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field448VectorCase), nameof(Field448VectorCase.All))]
-	public async Task LadderStepsMatchBigInteger(Field448VectorCase field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new LadderSteps(atBounds: false))).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field448VectorCase), nameof(Field448VectorCase.All))]
-	public async Task LadderStepsAtTheirBoundsMatchBigInteger(Field448VectorCase field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new LadderSteps(atBounds: true))).IsEmpty();
-	}
-
-	// The formulas are polynomials, so they hold for lanes that are not points.
-	[Test]
-	[MethodDataSource(typeof(Field448VectorCase), nameof(Field448VectorCase.All))]
-	public async Task TwistedStepsMatchBigInteger(Field448VectorCase field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new TwistedSteps(atBounds: false))).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field448VectorCase), nameof(Field448VectorCase.All))]
-	public async Task TwistedStepsAtTheirBoundsMatchBigInteger(Field448VectorCase field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new TwistedSteps(atBounds: true))).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field448VectorCase), nameof(Field448VectorCase.All))]
-	public async Task EdwardsStepsMatchBigInteger(Field448VectorCase field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new EdwardsSteps(atBounds: false))).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(Field448VectorCase), nameof(Field448VectorCase.All))]
-	public async Task EdwardsStepsAtTheirBoundsMatchBigInteger(Field448VectorCase field)
-	{
-		SkipUnlessSupported(field);
-		await Assert.That(field.Accept(new EdwardsSteps(atBounds: true))).IsEmpty();
+		Skip.Unless(TField.IsSupported, $"{typeof(TField).Name} is not supported here.");
 	}
 
 	private static List<Field448[]> Lanes()
@@ -116,7 +61,7 @@ public class Field448x4Test
 		return lanes;
 	}
 
-	private static List<(string Name, TField State, BigInteger[] Values)> States<TField>(bool atBounds) where TField : unmanaged, IField448x4<TField>
+	private static List<(string Name, TField State, BigInteger[] Values)> States(bool atBounds)
 	{
 		List<(string Name, TField State, BigInteger[] Values)> states = [];
 
@@ -124,7 +69,7 @@ public class Field448x4Test
 		{
 			foreach (Field448[] lanes in Lanes())
 			{
-				states.Add((Show(lanes), Create<TField>(lanes), Values(lanes)));
+				states.Add((Show(lanes), Create(lanes), Values(lanes)));
 			}
 
 			return states;
@@ -136,11 +81,11 @@ public class Field448x4Test
 		{
 			(string Name, ulong[] Limbs)[] lanes = [kinds[k & 3], kinds[k >> 2 & 3], kinds[k >> 4 & 3], kinds[k >> 6]];
 			ulong[][] limbs = [.. lanes.Select(static lane => lane.Limbs)];
-			states.Add(($"({string.Join(", ", lanes.Select(static lane => lane.Name))})", FromRaw<TField>(limbs), [.. limbs.Select(ValueOfRaw)]));
+			states.Add(($"({string.Join(", ", lanes.Select(static lane => lane.Name))})", FromRaw(limbs), [.. limbs.Select(ValueOfRaw)]));
 		}
 
 		ulong[][] alternate = [EvenLimbs(ReducedMaximum), OddLimbs(ReducedMaximum), OddLimbs(ReducedMaximum), EvenLimbs(ReducedMaximum)];
-		states.Add(("alternate limbs at the reduced maximum", FromRaw<TField>(alternate), [.. alternate.Select(ValueOfRaw)]));
+		states.Add(("alternate limbs at the reduced maximum", FromRaw(alternate), [.. alternate.Select(ValueOfRaw)]));
 		return states;
 	}
 
@@ -154,19 +99,19 @@ public class Field448x4Test
 		return string.Join(", ", lanes.Select(static lane => string.Join(':', LimbsOf(in lane).Select(static limb => limb.ToString("X")))));
 	}
 
-	private static TField Create<TField>(Field448[] lanes) where TField : unmanaged, IField448x4<TField>
+	private static TField Create(Field448[] lanes)
 	{
 		TField.Create(in lanes[0], in lanes[1], in lanes[2], in lanes[3], out TField result);
 		return result;
 	}
 
-	private static Field448[] Extract<TField>(TField value) where TField : unmanaged, IField448x4<TField>
+	private static Field448[] Extract(TField value)
 	{
 		TField.Extract(in value, out Field448 a, out Field448 b, out Field448 c, out Field448 d);
 		return [a, b, c, d];
 	}
 
-	private static void Check<TField>(List<string> failures, string operation, TField value, ulong[]? bound, params BigInteger[] expected) where TField : unmanaged, IField448x4<TField>
+	private static void Check(List<string> failures, string operation, TField value, ulong[]? bound, params BigInteger[] expected)
 	{
 		Field448[] lanes = Extract(value);
 
@@ -181,7 +126,7 @@ public class Field448x4Test
 		}
 	}
 
-	private static (int Size, Func<int, int, int> Offset) Layout<TField>()
+	private static (int Size, Func<int, int, int> Offset) Layout()
 	{
 		if (typeof(TField) == typeof(Field448x4Avx2))
 		{
@@ -208,11 +153,11 @@ public class Field448x4Test
 		throw new NotSupportedException($"{typeof(TField).Name} has no layout here.");
 	}
 
-	private static TField FromRaw<TField>(ulong[][] lanes) where TField : unmanaged
+	private static TField FromRaw(ulong[][] lanes)
 	{
 		TField value = default;
 		Span<byte> bytes = MemoryMarshal.AsBytes(new Span<TField>(ref value));
-		(int size, Func<int, int, int> offset) = Layout<TField>();
+		(int size, Func<int, int, int> offset) = Layout();
 
 		for (int lane = 0; lane < lanes.Length; ++lane)
 		{
@@ -234,10 +179,10 @@ public class Field448x4Test
 		return value;
 	}
 
-	private static ulong[] RawLimbs<TField>(TField value, int lane) where TField : unmanaged
+	private static ulong[] RawLimbs(TField value, int lane)
 	{
 		ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(new ReadOnlySpan<TField>(in value));
-		(int size, Func<int, int, int> offset) = Layout<TField>();
+		(int size, Func<int, int, int> offset) = Layout();
 		ulong[] limbs = new ulong[16];
 
 		for (int limb = 0; limb < limbs.Length; ++limb)
@@ -276,7 +221,7 @@ public class Field448x4Test
 		return LadderStep(swap is 0 ? state : [state[2], state[3], state[0], state[1]], u);
 	}
 
-	private static void RunStep<TField>(List<string> failures, string name, TField state, BigInteger[] values, Field448 u) where TField : unmanaged, IField448x4<TField>
+	private static void RunStep(List<string> failures, string name, TField state, BigInteger[] values, Field448 u)
 	{
 		TField[] multiplier = new TField[TField.MultiplierLength];
 		TField[] scratch = new TField[TField.ScratchLength];
@@ -319,153 +264,149 @@ public class Field448x4Test
 		return (point[0] * point[0], point[1] * point[1], point[2] * point[2], sum * sum);
 	}
 
-	private sealed class RoundTrip : IField448VectorVisitor<List<string>>
+	[Test]
+	public async Task CreateAndExtractKeepTheLanes()
 	{
-		public List<string> Visit<TField>() where TField : unmanaged, IEdwardsField448x4<TField>
+		List<string> failures = [];
+
+		foreach (Field448[] lanes in Lanes())
 		{
-			List<string> failures = [];
-
-			foreach (Field448[] lanes in Lanes())
-			{
-				Check(failures, $"Create {Show(lanes)}", Create<TField>(lanes), ReducedMaximum, Values(lanes));
-			}
-
-			return failures;
+			Check(failures, $"Create {Show(lanes)}", Create(lanes), ReducedMaximum, Values(lanes));
 		}
+
+		await Assert.That(failures).IsEmpty();
 	}
 
-	private sealed class LadderSteps(bool atBounds) : IField448VectorVisitor<List<string>>
+	[Test]
+	[MatrixDataSource]
+	public async Task LadderStepsMatchBigInteger([Matrix] bool atBounds)
 	{
-		public List<string> Visit<TField>() where TField : unmanaged, IEdwardsField448x4<TField>
+		List<string> failures = [];
+		List<(string Name, TField State, BigInteger[] Values)> states = States(atBounds);
+		List<Field448[]> all = Lanes();
+
+		for (int k = 0; k < states.Count; ++k)
 		{
-			List<string> failures = [];
-			List<(string Name, TField State, BigInteger[] Values)> states = States<TField>(atBounds);
-			List<Field448[]> all = Lanes();
-
-			for (int k = 0; k < states.Count; ++k)
-			{
-				(string name, TField state, BigInteger[] values) = states[k];
-				RunStep(failures, name, state, values, atBounds ? Largest : all[(k + 5) % all.Count][3]);
-			}
-
-			return failures;
+			(string name, TField state, BigInteger[] values) = states[k];
+			RunStep(failures, name, state, values, atBounds ? Largest : all[(k + 5) % all.Count][3]);
 		}
+
+		await Assert.That(failures).IsEmpty();
 	}
 
-	private sealed class TwistedSteps(bool atBounds) : IField448VectorVisitor<List<string>>
+	// The formulas are polynomials, so they hold for lanes that are not points.
+	[Test]
+	[MatrixDataSource]
+	public async Task TwistedStepsMatchBigInteger([Matrix] bool atBounds)
 	{
-		public List<string> Visit<TField>() where TField : unmanaged, IEdwardsField448x4<TField>
+		List<string> failures = [];
+		TField[] scratch = new TField[TField.ScratchLength];
+
+		foreach ((string name, TField state, BigInteger[] values) in States(atBounds))
 		{
-			List<string> failures = [];
-			TField[] scratch = new TField[TField.ScratchLength];
+			TField doubled = state;
+			TField.TwistedDouble(ref doubled, ref scratch[0]);
+			Check(failures, $"TwistedDouble {name}", doubled, ProductMaximum, TwistedDouble(values));
 
-			foreach ((string name, TField state, BigInteger[] values) in States<TField>(atBounds))
+			foreach ((int comb, uint index, ulong negative) in Entries)
 			{
-				TField doubled = state;
-				TField.TwistedDouble(ref doubled, ref scratch[0]);
-				Check(failures, $"TwistedDouble {name}", doubled, ProductMaximum, TwistedDouble(values));
+				TwistedBaseTable.Select(comb, index, 0, out TwistedNielsPoint entry);
+				TField sum = state;
+				TField.SelectBase(comb, index, negative, ref scratch[0]);
+				TField.TwistedAdd(ref sum, ref scratch[0]);
+				Check(failures, $"TwistedAdd {name}, entry {index} of comb {comb}, {negative:X}", sum, ProductMaximum, TwistedAdd(values, in entry, negative is not 0));
+			}
+		}
 
-				foreach ((int comb, uint index, ulong negative) in Entries)
+		await Assert.That(failures).IsEmpty();
+	}
+
+	private static BigInteger[] TwistedDouble(BigInteger[] point)
+	{
+		(BigInteger xx, BigInteger yy, BigInteger zz, BigInteger ss) = Squares(point);
+		BigInteger e = ss - xx - yy;
+		BigInteger g = yy - xx;
+		BigInteger f = 2 * zz + xx - yy;
+		BigInteger h = xx + yy;
+		return [e * f, g * h, f * g, e * h];
+	}
+
+	private static BigInteger[] TwistedAdd(BigInteger[] point, in TwistedNielsPoint entry, bool negative)
+	{
+		BigInteger plus = ValueOf(in entry.YPlusX);
+		BigInteger minus = ValueOf(in entry.YMinusX);
+		BigInteger product = ValueOf(in entry.TwoDXY);
+		(BigInteger e0, BigInteger e1, BigInteger e3) = negative ? (plus, minus, -product) : (minus, plus, product);
+		BigInteger p0 = (point[0] - point[1]) * e0;
+		BigInteger p1 = (point[0] + point[1]) * e1;
+		BigInteger p2 = point[2] * 2;
+		BigInteger p3 = point[3] * e3;
+		BigInteger e = p1 + p0;
+		BigInteger h = p1 - p0;
+		BigInteger f = p2 - p3;
+		BigInteger g = p2 + p3;
+		return [e * f, g * h, f * g, e * h];
+	}
+
+	[Test]
+	[MatrixDataSource]
+	public async Task EdwardsStepsMatchBigInteger([Matrix] bool atBounds)
+	{
+		List<string> failures = [];
+		EdwardsAffinePoint[] affine = AffinePoints();
+		TField[] scratch = new TField[TField.ScratchLength];
+
+		foreach ((string name, TField state, BigInteger[] values) in States(atBounds))
+		{
+			TField doubled = state;
+			TField.Double(ref doubled, ref scratch[0]);
+			Check(failures, $"Double {name}", doubled, ProductMaximum, Double(values));
+
+			for (int i = 0; i < affine.Length; ++i)
+			{
+				foreach (bool negative in (bool[])[false, true])
 				{
-					TwistedBaseTable.Select(comb, index, 0, out TwistedNielsPoint entry);
 					TField sum = state;
-					TField.SelectBase(comb, index, negative, ref scratch[0]);
-					TField.TwistedAdd(ref sum, ref scratch[0]);
-					Check(failures, $"TwistedAdd {name}, entry {index} of comb {comb}, {negative:X}", sum, ProductMaximum, TwistedAdd(values, in entry, negative is not 0));
+					TField.LoadAffine(in affine[i], negative, ref scratch[0]);
+					TField.Add(ref sum, ref scratch[0]);
+					Check(failures, $"Add {name}, affine point {i}, negated: {negative}", sum, ProductMaximum, Add(values, in affine[i], negative));
 				}
 			}
-
-			return failures;
 		}
 
-		private static BigInteger[] TwistedDouble(BigInteger[] point)
-		{
-			(BigInteger xx, BigInteger yy, BigInteger zz, BigInteger ss) = Squares(point);
-			BigInteger e = ss - xx - yy;
-			BigInteger g = yy - xx;
-			BigInteger f = 2 * zz + xx - yy;
-			BigInteger h = xx + yy;
-			return [e * f, g * h, f * g, e * h];
-		}
-
-		private static BigInteger[] TwistedAdd(BigInteger[] point, in TwistedNielsPoint entry, bool negative)
-		{
-			BigInteger plus = ValueOf(in entry.YPlusX);
-			BigInteger minus = ValueOf(in entry.YMinusX);
-			BigInteger product = ValueOf(in entry.TwoDXY);
-			(BigInteger e0, BigInteger e1, BigInteger e3) = negative ? (plus, minus, -product) : (minus, plus, product);
-			BigInteger p0 = (point[0] - point[1]) * e0;
-			BigInteger p1 = (point[0] + point[1]) * e1;
-			BigInteger p2 = point[2] * 2;
-			BigInteger p3 = point[3] * e3;
-			BigInteger e = p1 + p0;
-			BigInteger h = p1 - p0;
-			BigInteger f = p2 - p3;
-			BigInteger g = p2 + p3;
-			return [e * f, g * h, f * g, e * h];
-		}
+		await Assert.That(failures).IsEmpty();
 	}
 
-	private sealed class EdwardsSteps(bool atBounds) : IField448VectorVisitor<List<string>>
+	private static BigInteger[] Double(BigInteger[] point)
 	{
-		public List<string> Visit<TField>() where TField : unmanaged, IEdwardsField448x4<TField>
+		(BigInteger xx, BigInteger yy, BigInteger zz, BigInteger ss) = Squares(point);
+		BigInteger x = ss - xx - yy;
+		BigInteger y = yy - xx;
+		BigInteger s = xx + yy;
+		BigInteger t = 2 * zz - xx - yy;
+		return [x * t, y * s, s * t, x * y];
+	}
+
+	private static BigInteger[] Add(BigInteger[] point, in EdwardsAffinePoint affine, bool negative)
+	{
+		BigInteger x = ValueOf(in affine.X);
+		BigInteger y = ValueOf(in affine.Y);
+		BigInteger product = ValueOf(in affine.DXY);
+
+		if (negative)
 		{
-			List<string> failures = [];
-			EdwardsAffinePoint[] affine = AffinePoints();
-			TField[] scratch = new TField[TField.ScratchLength];
-
-			foreach ((string name, TField state, BigInteger[] values) in States<TField>(atBounds))
-			{
-				TField doubled = state;
-				TField.Double(ref doubled, ref scratch[0]);
-				Check(failures, $"Double {name}", doubled, ProductMaximum, Double(values));
-
-				for (int i = 0; i < affine.Length; ++i)
-				{
-					foreach (bool negative in (bool[])[false, true])
-					{
-						TField sum = state;
-						TField.LoadAffine(in affine[i], negative, ref scratch[0]);
-						TField.Add(ref sum, ref scratch[0]);
-						Check(failures, $"Add {name}, affine point {i}, negated: {negative}", sum, ProductMaximum, Add(values, in affine[i], negative));
-					}
-				}
-			}
-
-			return failures;
+			x = -x;
+			product = -product;
 		}
 
-		private static BigInteger[] Double(BigInteger[] point)
-		{
-			(BigInteger xx, BigInteger yy, BigInteger zz, BigInteger ss) = Squares(point);
-			BigInteger x = ss - xx - yy;
-			BigInteger y = yy - xx;
-			BigInteger s = xx + yy;
-			BigInteger t = 2 * zz - xx - yy;
-			return [x * t, y * s, s * t, x * y];
-		}
-
-		private static BigInteger[] Add(BigInteger[] point, in EdwardsAffinePoint affine, bool negative)
-		{
-			BigInteger x = ValueOf(in affine.X);
-			BigInteger y = ValueOf(in affine.Y);
-			BigInteger product = ValueOf(in affine.DXY);
-
-			if (negative)
-			{
-				x = -x;
-				product = -product;
-			}
-
-			BigInteger a = point[0] * x;
-			BigInteger b = point[1] * y;
-			BigInteger c = point[3] * product;
-			BigInteger s = (point[0] + point[1]) * (x + y);
-			BigInteger e = s - a - b;
-			BigInteger f = point[2] - c;
-			BigInteger g = point[2] + c;
-			BigInteger h = b - a;
-			return [e * f, g * h, f * g, e * h];
-		}
+		BigInteger a = point[0] * x;
+		BigInteger b = point[1] * y;
+		BigInteger c = point[3] * product;
+		BigInteger s = (point[0] + point[1]) * (x + y);
+		BigInteger e = s - a - b;
+		BigInteger f = point[2] - c;
+		BigInteger g = point[2] + c;
+		BigInteger h = b - a;
+		return [e * f, g * h, f * g, e * h];
 	}
 }

@@ -13,19 +13,14 @@ namespace CryptoBase.Tests.X509;
 // Chains that RsaKey issues, against the platform.
 public class RsaCertificateBclTest
 {
-	public static IEnumerable<Func<SignatureAlgorithm>> Algorithms()
-	{
-		return RsaTestUtils.Algorithms.Select(static algorithm => (Func<SignatureAlgorithm>)(() => algorithm));
-	}
-
 	// A root and an intermediate with RsaKey, issuing with each algorithm, load on the platform, and PlatformCertificateValidator builds the chain to the root as a custom trust anchor.
 	// A leaf with a changed signature fails, which macOS reports as a partial chain.
 	// macOS verifies no RSASSA-PSS signature in a chain, so those cases are skipped there before they issue certificates that share the others' names and keys and would break those chains too.
 	[Test]
-	[MethodDataSource(nameof(Algorithms))]
+	[MethodDataSource(typeof(RsaTestUtils), nameof(RsaTestUtils.Algorithms))]
 	public async Task ThePlatformValidatesChainsOfRsaKeys(SignatureAlgorithm algorithm)
 	{
-		if (OperatingSystem.IsMacOS() && algorithm is SignatureAlgorithm.RsaPssSha256 or SignatureAlgorithm.RsaPssSha384 or SignatureAlgorithm.RsaPssSha512)
+		if (OperatingSystem.IsMacOS() && RsaTestUtils.PssAlgorithms.Contains(algorithm))
 		{
 			Skip.Test("macOS does not verify RSASSA-PSS signatures in certificate chains.");
 		}
@@ -61,12 +56,10 @@ public class RsaCertificateBclTest
 			foreach ((X509Certificate2 loaded, Certificate certificate) in ((X509Certificate2, Certificate)[])[(bclRoot, root), (bclIntermediate, intermediate), (bclLeaf, leaf)])
 			{
 				await Assert.That(loaded.SignatureAlgorithm.Value).IsEqualTo(certificate.SignatureAlgorithm.Oid);
-				await Assert.That(loaded.SubjectName.RawData).IsEquivalentTo(certificate.Subject.ToArray(), CollectionOrdering.Matching);
+				await Assert.That(certificate.Subject).IsEquivalentTo(loaded.SubjectName.RawData, CollectionOrdering.Matching);
 			}
 
-			await Assert.That(result.IsValid).IsTrue().Because($"{result.Error} {result.Message}");
-			await Assert.That(result.PathEnd).IsEqualTo(CertificatePathEnd.TrustAnchor);
-			await Assert.That(result.Path.Select(static certificate => Convert.ToHexString(certificate.Encoded.Span))).IsEquivalentTo([Convert.ToHexString(leaf.Encoded.Span), Convert.ToHexString(intermediate.Encoded.Span), Convert.ToHexString(root.Encoded.Span)], CollectionOrdering.Matching);
+			await TrustAnchorCertificateValidatorTest.AssertValid(result, leaf, intermediate, root);
 			await Assert.That(tamperedResult.IsValid).IsFalse();
 			await Assert.That(tamperedResult.Errors).Contains(OperatingSystem.IsMacOS() ? CertificateValidationError.UntrustedRoot : CertificateValidationError.InvalidSignature).Because(tamperedResult.Message ?? "");
 		}

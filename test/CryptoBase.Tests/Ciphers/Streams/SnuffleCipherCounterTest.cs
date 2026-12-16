@@ -45,8 +45,8 @@ public class SnuffleCipherCounterTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(SnuffleCipherTestUtils), nameof(CipherCases))]
-	public async Task SetCounterMatchesSequentialStreamAfterPartialBlocks(SnuffleCase cipher)
+	[CombinedDataSources]
+	public async Task SetCounterMatchesSequentialStreamAfterPartialBlocks([MethodDataSource(typeof(SnuffleCipherTestUtils), nameof(CipherCases))] SnuffleCase cipher, [Arguments(1, 63, 64, 65)] int consumed)
 	{
 		using SnuffleCipher oracle = cipher.Create();
 		byte[] expected = new byte[321];
@@ -54,20 +54,17 @@ public class SnuffleCipherCounterTest
 		byte[] source = new byte[129];
 		byte[] actual = new byte[source.Length];
 
-		foreach (int consumed in new[] { 1, 63, 64, 65 })
+		using SnuffleCipher crypto = cipher.Create();
+		crypto.Xor(source.AsSpan(0, consumed), actual);
+
+		foreach (ulong counter in new ulong[] { 3, 1, 1, 0 })
 		{
-			using SnuffleCipher crypto = cipher.Create();
-			crypto.Xor(source.AsSpan().Slice(0, consumed), actual);
+			SetCounter(crypto, counter);
+			crypto.Xor(source.AsSpan(0, 1), actual);
+			crypto.Xor(source.AsSpan(1), actual.AsSpan(1));
 
-			foreach (ulong counter in new ulong[] { 3, 1, 1, 0 })
-			{
-				SetCounter(crypto, counter);
-				crypto.Xor(source.AsSpan().Slice(0, 1), actual);
-				crypto.Xor(source.AsSpan().Slice(1), actual.AsSpan().Slice(1));
-
-				byte[] expectedSegment = expected.AsSpan().Slice((int)counter * 64, actual.Length).ToArray();
-				await Assert.That(actual).IsEquivalentTo(expectedSegment, CollectionOrdering.Matching);
-			}
+			ArraySegment<byte> expectedSegment = new(expected, (int)counter * 64, actual.Length);
+			await Assert.That(actual).IsEquivalentTo(expectedSegment, CollectionOrdering.Matching);
 		}
 	}
 }

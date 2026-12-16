@@ -6,37 +6,52 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hashes.Sha3;
 
-// XofContractTest covers the IXof contract with this function name and customization string;
-// these tests compare the output with independent oracles, cover cloning, and the equivalence with SHAKE when both strings are empty.
-public class CShakeTest
+[InheritsTests]
+public sealed class CShake128Test() : CShakeTest<CShake128Xof, Shake128Core>(CShake128Xof.Create, CShake128Xof.HashData, static xof => xof.Clone());
+
+[InheritsTests]
+public sealed class CShake256Test() : CShakeTest<CShake256Xof, Shake256Core>(CShake256Xof.Create, CShake256Xof.HashData, static xof => xof.Clone());
+
+// The IXof contract runs with a function name and customization string, which every operation must keep.
+[InheritsTests]
+public abstract class CShakeTest<T, TShake>(Func<ReadOnlySpan<byte>, ReadOnlySpan<byte>, T> create, Action<ReadOnlySpan<byte>, ReadOnlySpan<byte>, ReadOnlySpan<byte>, Span<byte>> hashData, Func<T, T> clone) : XofContractTest<T>(ShakeTest<TShake>.Rate) where T : class, IXof<T> where TShake : unmanaged, IXofCore<TShake>
 {
-	internal static readonly byte[] Name = "KMAC"u8.ToArray();
-	internal static readonly byte[] Customization = "My Tagged Application"u8.ToArray();
+	private static readonly byte[] Name = "KMAC"u8.ToArray();
+	private static readonly byte[] Customization = "My Tagged Application"u8.ToArray();
+
+	protected override T Create()
+	{
+		return create(Name, Customization);
+	}
+
+	protected override void HashData(ReadOnlySpan<byte> source, Span<byte> destination)
+	{
+		hashData(Name, Customization, source, destination);
+	}
+
+	public static IEnumerable<CShakeSample> Samples => Sp800_185Samples.CShake.Where(static sample => sample.Rate == ShakeTest<TShake>.Rate);
 
 	[Test]
-	[MethodDataSource(typeof(Sp800_185Samples), nameof(Sp800_185Samples.CShake))]
+	[MethodDataSource(nameof(Samples))]
 	public async Task MatchesNistSamples(CShakeSample sample)
 	{
 		byte[] expected = Convert.FromHexString(sample.Output);
 		byte[] customization = Encoding.ASCII.GetBytes(sample.Customization);
+		using T xof = create([], customization);
+		xof.Append(sample.Data);
 
-		if (sample.SecurityStrength is 128)
+		using (Assert.Multiple())
 		{
-			await VerifySample<CShake128Xof>(sample.Data, customization, expected);
-		}
-		else
-		{
-			await VerifySample<CShake256Xof>(sample.Data, customization, expected);
+			await AssertWrites(expected, destination => hashData([], customization, sample.Data, destination));
+			await AssertWrites(expected, xof.Read);
 		}
 	}
 
 	// SP 800-185, Sec. 3.3: with an empty function name and customization string, cSHAKE is SHAKE.
 	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof), typeof(Shake128Core))]
-	[GenerateGenericTest(typeof(CShake256Xof), typeof(Shake256Core))]
-	public async Task EmptyNameAndCustomizationGiveShake<T, TShake>() where T : class, IXof<T> where TShake : unmanaged, IXofCore<TShake>
+	public async Task EmptyNameAndCustomizationGiveShake()
 	{
-		int rate = XofContractTest.BlockLength<T>();
+		int rate = ShakeTest<TShake>.Rate;
 
 		foreach (int inputLength in (int[])[0, 1, rate - 1, rate, rate + 1, 3 * rate + 5])
 		{
@@ -49,14 +64,14 @@ public class CShakeTest
 
 				using T created = T.Create();
 				created.Append(source);
-				using T customized = Create<T>([], []);
+				using T customized = create([], []);
 				customized.Append(source);
 
 				using (Assert.Multiple())
 				{
 					await AssertWrites(expected, destination => Xof<TShake>.HashData(source, destination));
 					await AssertWrites(expected, destination => T.HashData(source, destination));
-					await AssertWrites(expected, destination => HashData<T>([], [], source, destination));
+					await AssertWrites(expected, destination => hashData([], [], source, destination));
 					await AssertWrites(expected, created.Read);
 					await AssertWrites(expected, customized.Read);
 				}
@@ -68,11 +83,9 @@ public class CShakeTest
 	// 2 + (3 + rate) + (3 + rate - 8) bytes end on the boundary.
 	// The lengths of the last pair, 65536 bits and more, take three bytes to encode.
 	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task MatchesReference<T>() where T : class, IXof<T>
+	public async Task MatchesReference()
 	{
-		int rate = XofContractTest.BlockLength<T>();
+		int rate = ShakeTest<TShake>.Rate;
 		int outputLength = 2 * rate + 3;
 		(byte[] Name, byte[] Customization)[] pairs =
 		[
@@ -89,12 +102,12 @@ public class CShakeTest
 			{
 				byte[] source = CreateDeterministicSource(inputLength);
 				byte[] expected = KeccakReference.CShake(source, rate, name, customization, outputLength);
-				using T xof = Create<T>(name, customization);
+				using T xof = create(name, customization);
 				xof.Append(source);
 
 				using (Assert.Multiple())
 				{
-					await AssertWrites(expected, destination => HashData<T>(name, customization, source, destination));
+					await AssertWrites(expected, destination => hashData(name, customization, source, destination));
 					await AssertWrites(expected, xof.GetCurrentHash);
 					await AssertWrites(expected, xof.Read);
 				}
@@ -103,25 +116,23 @@ public class CShakeTest
 	}
 
 	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task CloneIsIndependent<T>() where T : class, IXof<T>
+	public async Task CloneIsIndependent()
 	{
-		int rate = XofContractTest.BlockLength<T>();
+		int rate = ShakeTest<TShake>.Rate;
 		byte[] source = CreateDeterministicSource(rate + 32);
-		byte[] expected = Output<T>(Concat(source, source), 3 * rate);
-		using T xof = Create<T>(Name, Customization);
+		byte[] expected = Output(Concat(source, source), 3 * rate);
+		using T xof = Create();
 		xof.Append(source);
 
-		using T absorbing = Clone(xof);
+		using T absorbing = clone(xof);
 		absorbing.Append(source);
 		await AssertWrites(expected, absorbing.GetCurrentHash);
-		await AssertWrites(Output<T>(source, 3 * rate), xof.GetCurrentHash);
+		await AssertWrites(Output(source, 3 * rate), xof.GetCurrentHash);
 
 		xof.Append(source);
 		byte[] actual = new byte[expected.Length];
 		xof.Read(actual.AsSpan(0, rate + 2));
-		T reading = Clone(xof);
+		T reading = clone(xof);
 		byte[] rest = new byte[expected.Length - (rate + 2)];
 		xof.Read(rest);
 		reading.Read(actual.AsSpan(rate + 2));
@@ -136,19 +147,17 @@ public class CShakeTest
 		// The clone keeps the function name and customization string through a reset.
 		reading.Reset();
 		reading.Append(source);
-		await AssertWrites(Output<T>(source, rate + 1), reading.Read);
+		await AssertWrites(Output(source, rate + 1), reading.Read);
 
 		reading.Dispose();
-		await Assert.That(() => Clone(reading)).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => clone(reading)).ThrowsExactly<ObjectDisposedException>();
 	}
 
 	// The prefix is absorbed before the output is written, so the destination may overlap the source.
 	[Test]
-	[GenerateGenericTest(typeof(CShake128Xof))]
-	[GenerateGenericTest(typeof(CShake256Xof))]
-	public async Task HashDataSupportsOverlappingSourceAndDestination<T>() where T : class, IXof<T>
+	public async Task HashDataSupportsOverlappingSourceAndDestination()
 	{
-		int rate = XofContractTest.BlockLength<T>();
+		int rate = ShakeTest<TShake>.Rate;
 
 		// Without a function name or customization string, a short input and output take one block each.
 		foreach ((byte[] name, byte[] customization, int inputLength, int outputLength) in new[] { (Name, Customization, rate + 9, 2 * rate + 1), ([], [], rate + 9, 2 * rate + 1), ([], [], rate - 1, rate) })
@@ -158,65 +167,9 @@ public class CShakeTest
 
 			await HashAlgorithmTestUtils.VerifyOverlappingHashData(source, expected, (input, output) =>
 			{
-				HashData<T>(name, customization, input, output.Slice(0, expected.Length));
+				hashData(name, customization, input, output.Slice(0, expected.Length));
 				return expected.Length;
 			});
 		}
-	}
-
-	private static async Task VerifySample<T>(byte[] data, byte[] customization, byte[] expected) where T : class, IXof<T>
-	{
-		using T xof = Create<T>([], customization);
-		xof.Append(data);
-
-		using (Assert.Multiple())
-		{
-			await AssertWrites(expected, destination => HashData<T>([], customization, data, destination));
-			await AssertWrites(expected, xof.Read);
-		}
-	}
-
-	private static T Create<T>(ReadOnlySpan<byte> functionName, ReadOnlySpan<byte> customization) where T : class, IXof<T>
-	{
-		if (typeof(T) == typeof(CShake128Xof))
-		{
-			return (T)(object)CShake128Xof.Create(functionName, customization);
-		}
-
-		return typeof(T) == typeof(CShake256Xof) ? (T)(object)CShake256Xof.Create(functionName, customization) : throw new NotSupportedException(typeof(T).Name);
-	}
-
-	private static void HashData<T>(ReadOnlySpan<byte> functionName, ReadOnlySpan<byte> customization, ReadOnlySpan<byte> source, Span<byte> destination) where T : class, IXof<T>
-	{
-		if (typeof(T) == typeof(CShake128Xof))
-		{
-			CShake128Xof.HashData(functionName, customization, source, destination);
-		}
-		else if (typeof(T) == typeof(CShake256Xof))
-		{
-			CShake256Xof.HashData(functionName, customization, source, destination);
-		}
-		else
-		{
-			throw new NotSupportedException(typeof(T).Name);
-		}
-	}
-
-	private static T Clone<T>(T xof) where T : class, IXof<T>
-	{
-		return xof switch
-		{
-			CShake128Xof cShake => (T)(object)cShake.Clone(),
-			CShake256Xof cShake => (T)(object)cShake.Clone(),
-			_ => throw new NotSupportedException(typeof(T).Name)
-		};
-	}
-
-	// The output with the function name and customization string that the instances of these tests use.
-	private static byte[] Output<T>(ReadOnlySpan<byte> source, int length) where T : class, IXof<T>
-	{
-		byte[] output = new byte[length];
-		HashData<T>(Name, Customization, source, output);
-		return output;
 	}
 }

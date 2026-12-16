@@ -6,42 +6,17 @@ using CryptoBase.Macs.Hmac;
 namespace CryptoBase.Tests.Hashes.Sha3;
 
 // Random messages of up to 4 * rate + 1 bytes, appended in random pieces that include empty ones, against the oracles in Sha3TestUtils.
-public class Sha3DifferentialTest
+[GenerateGenericTest(typeof(Sha3_224Core))]
+[GenerateGenericTest(typeof(Sha3_256Core))]
+[GenerateGenericTest(typeof(Sha3_384Core))]
+[GenerateGenericTest(typeof(Sha3_512Core))]
+public class Sha3DifferentialTest<T> where T : unmanaged, IHmacHashCore<T>
 {
 	private const int MessageCount = 200;
 	private const int MessagesPerKey = 40;
 
-	public static IEnumerable<int> HashLengths => [28, 32, 48, 64];
-
 	[Test]
-	[MethodDataSource(nameof(HashLengths))]
-	public Task RandomMessagesMatchOracle(int hashLength)
-	{
-		return hashLength switch
-		{
-			28 => VerifyHashes<Sha3_224Core>(),
-			32 => VerifyHashes<Sha3_256Core>(),
-			48 => VerifyHashes<Sha3_384Core>(),
-			64 => VerifyHashes<Sha3_512Core>(),
-			_ => throw new ArgumentOutOfRangeException(nameof(hashLength))
-		};
-	}
-
-	[Test]
-	[MethodDataSource(nameof(HashLengths))]
-	public Task RandomHmacsMatchOracle(int hashLength)
-	{
-		return hashLength switch
-		{
-			28 => VerifyHmacs<Sha3_224Core>(),
-			32 => VerifyHmacs<Sha3_256Core>(),
-			48 => VerifyHmacs<Sha3_384Core>(),
-			64 => VerifyHmacs<Sha3_512Core>(),
-			_ => throw new ArgumentOutOfRangeException(nameof(hashLength))
-		};
-	}
-
-	private static async Task VerifyHashes<T>() where T : unmanaged, IHmacHashCore<T>
+	public async Task RandomMessagesMatchOracle()
 	{
 		int rate = T.HmacBlockSize;
 		Random random = new(T.HashLength);
@@ -67,7 +42,8 @@ public class Sha3DifferentialTest
 		}
 	}
 
-	private static async Task VerifyHmacs<T>() where T : unmanaged, IHmacHashCore<T>
+	[Test]
+	public async Task RandomHmacsMatchOracle()
 	{
 		int rate = T.HmacBlockSize;
 		Random random = new(T.HashLength);

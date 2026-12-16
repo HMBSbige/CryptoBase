@@ -22,9 +22,7 @@ public class StreamHashExtensionsTest
 		using MemoryStream stream = new(source, false);
 		stream.Position = startOffset;
 
-		int written = useAsync
-			? await HashAlgorithm<Sha256Core>.HashDataAsync(stream, destination)
-			: HashAlgorithm<Sha256Core>.HashData(stream, destination);
+		int written = await ComputeSha256Async(stream, destination, useAsync);
 
 		await AssertOutput(destination, expected, written);
 		await Assert.That(stream.Position).IsEqualTo(stream.Length);
@@ -42,14 +40,7 @@ public class StreamHashExtensionsTest
 
 		using (Assert.Multiple())
 		{
-			if (useAsync)
-			{
-				await Assert.That(() => HashAlgorithm<Sha256Core>.HashDataAsync(stream, destination).AsTask()).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
-			}
-			else
-			{
-				await Assert.That(() => HashAlgorithm<Sha256Core>.HashData(stream, destination)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
-			}
+			await Assert.That(() => ComputeSha256Async(stream, destination, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
 			await Assert.That(stream.Position).IsEqualTo(11);
 			await Assert.That(destination).All(static value => value is DestinationSentinel);
 		}
@@ -64,9 +55,7 @@ public class StreamHashExtensionsTest
 		byte[] destination = new byte[HashAlgorithm<Sha256Core>.HashLength];
 		using MemoryStream stream = new LimitedReadMemoryStream(source, 7);
 
-		int written = useAsync
-			? await HashAlgorithm<Sha256Core>.HashDataAsync(stream, destination)
-			: HashAlgorithm<Sha256Core>.HashData(stream, destination);
+		int written = await ComputeSha256Async(stream, destination, useAsync);
 
 		await AssertOutput(destination, expected, written);
 		await Assert.That(stream.Position).IsEqualTo(stream.Length);
@@ -206,21 +195,17 @@ public class StreamHashExtensionsTest
 	}
 
 	[Test]
+	[GenerateGenericTest(typeof(HashAlgorithm<Sha256Core>))]
+	[GenerateGenericTest(typeof(Blake3HashAlgorithm))]
 	[MatrixDataSource]
-	public async Task AppendRejectsDisposedHasherBeforeReading([Matrix] AppendSourceKind kind, [Matrix] bool useBlake3, [Matrix] bool useAsync)
+	public async Task AppendRejectsDisposedHasherBeforeReading<TAlgorithm>([Matrix] AppendSourceKind kind, [Matrix] bool useAsync) where TAlgorithm : class, IHashAlgorithm<TAlgorithm>
 	{
 		using Stream stream = AppendSources.Create(kind);
 		long position = stream.Position;
+		TAlgorithm hasher = TAlgorithm.Create();
+		hasher.Dispose();
 
-		if (useBlake3)
-		{
-			await VerifyAppendRejectsDisposed(Blake3HashAlgorithm.Create(), stream, useAsync);
-		}
-		else
-		{
-			await VerifyAppendRejectsDisposed(HashAlgorithm<Sha256Core>.Create(), stream, useAsync);
-		}
-
+		await Assert.That(() => AppendAsync(hasher, stream, useAsync)).ThrowsExactly<ObjectDisposedException>();
 		await Assert.That(stream.Position).IsEqualTo(position);
 	}
 
@@ -234,16 +219,19 @@ public class StreamHashExtensionsTest
 		using HashAlgorithm<Sha256Core> hasher = HashAlgorithm<Sha256Core>.Create();
 		using Blake3HashAlgorithm blake3 = Blake3HashAlgorithm.Create();
 		using Stream stream = AppendSources.Create(kind);
-		byte[] blake3Actual = new byte[Blake3HashAlgorithm.HashLength];
 
 		hasher.Append(source);
 		blake3.Append(source);
 		await AppendAsync(hasher, stream, useAsync);
 		await AppendAsync(blake3, stream, useAsync);
-		blake3.GetCurrentHash(blake3Actual);
 
 		await AssertCurrentHash(hasher, SHA256.HashData(source));
-		await Assert.That(blake3Actual).IsEquivalentTo(blake3Expected, CollectionOrdering.Matching);
+		await AssertCurrentHash(blake3, blake3Expected);
+	}
+
+	private static async Task<int> ComputeSha256Async(Stream stream, byte[] destination, bool useAsync)
+	{
+		return useAsync ? await HashAlgorithm<Sha256Core>.HashDataAsync(stream, destination) : HashAlgorithm<Sha256Core>.HashData(stream, destination);
 	}
 
 	private static async Task AppendAsync<TAlgorithm>(TAlgorithm hasher, Stream stream, bool useAsync) where TAlgorithm : class, IHashAlgorithm<TAlgorithm>
@@ -258,23 +246,9 @@ public class StreamHashExtensionsTest
 		}
 	}
 
-	private static async Task VerifyAppendRejectsDisposed<TAlgorithm>(TAlgorithm hasher, Stream stream, bool useAsync) where TAlgorithm : class, IHashAlgorithm<TAlgorithm>
+	private static async Task AssertCurrentHash<TAlgorithm>(TAlgorithm hasher, byte[] expected) where TAlgorithm : class, IHashAlgorithm<TAlgorithm>
 	{
-		hasher.Dispose();
-
-		if (useAsync)
-		{
-			await Assert.That(() => hasher.AppendAsync(stream).AsTask()).ThrowsExactly<ObjectDisposedException>();
-		}
-		else
-		{
-			await Assert.That(() => hasher.Append(stream)).ThrowsExactly<ObjectDisposedException>();
-		}
-	}
-
-	private static async Task AssertCurrentHash(HashAlgorithm<Sha256Core> hasher, byte[] expected)
-	{
-		byte[] actual = new byte[HashAlgorithm<Sha256Core>.HashLength];
+		byte[] actual = new byte[TAlgorithm.HashLength];
 		hasher.GetCurrentHash(actual);
 		await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}

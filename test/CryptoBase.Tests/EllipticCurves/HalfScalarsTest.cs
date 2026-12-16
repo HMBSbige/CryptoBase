@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
-public class HalfScalarsTest
+internal class HalfScalarsTest
 {
 	private const int RandomCount = 256;
 
@@ -14,13 +14,9 @@ public class HalfScalarsTest
 	// values that n divides by about 2^64 to 2^127 and values that n is near a multiple of, whose first quotients the leading bits of the remainders cannot take;
 	// and random values.
 	[Test]
-	public async Task SplitGivesHalfScalars()
-	{
-		await Assert.That(Check<SM2Order>()).IsEmpty();
-		await Assert.That(Check<P256Order>()).IsEmpty();
-	}
-
-	private static List<string> Check<TOrder>() where TOrder : unmanaged, IMontgomeryModulus
+	[GenerateGenericTest(typeof(SM2Order))]
+	[GenerateGenericTest(typeof(P256Order))]
+	public async Task SplitGivesHalfScalars<TOrder>() where TOrder : unmanaged, IMontgomeryModulus
 	{
 		BigInteger n = ModulusCase.FromLimbs(TOrder.Modulus);
 		SortedSet<BigInteger> scalars = [0, 1, 2, 3, n - 1, n - 2, n - 3, (n - 1) / 2, (n + 1) / 2, Half - 1];
@@ -50,7 +46,7 @@ public class HalfScalarsTest
 
 		foreach (BigInteger scalar in scalars)
 		{
-			FieldElement<TOrder>.TryImport(CurveCase.EncodeInteger(scalar, TOrder.ByteLength), out FieldElement<TOrder> element);
+			FieldElement<TOrder> element = ECTestUtils.ToScalar<TOrder>(scalar);
 			HalfScalars<TOrder>.Split(in element, out UInt128 first, out UInt128 second, out bool negative);
 			BigInteger v1 = first;
 			BigInteger v2 = negative ? -(BigInteger)second : second;
@@ -61,6 +57,6 @@ public class HalfScalarsTest
 			}
 		}
 
-		return failures;
+		await Assert.That(failures).IsEmpty();
 	}
 }

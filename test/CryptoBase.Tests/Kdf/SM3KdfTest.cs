@@ -22,20 +22,16 @@ public class SM3KdfTest
 			([.. Hex($"{EncryptC1X} {EncryptC1Y} {EncryptW}"), .. bob], Hex("58373260 F067EC48 667C21C1 44F8BC33 CD304978 8651FFD5 F738003E 51DF3117 4D0E4E40 2FD87F45 81B612F7 4259DB57 4F67ECE6")),
 			([.. alice, .. bob, .. Hex($"{ExchangePointAX} {ExchangePointAY} {ExchangePointBX} {ExchangePointBY} {ExchangeG1} {ExchangeG2} {ExchangeG3}")], Hex("68B20D30 77EA6E2B 82531583 6FDBC633")),
 		];
-		List<int> failures = [];
 
-		for (int i = 0; i < examples.Length; ++i)
+		using (Assert.Multiple())
 		{
-			byte[] key = new byte[examples[i].Key.Length];
-			SM3Kdf.DeriveKey(examples[i].Secret, key);
-
-			if (!key.AsSpan().SequenceEqual(examples[i].Key))
+			for (int i = 0; i < examples.Length; ++i)
 			{
-				failures.Add(i);
+				byte[] key = new byte[examples[i].Key.Length];
+				SM3Kdf.DeriveKey(examples[i].Secret, key);
+				await Assert.That(key).IsEquivalentTo(examples[i].Key, CollectionOrdering.Matching).Because($"example {i}");
 			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// Keys of 1 byte to 41 blocks, around the groups of vector lanes, against the blocks SM3(Z ‖ ct) one at a time.
@@ -78,32 +74,19 @@ public class SM3KdfTest
 
 	// The secret may lie anywhere in the output, before its start, after it or across its end, and the key is the same.
 	[Test]
-	public async Task SecretMayOverlapTheOutput()
+	[MatrixDataSource]
+	public async Task SecretMayOverlapTheOutput([Matrix(1, 32, 100, 160, 1000)] int length, [Matrix(-150, -40, 0, 40, 150)] int shift)
 	{
 		byte[] secret = [.. Enumerable.Range(0, 100).Select(static i => (byte)(i * 31 + 7))];
-		List<string> failures = [];
+		byte[] expected = new byte[length];
+		SM3Kdf.DeriveKey(secret, expected);
 
-		foreach (int length in (int[])[1, 32, 100, 160, 1000])
-		{
-			byte[] expected = new byte[length];
-			SM3Kdf.DeriveKey(secret, expected);
+		const int secretOffset = 200;
+		int outputOffset = secretOffset + shift;
+		byte[] buffer = KdfTestUtils.CreateOverlapBuffer(secret, secretOffset, outputOffset, length);
+		SM3Kdf.DeriveKey(buffer.AsSpan(secretOffset, secret.Length), buffer.AsSpan(outputOffset, length));
 
-			foreach (int shift in (int[])[-150, -40, 0, 40, 150])
-			{
-				byte[] buffer = new byte[1500];
-				const int secretOffset = 200;
-				int outputOffset = secretOffset + shift;
-				secret.CopyTo(buffer, secretOffset);
-				SM3Kdf.DeriveKey(buffer.AsSpan(secretOffset, secret.Length), buffer.AsSpan(outputOffset, length));
-
-				if (!buffer.AsSpan(outputOffset, length).SequenceEqual(expected))
-				{
-					failures.Add($"a key of {length} bytes, {shift} bytes from the secret");
-				}
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
+		await Assert.That(buffer.AsMemory(outputOffset, length)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}
 
 	[Test]

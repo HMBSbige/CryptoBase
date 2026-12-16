@@ -13,13 +13,16 @@ using static CryptoBase.Tests.X509.X509TestUtils;
 
 namespace CryptoBase.Tests.X509;
 
-public class CertificateTest
+internal sealed class CertificateTest
 {
 	[Test]
-	[MatrixDataSource]
-	public async Task DecodesWhatTheBclEncodes([Matrix(256, 384, 521)] int curveBits, [Matrix(SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.EcdsaSha384, SignatureAlgorithm.EcdsaSha512)] SignatureAlgorithm algorithm)
+	[GenerateGenericTest(typeof(EcdsaP256))]
+	[GenerateGenericTest(typeof(EcdsaP384))]
+	[GenerateGenericTest(typeof(EcdsaP521))]
+	[MethodDataSource(typeof(EcdsaTestUtils), nameof(EcdsaTestUtils.Algorithms))]
+	public async Task DecodesWhatTheBclEncodes<T>(SignatureAlgorithm algorithm) where T : class, IEcdsa<T>
 	{
-		using ECDsa key = ECDsa.Create(EcdsaCurve(curveBits).Curve);
+		using ECDsa key = ECDsa.Create(EcdsaCurve<T>());
 		using X509Certificate2 expected = BclSelfSigned(key, EcdsaTestUtils.HashName(algorithm), "CN=Decode, O=CryptoBase", static request =>
 		{
 			request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
@@ -44,7 +47,7 @@ public class CertificateTest
 			await Assert.That(certificate.PublicKeyInfo.Encoded).IsEquivalentTo(expected.PublicKey.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
 			await Assert.That(certificate.PublicKeyInfo.Algorithm.Oid).IsEqualTo("1.2.840.10045.2.1");
 			await Assert.That(certificate.SignatureAlgorithm.Oid).IsEqualTo(expected.SignatureAlgorithm.Value);
-			await Assert.That(certificate.SignatureAlgorithm.Parameters.IsEmpty).IsTrue();
+			await Assert.That(certificate.SignatureAlgorithm.Parameters).IsEmpty();
 			await Assert.That(certificate.Extensions.Select(static extension => (extension.Oid, extension.Critical, Value: Convert.ToHexString(extension.Value.Span)))).IsEquivalentTo(expected.Extensions.Select(static extension => (extension.Oid?.Value ?? "", extension.Critical, Value: Convert.ToHexString(extension.RawData))), CollectionOrdering.Matching);
 			await Assert.That(certificate.VerifySignature(publicKey)).IsTrue();
 			await Assert.That(key.VerifyData(certificate.TbsCertificate.Span, certificate.Signature.Span, EcdsaTestUtils.HashName(algorithm), DSASignatureFormat.Rfc3279DerSequence)).IsTrue();
@@ -56,10 +59,9 @@ public class CertificateTest
 	[MatrixDataSource]
 	public async Task KeyUsageMatchesTheBcl([Matrix(X509KeyUsageFlags.DigitalSignature, X509KeyUsageFlags.KeyAgreement, X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, X509KeyUsageFlags.EncipherOnly, X509KeyUsageFlags.DecipherOnly, X509KeyUsageFlags.KeyAgreement | X509KeyUsageFlags.DecipherOnly, (X509KeyUsageFlags)0x80FF)] X509KeyUsageFlags usage)
 	{
-		CertificateParts parts = new();
 		byte[] value = new X509KeyUsageExtension(usage, true).RawData;
 
-		Certificate certificate = Certificate.Decode((parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", value, [0x01, 0x01, 0xFF]))] }).Encode());
+		Certificate certificate = WithExtensions(Extension("2.5.29.15", value, [0x01, 0x01, 0xFF]));
 
 		await Assert.That(certificate.KeyUsage).IsEqualTo(usage);
 	}
@@ -72,9 +74,7 @@ public class CertificateTest
 	[Arguments(new byte[] { 0x03, 0x04, 0x00, 0x01, 0x80, 0x00 }, X509KeyUsageFlags.EncipherOnly | X509KeyUsageFlags.DecipherOnly)]
 	public async Task KeyUsageAcceptsTrailingZeroBits(byte[] value, X509KeyUsageFlags usage)
 	{
-		CertificateParts parts = new();
-
-		Certificate certificate = Certificate.Decode((parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", value))] }).Encode());
+		Certificate certificate = WithExtensions(Extension("2.5.29.15", value));
 
 		await Assert.That(certificate.KeyUsage).IsEqualTo(usage);
 	}
@@ -88,7 +88,7 @@ public class CertificateTest
 		{
 			await Assert.That(Certificate.Decode(parts.Encode()).KeyUsage).IsNull();
 			await Assert.That(Certificate.Decode((parts with { Version = null }).Encode()).KeyUsage).IsNull();
-			await Assert.That(Certificate.Decode((parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.19", [0x30, 0x00]))] }).Encode()).KeyUsage).IsNull();
+			await Assert.That(WithExtensions(Extension(BasicConstraintsOid, [0x30, 0x00])).KeyUsage).IsNull();
 		}
 	}
 
@@ -97,7 +97,8 @@ public class CertificateTest
 	{
 		Certificate first = SelfSignedP256();
 		Certificate second = SelfSignedP256();
-		string text = $"header\n{PemEncoding.WriteString("PUBLIC KEY", first.PublicKeyInfo.Encoded.Span)}\n{PemEncoding.WriteString("CERTIFICATE", first.Encoded.Span)}\nbetween\n{PemEncoding.WriteString("CERTIFICATE", second.Encoded.Span)}\n";
+		string publicKey = PemEncoding.WriteString("PUBLIC KEY", first.PublicKeyInfo.Encoded.Span);
+		string text = $"header\n{publicKey}\n{PemEncoding.WriteString("CERTIFICATE", first.Encoded.Span)}\nbetween\n{PemEncoding.WriteString("CERTIFICATE", second.Encoded.Span)}\n";
 		Certificate[] all = Certificate.DecodePemAll(text);
 
 		using (Assert.Multiple())
@@ -105,8 +106,7 @@ public class CertificateTest
 			await Assert.That(Certificate.DecodePem(text).Encoded).IsEquivalentTo(first.Encoded.ToArray(), CollectionOrdering.Matching);
 			await Assert.That(all.Select(static certificate => Convert.ToHexString(certificate.Encoded.Span))).IsEquivalentTo([Convert.ToHexString(first.Encoded.Span), Convert.ToHexString(second.Encoded.Span)], CollectionOrdering.Matching);
 			await Assert.That(Certificate.DecodePemAll("no blocks")).IsEmpty();
-			await Assert.That(() => Certificate.DecodePem(PemEncoding.WriteString("PUBLIC KEY", first.PublicKeyInfo.Encoded.Span))).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => Certificate.DecodePem(PemEncoding.WriteString("PUBLIC KEY", first.PublicKeyInfo.Encoded.Span))).Throws<ArgumentException>().WithMessageContaining("The text holds no CERTIFICATE block.");
+			await Assert.That(() => Certificate.DecodePem(publicKey)).Throws<ArgumentException>().WithParameterName("source").And.WithMessageContaining("The text holds no CERTIFICATE block.");
 			await Assert.That(static () => Certificate.DecodePem(PemEncoding.WriteString("CERTIFICATE", [0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
 			await Assert.That(static () => Certificate.DecodePemAll(PemEncoding.WriteString("CERTIFICATE", [0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
 		}
@@ -151,55 +151,45 @@ public class CertificateTest
 
 	// RFC 8410, Sec. 6: id-Ed25519 without parameters signs the TBSCertificate with Ed25519, whose 64-byte signature fills the BIT STRING.
 	[Test]
-	public async Task VerifiesEd25519CertificatesOfOpenSsl()
+	public Task VerifiesEd25519CertificatesOfOpenSsl()
 	{
-		Certificate root = Certificate.DecodePem(OpenSslCertificates.Ed25519Root);
-		Certificate leaf = Certificate.DecodePem(OpenSslCertificates.Ed25519Leaf);
-		using ISignatureKey rootKey = SignatureKey.ImportSubjectPublicKeyInfo(root.PublicKeyInfo.Encoded.Span);
-		using ISignatureKey leafKey = SignatureKey.ImportSubjectPublicKeyInfo(leaf.PublicKeyInfo.Encoded.Span);
-		using EcdsaP256 ecdsa = EcdsaP256.GenerateKey();
-		byte[] tampered = leaf.Encoded.ToArray();
-		tampered[leaf.Encoded.Length - leaf.Signature.Length] ^= 1;
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(root.SignatureAlgorithm.Encoded).IsEquivalentTo(AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.Ed25519).Encoded.ToArray(), CollectionOrdering.Matching);
-			await Assert.That(leaf.SignatureAlgorithm.TryGetSignatureAlgorithm(out SignatureAlgorithm algorithm) ? algorithm : default).IsEqualTo(SignatureAlgorithm.Ed25519);
-			await Assert.That(leaf.Signature.Length).IsEqualTo(64);
-			await Assert.That(rootKey.GetType()).IsEqualTo(typeof(Ed25519));
-			await Assert.That(root.VerifySignature(rootKey)).IsTrue();
-			await Assert.That(leaf.VerifySignature(rootKey)).IsTrue();
-			await Assert.That(leaf.VerifySignature(leafKey)).IsFalse();
-			await Assert.That(leaf.VerifySignature(ecdsa)).IsFalse();
-			await Assert.That(Certificate.Decode(tampered).VerifySignature(rootKey)).IsFalse();
-		}
+		return VerifyEdDsaCertificates<Ed25519>(OpenSslCertificates.Ed25519Root, OpenSslCertificates.Ed25519Leaf, SignatureAlgorithm.Ed25519, 64);
 	}
 
 	// RFC 8410, Sec. 6: Ed448 with an empty context.
 	[Test]
-	public async Task VerifiesExternalEd448Certificates()
+	public Task VerifiesExternalEd448Certificates()
 	{
-		Certificate root = Certificate.DecodePem(ExternalCertificates.Ed448Root);
-		Certificate leaf = Certificate.DecodePem(ExternalCertificates.Ed448Leaf);
+		return VerifyEdDsaCertificates<Ed448>(ExternalCertificates.Ed448Root, ExternalCertificates.Ed448Leaf, SignatureAlgorithm.Ed448, 114);
+	}
+
+	private static async Task VerifyEdDsaCertificates<T>(string rootPem, string leafPem, SignatureAlgorithm expected, int signatureLength) where T : class, ISignatureKey
+	{
+		Certificate root = Certificate.DecodePem(rootPem);
+		Certificate leaf = Certificate.DecodePem(leafPem);
 		using ISignatureKey rootKey = SignatureKey.ImportSubjectPublicKeyInfo(root.PublicKeyInfo.Encoded.Span);
 		using ISignatureKey leafKey = SignatureKey.ImportSubjectPublicKeyInfo(leaf.PublicKeyInfo.Encoded.Span);
 		using EcdsaP256 ecdsa = EcdsaP256.GenerateKey();
-		using Ed25519 ed25519 = Ed25519.GenerateKey();
 		byte[] tampered = leaf.Encoded.ToArray();
 		tampered[leaf.Encoded.Length - leaf.Signature.Length] ^= 1;
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(root.SignatureAlgorithm.Encoded).IsEquivalentTo(AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.Ed448).Encoded.ToArray(), CollectionOrdering.Matching);
-			await Assert.That(leaf.SignatureAlgorithm.TryGetSignatureAlgorithm(out SignatureAlgorithm algorithm) ? algorithm : default).IsEqualTo(SignatureAlgorithm.Ed448);
-			await Assert.That(leaf.Signature.Length).IsEqualTo(114);
-			await Assert.That(rootKey.GetType()).IsEqualTo(typeof(Ed448));
+			await Assert.That(root.SignatureAlgorithm.Encoded).IsEquivalentTo(AlgorithmIdentifier.FromSignatureAlgorithm(expected).Encoded.ToArray(), CollectionOrdering.Matching);
+			await Assert.That(leaf.SignatureAlgorithm.TryGetSignatureAlgorithm(out SignatureAlgorithm algorithm) ? algorithm : default).IsEqualTo(expected);
+			await Assert.That(leaf.Signature.Length).IsEqualTo(signatureLength);
+			await Assert.That(rootKey).IsTypeOf<T>();
 			await Assert.That(root.VerifySignature(rootKey)).IsTrue();
 			await Assert.That(leaf.VerifySignature(rootKey)).IsTrue();
 			await Assert.That(leaf.VerifySignature(leafKey)).IsFalse();
 			await Assert.That(leaf.VerifySignature(ecdsa)).IsFalse();
-			await Assert.That(leaf.VerifySignature(ed25519)).IsFalse();
 			await Assert.That(Certificate.Decode(tampered).VerifySignature(rootKey)).IsFalse();
+
+			if (expected is SignatureAlgorithm.Ed448)
+			{
+				using Ed25519 ed25519 = Ed25519.GenerateKey();
+				await Assert.That(leaf.VerifySignature(ed25519)).IsFalse();
+			}
 		}
 	}
 
@@ -207,8 +197,7 @@ public class CertificateTest
 	public async Task OtherAlgorithmsDecodeButDoNotVerify()
 	{
 		using RSA key = RsaTestUtils.CreateBclKey();
-		CertificateRequest request = new("CN=RSA", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-		using X509Certificate2 rsa = request.CreateSelfSigned(Now.AddDays(-1), Now.AddDays(1));
+		using X509Certificate2 rsa = BclSelfSigned(key, SignatureAlgorithm.RsaPkcs1Sha256, "CN=RSA");
 		using EcdsaP256 ecdsa = EcdsaP256.GenerateKey();
 
 		Certificate certificate = Certificate.Decode(rsa.RawData);
@@ -231,7 +220,8 @@ public class CertificateTest
 		Certificate negative = Certificate.Decode((parts with { SerialNumber = [0x02, 0x01, 0xFF] }).Encode());
 		Certificate zero = Certificate.Decode((parts with { SerialNumber = [0x02, 0x01, 0x00] }).Encode());
 		Certificate emptySubject = Certificate.Decode((parts with { Subject = Sequence() }).Encode());
-		Certificate unknownCritical = Certificate.Decode((parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("1.3.6.1.4.1.99999.1", [0x05, 0x00], [0x01, 0x01, 0xFF]))] }).Encode());
+		Certificate unknownCritical = WithExtensions(Extension("1.3.6.1.4.1.99999.1", [0x05, 0x00], [0x01, 0x01, 0xFF]));
+		CertificateExtension extension = await Assert.That(unknownCritical.Extensions).HasSingleItem();
 
 		using (Assert.Multiple())
 		{
@@ -241,8 +231,8 @@ public class CertificateTest
 			await Assert.That(negative.SerialNumber).IsEquivalentTo((byte[])[0xFF], CollectionOrdering.Matching);
 			await Assert.That(zero.SerialNumber).IsEquivalentTo((byte[])[0x00], CollectionOrdering.Matching);
 			await Assert.That(emptySubject.Subject).IsEquivalentTo((byte[])[0x30, 0x00], CollectionOrdering.Matching);
-			await Assert.That(unknownCritical.Extensions.Single().Critical).IsTrue();
-			await Assert.That(unknownCritical.Extensions.Single().Value).IsEquivalentTo((byte[])[0x05, 0x00], CollectionOrdering.Matching);
+			await Assert.That(extension.Critical).IsTrue();
+			await Assert.That(extension.Value).IsEquivalentTo((byte[])[0x05, 0x00], CollectionOrdering.Matching);
 		}
 	}
 
@@ -269,6 +259,7 @@ public class CertificateTest
 	{
 		CertificateParts parts = new();
 		byte[] valid = parts.Encode();
+		byte[] twoParameters = Sequence(Oid("1.2.840.10045.4.3.2"), [0x05, 0x00], [0x05, 0x00]);
 
 		yield return static () => ("empty", []);
 		yield return () => ("trailing byte", [.. valid, 0]);
@@ -281,7 +272,7 @@ public class CertificateTest
 		yield return () => ("version after the field", (parts with { Version = Tlv(0xA0, [0x02, 0x01, 0x02, 0x05, 0x00]) }).Encode());
 		yield return () => ("serial number with a redundant leading byte", (parts with { SerialNumber = [0x02, 0x02, 0x00, 0x01] }).Encode());
 		yield return () => ("inner and outer signature algorithms differ", (parts with { OuterSignature = CertificateParts.EcdsaSha384 }).Encode());
-		yield return () => ("algorithm identifier with two parameters", (parts with { InnerSignature = Sequence(Oid("1.2.840.10045.4.3.2"), [0x05, 0x00], [0x05, 0x00]), OuterSignature = Sequence(Oid("1.2.840.10045.4.3.2"), [0x05, 0x00], [0x05, 0x00]) }).Encode());
+		yield return () => ("algorithm identifier with two parameters", (parts with { InnerSignature = twoParameters, OuterSignature = twoParameters }).Encode());
 		yield return () => ("issuer is not a Name", (parts with { Issuer = [0x02, 0x01, 0x01] }).Encode());
 		yield return () => ("empty relative distinguished name", (parts with { Issuer = Sequence(Tlv(0x31)) }).Encode());
 		yield return () => ("attribute without a value", (parts with { Issuer = Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3")))) }).Encode());
@@ -296,13 +287,13 @@ public class CertificateTest
 		yield return () => ("signature that is not a BIT STRING", (parts with { SignatureValue = [0x04, 0x01, 0x00] }).Encode());
 		yield return () => ("field after the signature", (parts with { AfterSignature = [[0x05, 0x00]] }).Encode());
 		yield return () => ("unique identifier in v1", (parts with { Version = null, AfterSubjectPublicKeyInfo = [Tlv(0x81, [0x00, 0x01])] }).Encode());
-		yield return () => ("extensions in v1", (parts with { Version = null, AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.19", [0x30, 0x00]))] }).Encode());
-		yield return () => ("extensions in v2", (parts with { Version = Tlv(0xA0, [0x02, 0x01, 0x01]), AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.19", [0x30, 0x00]))] }).Encode());
+		yield return () => ("extensions in v1", (parts with { Version = null, AfterSubjectPublicKeyInfo = [Extensions(Extension(BasicConstraintsOid, [0x30, 0x00]))] }).Encode());
+		yield return () => ("extensions in v2", (parts with { Version = Tlv(0xA0, [0x02, 0x01, 0x01]), AfterSubjectPublicKeyInfo = [Extensions(Extension(BasicConstraintsOid, [0x30, 0x00]))] }).Encode());
 		yield return () => ("no extensions in the SEQUENCE", (parts with { AfterSubjectPublicKeyInfo = [Extensions()] }).Encode());
-		yield return () => ("two SEQUENCEs of extensions", (parts with { AfterSubjectPublicKeyInfo = [Tlv(0xA3, Sequence(Extension("2.5.29.19", [0x30, 0x00])), Sequence(Extension("2.5.29.15", [0x03, 0x01, 0x00])))] }).Encode());
-		yield return () => ("an extension twice", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.19", [0x30, 0x00]), Extension("2.5.29.19", [0x30, 0x00]))] }).Encode());
-		yield return () => ("critical encoded as FALSE", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.19", [0x30, 0x00], [0x01, 0x01, 0x00]))] }).Encode());
-		yield return () => ("extension value that is not an OCTET STRING", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Sequence(Oid("2.5.29.19"), [0x30, 0x00]))] }).Encode());
+		yield return () => ("two SEQUENCEs of extensions", (parts with { AfterSubjectPublicKeyInfo = [Tlv(0xA3, Sequence(Extension(BasicConstraintsOid, [0x30, 0x00])), Sequence(Extension("2.5.29.15", [0x03, 0x01, 0x00])))] }).Encode());
+		yield return () => ("an extension twice", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension(BasicConstraintsOid, [0x30, 0x00]), Extension(BasicConstraintsOid, [0x30, 0x00]))] }).Encode());
+		yield return () => ("critical encoded as FALSE", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension(BasicConstraintsOid, [0x30, 0x00], [0x01, 0x01, 0x00]))] }).Encode());
+		yield return () => ("extension value that is not an OCTET STRING", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Sequence(Oid(BasicConstraintsOid), [0x30, 0x00]))] }).Encode());
 		yield return () => ("key usage with no bit set", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", [0x03, 0x01, 0x00]))] }).Encode());
 		yield return () => ("key usage with zero bits", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", [0x03, 0x02, 0x07, 0x00]))] }).Encode());
 		yield return () => ("key usage with a nonzero unused bit", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", [0x03, 0x02, 0x07, 0x81]))] }).Encode());
@@ -310,7 +301,7 @@ public class CertificateTest
 		yield return () => ("key usage of three bytes", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", [0x03, 0x04, 0x07, 0x80, 0x00, 0x80]))] }).Encode());
 		yield return () => ("key usage that is not a BIT STRING", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", [0x04, 0x01, 0x80]))] }).Encode());
 		yield return () => ("key usage followed by more data", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", [0x03, 0x02, 0x07, 0x80, 0x05, 0x00]))] }).Encode());
-		yield return () => ("field after the extensions", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.19", [0x30, 0x00])), [0x05, 0x00]] }).Encode());
+		yield return () => ("field after the extensions", (parts with { AfterSubjectPublicKeyInfo = [Extensions(Extension(BasicConstraintsOid, [0x30, 0x00])), [0x05, 0x00]] }).Encode());
 		yield return () => ("no subjectPublicKeyInfo", (parts with { SubjectPublicKeyInfo = [] }).Encode());
 	}
 
@@ -384,28 +375,24 @@ public class CertificateTest
 
 	// An extension that decodes on first use reports its error there, and only for itself, so decoding the certificate still succeeds.
 	[Test]
-	[Arguments("2.5.29.35")]
-	[Arguments("2.5.29.14")]
-	[Arguments("2.5.29.17")]
-	[Arguments("2.5.29.19")]
-	[Arguments("2.5.29.37")]
-	public async Task AMalformedExtensionFailsOnlyWhenUsed(string oid)
+	[MatrixDataSource]
+	public async Task AMalformedExtensionFailsOnlyWhenUsed([Matrix(AuthorityKeyIdentifierOid, SubjectKeyIdentifierOid, "2.5.29.17", BasicConstraintsOid, "2.5.29.37")] string oid)
 	{
 		(string Oid, byte[] Value)[] valid =
 		[
-			("2.5.29.35", Sequence(Tlv(0x80, [0x01, 0x02]))),
-			("2.5.29.14", Tlv(0x04, [0x01, 0x02])),
+			(AuthorityKeyIdentifierOid, Sequence(Tlv(0x80, [0x01, 0x02]))),
+			(SubjectKeyIdentifierOid, Tlv(0x04, [0x01, 0x02])),
 			("2.5.29.17", GeneralNames(DnsName("example.com"))),
-			("2.5.29.19", Sequence()),
+			(BasicConstraintsOid, Sequence()),
 			("2.5.29.37", Sequence(Oid(ServerAuthenticationOid))),
 		];
 		Certificate certificate = WithExtensions([.. valid.Select(extension => extension.Oid == oid ? Extension(oid, [0x05, 0x00], [0x01, 0x01, 0xFF]) : Extension(extension.Oid, extension.Value))]);
 		(string Oid, Func<object?> Get)[] getters =
 		[
-			("2.5.29.35", certificate.GetAuthorityKeyIdentifier),
-			("2.5.29.14", () => certificate.GetSubjectKeyIdentifier()),
+			(AuthorityKeyIdentifierOid, certificate.GetAuthorityKeyIdentifier),
+			(SubjectKeyIdentifierOid, () => certificate.GetSubjectKeyIdentifier()),
 			("2.5.29.17", certificate.GetSubjectAlternativeName),
-			("2.5.29.19", certificate.GetBasicConstraints),
+			(BasicConstraintsOid, certificate.GetBasicConstraints),
 			("2.5.29.37", certificate.GetExtendedKeyUsage),
 		];
 
@@ -445,7 +432,7 @@ public class CertificateTest
 	public async Task ExtensionsDecodeOnceForConcurrentCallers()
 	{
 		const int threads = 16;
-		Certificate certificate = WithExtensions(Extension("2.5.29.35", Sequence(Tlv(0x80, [0x01, 0x02]))), Extension("2.5.29.14", [0x05, 0x00]));
+		Certificate certificate = WithExtensions(Extension(AuthorityKeyIdentifierOid, Sequence(Tlv(0x80, [0x01, 0x02]))), Extension(SubjectKeyIdentifierOid, [0x05, 0x00]));
 		using Barrier barrier = new(threads);
 
 		(object? Value, Exception? Error)[] results = await Task.WhenAll(Enumerable.Range(0, threads).Select(_ => Task.Factory.StartNew(() =>

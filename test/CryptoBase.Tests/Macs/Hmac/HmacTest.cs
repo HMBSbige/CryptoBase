@@ -50,17 +50,13 @@ public class HmacTest
 		int written = TMac.Mac(buffer.AsSpan(keyOffset, keyLength), buffer.AsSpan(sourceOffset, sourceLength), buffer.AsSpan(destinationOffset, TMac.MacLength));
 
 		await Assert.That(written).IsEqualTo(TMac.MacLength);
-		await Assert.That(buffer.AsSpan(destinationOffset, written).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		await Assert.That(buffer.AsMemory(destinationOffset, written)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}
 
 	[Test]
-	public async Task Blake2bPrecompressedKeyBlocksMatchOneShot()
-	{
-		await VerifyReusedInstance<Blake2b512Core>();
-		await VerifyReusedInstance<Blake2b256Core>();
-	}
-
-	private static async Task VerifyReusedInstance<TCore>() where TCore : unmanaged, IHmacHashCore<TCore>
+	[GenerateGenericTest(typeof(Blake2b512Core))]
+	[GenerateGenericTest(typeof(Blake2b256Core))]
+	public async Task Blake2bPrecompressedKeyBlocksMatchOneShot<TCore>() where TCore : unmanaged, IHmacHashCore<TCore>
 	{
 		byte[] key = CreateDeterministicSource(32);
 		byte[] source = CreateDeterministicSource(300);

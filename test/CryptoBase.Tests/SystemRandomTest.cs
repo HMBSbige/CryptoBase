@@ -28,10 +28,8 @@ public class SystemRandomTest
 	}
 
 	[Test]
-	[Arguments(32)]
-	[Arguments(257)]
-	[Arguments(1024 * 1024)]
-	public async Task FillProducesRandomBytes(int length)
+	[MatrixDataSource]
+	public async Task FillProducesRandomBytes([Matrix(32, 257, 1024 * 1024)] int length)
 	{
 		byte[] first = new byte[length];
 		byte[] second = new byte[length];

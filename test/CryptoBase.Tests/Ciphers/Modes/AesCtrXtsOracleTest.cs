@@ -16,6 +16,11 @@ public class AesCtrXtsOracleTest
 
 	private static readonly int[] StealingOrdinaryLengths = [0, 64, 128];
 
+	public static IEnumerable<string> InitialCounters()
+	{
+		return ["000102030405060708090A0B0C0D0E0F", "000102030405060708090A0BFFFFFFFD", "0001020304050607FFFFFFFFFFFFFFFD", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFD"];
+	}
+
 	public static IEnumerable<int> XtsLengths()
 	{
 		int[] blockAligned = [16, 32, 48, 64, 96, 112, 128, 192, 224, 240, 256, 4097];
@@ -55,7 +60,7 @@ public class AesCtrXtsOracleTest
 
 	[Test]
 	[MatrixDataSource]
-	public async Task CtrBulkContinuationMatchesBclOracle([Matrix(16, 24, 32)] int keyLength, [Matrix("000102030405060708090A0B0C0D0E0F", "000102030405060708090A0BFFFFFFFD", "0001020304050607FFFFFFFFFFFFFFFD", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFD")] string counterHex)
+	public async Task CtrBulkContinuationMatchesBclOracle([Matrix(16, 24, 32)] int keyLength, [MatrixMethod<AesCtrXtsOracleTest>(nameof(InitialCounters))] string counterHex)
 	{
 		byte[] key = CreateDeterministicSource(keyLength);
 		byte[] counter = Convert.FromHexString(counterHex);
@@ -74,7 +79,7 @@ public class AesCtrXtsOracleTest
 
 	[Test]
 	[MatrixDataSource]
-	public async Task CtrFragmentedResidualKeystreamMatchesBclOracle([Matrix(16, 24, 32)] int keyLength, [Matrix("000102030405060708090A0B0C0D0E0F", "000102030405060708090A0BFFFFFFFD", "0001020304050607FFFFFFFFFFFFFFFD", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFD")] string counterHex, [Matrix] bool inPlace)
+	public async Task CtrFragmentedResidualKeystreamMatchesBclOracle([Matrix(16, 24, 32)] int keyLength, [MatrixMethod<AesCtrXtsOracleTest>(nameof(InitialCounters))] string counterHex, [Matrix] bool inPlace)
 	{
 		byte[] key = CreateDeterministicSource(keyLength);
 		byte[] counter = Convert.FromHexString(counterHex);
@@ -92,10 +97,8 @@ public class AesCtrXtsOracleTest
 	}
 
 	[Test]
-	[Arguments(1)]
-	[Arguments(15)]
-	[Arguments(129)]
-	public async Task CtrRejectsBeforeWritingOrAdvancingState(int consumed)
+	[MatrixDataSource]
+	public async Task CtrRejectsBeforeWritingOrAdvancingState([Matrix(1, 15, 129)] int consumed)
 	{
 		byte[] key = CreateDeterministicSource(16);
 		byte[] counter = CreateDeterministicSource(16);

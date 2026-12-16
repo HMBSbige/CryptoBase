@@ -3,15 +3,15 @@ using static CryptoBase.Tests.KeyAgreements.Ecdh.EcdhTestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
-public class ECKeyBclTest
+[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
+public class ECKeyBclTest(CurveCase curve)
 {
 	private const int Iterations = 8;
 
 	private static readonly byte[] Message = "message"u8.ToArray();
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task PlatformPrivateKeysGiveTheSamePublicKeys(CurveCase curve)
+	public async Task PlatformPrivateKeysGiveTheSamePublicKeys()
 	{
 		SkipUnlessSupported(curve);
 
@@ -30,8 +30,7 @@ public class ECKeyBclTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task SharedSecretsMatchThePlatform(CurveCase curve)
+	public async Task SharedSecretsMatchThePlatform()
 	{
 		SkipUnlessSupported(curve, true);
 
@@ -54,8 +53,7 @@ public class ECKeyBclTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task PlatformTakesGeneratedKeys(CurveCase curve)
+	public async Task PlatformTakesGeneratedKeys()
 	{
 		SkipUnlessSupported(curve, true);
 

@@ -157,24 +157,19 @@ public class Ed448Rfc8032Test
 			(Ed448Variant.Pure, []), (Ed448Variant.Pure, vector.Context), (Ed448Variant.Pure, otherContext),
 			(Ed448Variant.PreHash, []), (Ed448Variant.PreHash, vector.Context), (Ed448Variant.PreHash, otherContext)
 		];
-		List<string> accepted = [];
-
-		foreach ((Ed448Variant variant, byte[] context) in cases)
-		{
-			if (variant == vector.Variant && context.AsSpan().SequenceEqual(vector.Context))
-			{
-				continue;
-			}
-
-			if (Verify(verifier, variant, vector.Message, vector.Signature, context))
-			{
-				accepted.Add($"{variant}, context {Convert.ToHexString(context)}");
-			}
-		}
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(accepted).IsEmpty();
+			foreach ((Ed448Variant variant, byte[] context) in cases)
+			{
+				if (variant == vector.Variant && context.AsSpan().SequenceEqual(vector.Context))
+				{
+					continue;
+				}
+
+				await Assert.That(Verify(verifier, variant, vector.Message, vector.Signature, context)).IsFalse().Because($"{variant}, context {Convert.ToHexString(context)}");
+			}
+
 			await Assert.That(verifier.VerifyPreHash(Ed448Reference.Input(Ed448Variant.PreHash, vector.Message), vector.Signature, vector.Context)).IsEqualTo(vector.Variant is Ed448Variant.PreHash);
 		}
 	}

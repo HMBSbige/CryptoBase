@@ -8,7 +8,8 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves.Curve448;
 
-public class Curve448KernelTest
+[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
+public class Curve448KernelTest(Curve448KernelCase kernel)
 {
 	private const int RandomCount = 6;
 
@@ -16,18 +17,15 @@ public class Curve448KernelTest
 
 	private static readonly ConcurrentDictionary<(EdwardsValue Value, BigInteger A, BigInteger B), Lazy<EdwardsValue>> DoubleProducts = new();
 
-	[Test]
-	public async Task EveryKernelIsListed()
+	[Before(Test)]
+	public void CheckSupport()
 	{
-		await Assert.That(Curve448KernelCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(ImplementationsOf(typeof(ICurve448Kernel)));
+		SkipUnlessSupported(kernel);
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
-	public async Task LadderMatchesTheReference(Curve448KernelCase kernel)
+	public async Task LadderMatchesTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(1);
 		List<BigInteger> us = [0, 1, 5, P - 1, P, P + 1, (BigInteger.One << 448) - 1];
 		int twist = 0;
@@ -66,30 +64,38 @@ public class Curve448KernelTest
 		}
 	}
 
-	// RFC 7748 §5.2, with the first of its iterations, and §6.2; X448Rfc7748Test takes the 1000 iterations through the dispatch.
-	[Test]
-	[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
-	public async Task LadderMatchesTheVectors(Curve448KernelCase kernel)
+	public static IEnumerable<(string Scalar, string U, string Expected)> LadderVectors()
 	{
-		SkipUnlessSupported(kernel);
+		string five = "05" + new string('0', 110);
+		const string alice = "9a8f4925d1519f5775cf46b04b5800d4ee9ee8bae8bc5565d498c28dd9c9baf574a9419744897391006382a6f127ab1d9ac2d8c0a598726b";
+		const string bobPublic = "3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609";
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(X448(kernel, "3d262fddf9ec8e88495266fea19a34d28882acef045104d0d1aae121700a779c984c24f8cdd78fbff44943eba368f54b29259a4f1c600ad3", "06fce640fa3487bfda5f6cf2d5263f8aad88334cbd07437f020f08f9814dc031ddbdc38c19c6da2583fa5429db94ada18aa7a7fb4ef8a086")).IsEqualTo("ce3e4ff95a60dc6697da1db1d85e6afbdf79b50a2412d7546d5f239fe14fbaadeb445fc66a01b0779d98223961111e21766282f73dd96b6f");
-			await Assert.That(X448(kernel, "203d494428b8399352665ddca42f9de8fef600908e0d461cb021f8c538345dd77c3e4806e25f46d3315c44e0a5b4371282dd2c8d5be3095f", "0fbcc2f993cd56d3305b0b7d9e55d4c1a8fb5dbb52f8e9a1e9b6201b165d015894e56c4d3570bee52fe205e28a78b91cdfbde71ce8d157db")).IsEqualTo("884a02576239ff7a2f2f63b2db6a9ff37047ac13568e1e30fe63c4a7ad1b3ee3a5700df34321d62077e63633c575c1c954514e99da7c179d");
-			await Assert.That(X448(kernel, "9a8f4925d1519f5775cf46b04b5800d4ee9ee8bae8bc5565d498c28dd9c9baf574a9419744897391006382a6f127ab1d9ac2d8c0a598726b", FiveHex)).IsEqualTo("9b08f7cc31b7e3e67d22d5aea121074a273bd2b83de09c63faa73d2c22c5d9bbc836647241d953d40c5b12da88120d53177f80e532c41fa0");
-			await Assert.That(X448(kernel, "1c306a7ac2a0e2e0990b294470cba339e6453772b075811d8fad0d1d6927c120bb5ee8972b0d3e21374c9c921b09d1b0366f10b65173992d", FiveHex)).IsEqualTo("3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609");
-			await Assert.That(X448(kernel, "9a8f4925d1519f5775cf46b04b5800d4ee9ee8bae8bc5565d498c28dd9c9baf574a9419744897391006382a6f127ab1d9ac2d8c0a598726b", "3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609")).IsEqualTo("07fff4181ac6cc95ec1c16a94a0f74d12da232ce40a77552281d282bb60c0b56fd2464c335543936521c24403085d59a449a5037514a879d");
-			await Assert.That(X448(kernel, FiveHex, FiveHex)).IsEqualTo("3f482c8a9f19b01e6c46ee9711d9dc14fd4bf67af30765c2ae2b846a4d23a8cd0db897086239492caf350b51f833868b9bc2b3bca9cf4113");
-		}
+		// RFC 7748 §5.2, including the first iteration. X448Rfc7748Test covers 1000 iterations through the dispatch.
+		yield return ("3d262fddf9ec8e88495266fea19a34d28882acef045104d0d1aae121700a779c984c24f8cdd78fbff44943eba368f54b29259a4f1c600ad3", "06fce640fa3487bfda5f6cf2d5263f8aad88334cbd07437f020f08f9814dc031ddbdc38c19c6da2583fa5429db94ada18aa7a7fb4ef8a086", "ce3e4ff95a60dc6697da1db1d85e6afbdf79b50a2412d7546d5f239fe14fbaadeb445fc66a01b0779d98223961111e21766282f73dd96b6f");
+		yield return ("203d494428b8399352665ddca42f9de8fef600908e0d461cb021f8c538345dd77c3e4806e25f46d3315c44e0a5b4371282dd2c8d5be3095f", "0fbcc2f993cd56d3305b0b7d9e55d4c1a8fb5dbb52f8e9a1e9b6201b165d015894e56c4d3570bee52fe205e28a78b91cdfbde71ce8d157db", "884a02576239ff7a2f2f63b2db6a9ff37047ac13568e1e30fe63c4a7ad1b3ee3a5700df34321d62077e63633c575c1c954514e99da7c179d");
+		yield return (five, five, "3f482c8a9f19b01e6c46ee9711d9dc14fd4bf67af30765c2ae2b846a4d23a8cd0db897086239492caf350b51f833868b9bc2b3bca9cf4113");
+
+		// RFC 7748 §6.2.
+		yield return (alice, five, "9b08f7cc31b7e3e67d22d5aea121074a273bd2b83de09c63faa73d2c22c5d9bbc836647241d953d40c5b12da88120d53177f80e532c41fa0");
+		yield return ("1c306a7ac2a0e2e0990b294470cba339e6453772b075811d8fad0d1d6927c120bb5ee8972b0d3e21374c9c921b09d1b0366f10b65173992d", five, bobPublic);
+		yield return (alice, bobPublic, "07fff4181ac6cc95ec1c16a94a0f74d12da232ce40a77552281d282bb60c0b56fd2464c335543936521c24403085d59a449a5037514a879d");
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
-	public async Task MultiplyBaseMatchesTheReference(Curve448KernelCase kernel)
+	[MethodDataSource(nameof(LadderVectors))]
+	public async Task LadderMatchesTheVectors(string scalar, string u, string expected)
 	{
-		SkipUnlessSupported(kernel);
+		byte[] clamped = Clamp(Convert.FromHexString(scalar));
+		Field448 element = FromBytes(DecodeInteger(Convert.FromHexString(u)));
+		kernel.Ladder(clamped, in element, out Field448 x, out Field448 z);
+		byte[] actual = EncodeInteger(Mod(ValueOf(x) * Inverse(ValueOf(z))));
 
+		await Assert.That(Convert.ToHexStringLower(actual)).IsEqualTo(expected);
+	}
+
+	[Test]
+	public async Task MultiplyBaseMatchesTheReference()
+	{
 		List<string> failures = [];
 
 		foreach (BigInteger scalar in Scalars(new Random(2), RandomCount))
@@ -107,11 +113,8 @@ public class Curve448KernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
-	public async Task DoubleScalarMultiplyMatchesTheReference(Curve448KernelCase kernel)
+	public async Task DoubleScalarMultiplyMatchesTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(3);
 		List<BigInteger> scalars = Scalars(random, 1);
 		EdwardsValue[] torsion = TorsionPoints();
@@ -136,11 +139,8 @@ public class Curve448KernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
-	public async Task DoubleScalarMultiplyWithTableMatchesTheReference(Curve448KernelCase kernel)
+	public async Task DoubleScalarMultiplyWithTableMatchesTheReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(6);
 		List<BigInteger> scalars = Scalars(random, 1);
 		EdwardsValue[] torsion = TorsionPoints();
@@ -168,11 +168,8 @@ public class Curve448KernelTest
 
 	// The clamped scalar, a multiple of 4, goes into the ladder unchanged.
 	[Test]
-	[MethodDataSource(typeof(Curve448KernelCase), nameof(Curve448KernelCase.All))]
-	public async Task MultiplyBaseAgreesWithTheLadderFromFive(Curve448KernelCase kernel)
+	public async Task MultiplyBaseAgreesWithTheLadderFromFive()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 		Field448 five = Element(5);
 
@@ -209,20 +206,10 @@ public class Curve448KernelTest
 		yield return (0, 0);
 	}
 
-	private static string FiveHex => "05" + new string('0', 110);
-
 	private static Field448 FromBytes(BigInteger u)
 	{
 		Field448.FromBytes(EncodeInteger(u), out Field448 element);
 		return element;
-	}
-
-	private static string X448(Curve448KernelCase kernel, string scalar, string u)
-	{
-		byte[] clamped = Clamp(Convert.FromHexString(scalar));
-		Field448 element = FromBytes(DecodeInteger(Convert.FromHexString(u)));
-		kernel.Ladder(clamped, in element, out Field448 x, out Field448 z);
-		return Convert.ToHexStringLower(EncodeInteger(Mod(ValueOf(x) * Inverse(ValueOf(z)))));
 	}
 
 	private static IEnumerable<(EdwardsValue Value, EdwardsPoint Point)> Representations(EdwardsValue[] points, Random random)

@@ -30,11 +30,15 @@ internal sealed class MLDsaBclTest<T> where T : class, IMLDsa<T>
 		("2.16.840.1.101.3.4.2.12", 12, 64) // SHAKE256
 	];
 
+	[Before(Test)]
+	public void CheckSupport()
+	{
+		SkipUnlessSupported();
+	}
+
 	[Test]
 	public async Task SeedsExpandToTheSameKeys()
 	{
-		SkipUnlessSupported();
-
 		for (int i = 0; i < Iterations; ++i)
 		{
 			byte[] seed = RandomNumberGenerator.GetBytes(T.PrivateSeedLength);
@@ -57,8 +61,6 @@ internal sealed class MLDsaBclTest<T> where T : class, IMLDsa<T>
 	[Test]
 	public async Task EachVerifiesWhatTheOtherSigns()
 	{
-		SkipUnlessSupported();
-
 		for (int i = 0; i < Iterations; ++i)
 		{
 			using T key = T.GenerateKey();
@@ -85,8 +87,6 @@ internal sealed class MLDsaBclTest<T> where T : class, IMLDsa<T>
 	[Test]
 	public async Task PreHashSignaturesAgree()
 	{
-		SkipUnlessSupported();
-
 		using T key = T.GenerateKey();
 		using BclMLDsa bcl = BclMLDsa.ImportMLDsaPrivateSeed(BclAlgorithm<T>(), ExportPrivateSeed(key));
 		byte[] message = RandomNumberGenerator.GetBytes(100);
@@ -128,8 +128,6 @@ internal sealed class MLDsaBclTest<T> where T : class, IMLDsa<T>
 	[Test]
 	public async Task MuSignaturesAgree()
 	{
-		SkipUnlessSupported();
-
 		using T key = T.GenerateKey();
 		using BclMLDsa bcl = BclMLDsa.ImportMLDsaPrivateSeed(BclAlgorithm<T>(), ExportPrivateSeed(key));
 		byte[] publicKey = ExportPublicKey(key);
@@ -155,8 +153,6 @@ internal sealed class MLDsaBclTest<T> where T : class, IMLDsa<T>
 	[Test]
 	public async Task EachImportsTheKeysOfTheOther()
 	{
-		SkipUnlessSupported();
-
 		for (int i = 0; i < Iterations; ++i)
 		{
 			using BclMLDsa bcl = BclMLDsa.GenerateKey(BclAlgorithm<T>());

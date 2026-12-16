@@ -216,13 +216,12 @@ public class HkdfTest
 	}
 
 	[Test]
-	[Arguments(257)]
-	public async Task SupportsExactInfoAndOutputOverlap(int infoLength)
+	public async Task SupportsExactInfoAndOutputOverlap()
 	{
 		const int outputLength = 289;
 		byte[] ikm = CreateData(73, 11);
 		byte[] salt = CreateData(37, 29);
-		byte[] info = CreateData(infoLength, 47);
+		byte[] info = CreateData(257, 47);
 		byte[] prk = new byte[HashAlgorithm<Sha256Core>.HashLength];
 		HKDF.Extract(HashAlgorithmName.SHA256, ikm, salt, prk);
 

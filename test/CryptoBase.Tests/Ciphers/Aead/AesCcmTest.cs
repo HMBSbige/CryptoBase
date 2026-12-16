@@ -63,8 +63,8 @@ public class AesCcmTest
 	}
 
 	[Test]
-	[MatrixDataSource]
-	public async Task AssociatedDataLengthEncodingMatchesReference([MatrixMethod<AesCcmTest>(nameof(AssociatedDataLengths))] int associatedDataLength)
+	[MethodDataSource(nameof(AssociatedDataLengths))]
+	public async Task AssociatedDataLengthEncodingMatchesReference(int associatedDataLength)
 	{
 		byte[] key = CreateDeterministicSource(16);
 		byte[] nonce = CreateDeterministicSource(CcmMode<AesCipher>.NonceSize);
@@ -111,8 +111,8 @@ public class AesCcmTest
 
 		if (AesCcm.IsSupported)
 		{
-			(byte[] expected, byte[] expectedTag) = EncryptBcl(key, nonce, plaintext.AsSpan(0, MaxMessageLength).ToArray());
-			await Assert.That(ciphertext.AsMemory(0, MaxMessageLength).Span.SequenceEqual(expected)).IsTrue();
+			(byte[] expected, byte[] expectedTag) = EncryptBcl(key, nonce, plaintext.AsSpan(0, MaxMessageLength));
+			await Assert.That(ciphertext.AsSpan(0, MaxMessageLength).SequenceEqual(expected)).IsTrue();
 			await Assert.That(tag).IsEquivalentTo(expectedTag, CollectionOrdering.Matching);
 		}
 
@@ -134,7 +134,7 @@ public class AesCcmTest
 		return aes;
 	}
 
-	private static (byte[] Ciphertext, byte[] Tag) EncryptBcl(byte[] key, byte[] nonce, byte[] plaintext)
+	private static (byte[] Ciphertext, byte[] Tag) EncryptBcl(byte[] key, byte[] nonce, ReadOnlySpan<byte> plaintext)
 	{
 		using AesCcm aes = new(key);
 		byte[] ciphertext = new byte[plaintext.Length];
@@ -146,20 +146,8 @@ public class AesCcmTest
 	// Exercises the path used when AES-NI and ARM64 AES are unavailable.
 	internal static async Task AssertBuffered<TTag>(byte[] key, byte[] nonce, byte[] plaintext, byte[] associatedData, byte[] expected, byte[] expectedTag) where TTag : struct, ICcmTag
 	{
-		(byte[] ciphertext, byte[] tag, bool authenticated, byte[] recovered, bool forged, byte[] rejected) = TransformBuffered<TTag>(key, nonce, plaintext, associatedData);
-		await Assert.That(ciphertext).IsEquivalentTo(expected, CollectionOrdering.Matching);
-		await Assert.That(tag).IsEquivalentTo(expectedTag, CollectionOrdering.Matching);
-		await Assert.That(authenticated).IsTrue();
-		await Assert.That(recovered).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
-		await Assert.That(forged).IsFalse();
-		await Assert.That(rejected.AsSpan().ContainsAnyExcept((byte)0)).IsFalse();
-	}
-
-	private static (byte[] Ciphertext, byte[] Tag, bool Authenticated, byte[] Plaintext, bool Forged, byte[] Rejected) TransformBuffered<TTag>(byte[] key, byte[] nonce, byte[] plaintext, byte[] associatedData) where TTag : struct, ICcmTag
-	{
 		using AesCipher aes = AesCipher.Create(key);
-		byte[] buffer = new byte[BufferedCcmBlockEncryptor<AesCipher>.BufferSize];
-		BufferedCcmBlockEncryptor<AesCipher> encryptor = new(aes, buffer);
+		BufferedCcmBlockEncryptor<AesCipher> encryptor = new(aes, stackalloc byte[BufferedCcmBlockEncryptor<AesCipher>.BufferSize]);
 		byte[] ciphertext = new byte[plaintext.Length];
 		byte[] tag = new byte[TTag.Size];
 		CcmUtils.Encrypt<TTag, BufferedCcmBlockEncryptor<AesCipher>>(encryptor, nonce, plaintext, ciphertext, tag, associatedData);
@@ -172,7 +160,13 @@ public class AesCcmTest
 		byte[] rejected = new byte[plaintext.Length];
 		PrepareDestination(rejected);
 		bool forged = CcmUtils.TryDecrypt<TTag, BufferedCcmBlockEncryptor<AesCipher>>(encryptor, nonce, ciphertext, badTag, rejected, associatedData);
-		return (ciphertext, tag, authenticated, recovered, forged, rejected);
+
+		await Assert.That(ciphertext).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		await Assert.That(tag).IsEquivalentTo(expectedTag, CollectionOrdering.Matching);
+		await Assert.That(authenticated).IsTrue();
+		await Assert.That(recovered).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+		await Assert.That(forged).IsFalse();
+		await Assert.That(rejected).All(static value => value is 0);
 	}
 
 	private static bool IsUnchanged(byte[] buffer)

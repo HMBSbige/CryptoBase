@@ -54,8 +54,8 @@ internal static class XtsTestUtils
 		byte[] plaintext = new byte[shadow.Length];
 		int read = await target.ReadAsync(plaintext, 0, plaintext.Length, 0, false);
 		await Assert.That(read).IsEqualTo(shadow.Length);
-		await AssertBytesEqual(plaintext, shadow.ToArray());
-		await AssertBytesEqual(target.ReadBackend(), Encrypt<TCipher>(shadow.Span, shadow.DataUnitSize, firstDataUnitNumber));
+		await AssertBytesEqual(plaintext, shadow.Memory);
+		await AssertBytesEqual(target.ReadBackend(), Encrypt<TCipher>(shadow.Memory.Span, shadow.DataUnitSize, firstDataUnitNumber));
 	}
 
 	/// <summary>Applies the same transfer to the target and the shadow and checks the read results.</summary>
@@ -71,12 +71,12 @@ internal static class XtsTestUtils
 
 		int read = await target.ReadAsync(buffer, index, count, offset, useAsync);
 
-		byte[] expected = shadow.Read((int)offset, count);
+		ReadOnlyMemory<byte> expected = shadow.Read((int)offset, count);
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(read).IsEqualTo(expected.Length);
-			await AssertBytesEqual(buffer.AsSpan(index, read).ToArray(), expected);
+			await AssertBytesEqual(buffer.AsMemory(index, read), expected);
 			await Assert.That(buffer.AsMemory(0, index)).All(static value => value is DestinationSentinel);
 			await Assert.That(buffer.AsMemory(index + read)).All(static value => value is DestinationSentinel);
 		}
@@ -172,12 +172,7 @@ internal sealed class XtsShadow(int dataUnitSize, int capacity)
 
 	public int Length { get; private set; }
 
-	public ReadOnlySpan<byte> Span => _data.AsSpan(0, Length);
-
-	public byte[] ToArray()
-	{
-		return Span.ToArray();
-	}
+	public ReadOnlyMemory<byte> Memory => _data.AsMemory(0, Length);
 
 	public void Write(ReadOnlySpan<byte> source, int offset)
 	{
@@ -190,9 +185,9 @@ internal sealed class XtsShadow(int dataUnitSize, int capacity)
 		Length = Math.Max(Length, XtsTestUtils.RoundUp(offset + source.Length, DataUnitSize));
 	}
 
-	public byte[] Read(int offset, int count)
+	public ReadOnlyMemory<byte> Read(int offset, int count)
 	{
-		return offset >= Length ? [] : _data.AsSpan(offset, Math.Min(count, Length - offset)).ToArray();
+		return offset >= Length ? ReadOnlyMemory<byte>.Empty : _data.AsMemory(offset, Math.Min(count, Length - offset));
 	}
 
 	public void SetLength(int length)

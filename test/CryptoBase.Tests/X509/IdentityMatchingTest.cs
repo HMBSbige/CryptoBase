@@ -64,7 +64,7 @@ public class IdentityMatchingTest
 		yield return static () => ("an IPv4-mapped IPv6 address for an IPv4 address", [IPAddressName("::ffff:192.0.2.1")], "192.0.2.1", false);
 		yield return static () => ("an IPv4 address for an IPv4-mapped IPv6 address", [IPAddressName("192.0.2.1")], "::ffff:192.0.2.1", false);
 		yield return static () => ("a DNS name among IP addresses", [IPAddressName("192.0.2.1"), DnsName("example.com"), IPAddressName("2001:db8::1")], "example.com", true);
-		yield return static () => ("other alternatives", [Tlv(0x86, "https://example.com/"u8.ToArray()), Tlv(0x81, "user@example.com"u8.ToArray()), Tlv(0xA0, Oid("1.3.6.1.5.5.7.8.7"), Tlv(0xA0, Tlv(0x16, "_https.example.com"u8.ToArray()))), Tlv(0xA4, Name("CN=example.com"))], "example.com", false);
+		yield return static () => ("other alternatives", [UniformResourceIdentifier("https://example.com/"), Rfc822Name("user@example.com"), Tlv(0xA0, Oid("1.3.6.1.5.5.7.8.7"), Tlv(0xA0, Tlv(0x16, "_https.example.com"u8.ToArray()))), DirectoryName("CN=example.com")], "example.com", false);
 	}
 
 	[Test]
@@ -233,13 +233,12 @@ public class IdentityMatchingTest
 	}
 
 	// The results of MatchHostName and of X509Certificate2.MatchesHostname, without the common name, on the same certificate.
-	// Each group that differs names the rule.
-	public static IEnumerable<Func<(string Case, byte[] Value, string HostName, string Expected, string Bcl)>> BclCases()
+	// Each group that differs names the rule. A null result denotes an invalid host name (ArgumentException).
+	public static IEnumerable<Func<(string Case, byte[] Value, string HostName, IdentityMatch? Expected, IdentityMatch? Bcl)>> BclCases()
 	{
-		const string match = "Match";
-		const string mismatch = "Mismatch";
-		const string malformed = "Malformed";
-		const string invalid = "ArgumentException";
+		const IdentityMatch match = IdentityMatch.Match;
+		const IdentityMatch mismatch = IdentityMatch.Mismatch;
+		const IdentityMatch malformed = IdentityMatch.MalformedExtension;
 
 		// The same result.
 		yield return static () => ("equal", GeneralNames(DnsName("example.com")), "example.com", match, match);
@@ -256,10 +255,10 @@ public class IdentityMatchingTest
 		yield return static () => ("an IPv4 address", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.1", match, match);
 		yield return static () => ("an IPv6 address in brackets", GeneralNames(IPAddressName("2001:db8::1")), "[2001:db8::1]", match, match);
 		yield return static () => ("an IPv4-mapped IPv6 address", GeneralNames(IPAddressName("::ffff:192.0.2.1")), "192.0.2.1", mismatch, mismatch);
-		yield return static () => ("a space", GeneralNames(DnsName("example.com")), "exa mple.com", invalid, invalid);
-		yield return static () => ("an empty label", GeneralNames(DnsName("example.com")), "a..b", invalid, invalid);
-		yield return static () => ("a label of 64 characters", GeneralNames(DnsName("example.com")), $"{Label63}a.example", invalid, invalid);
-		yield return static () => ("a port", GeneralNames(DnsName("example.com")), "example.com:443", invalid, invalid);
+		yield return static () => ("a space", GeneralNames(DnsName("example.com")), "exa mple.com", null, null);
+		yield return static () => ("an empty label", GeneralNames(DnsName("example.com")), "a..b", null, null);
+		yield return static () => ("a label of 64 characters", GeneralNames(DnsName("example.com")), $"{Label63}a.example", null, null);
+		yield return static () => ("a port", GeneralNames(DnsName("example.com")), "example.com:443", null, null);
 		yield return static () => ("a dNSName that is not ASCII", GeneralNames(Tlv(0x82, [0x61, 0x80])), "example.com", malformed, malformed);
 		yield return static () => ("an iPAddress with a mask", GeneralNames(Tlv(0x87, [192, 0, 2, 0, 255, 255, 255, 0])), "example.com", malformed, malformed);
 		yield return static () => ("an unknown tag", GeneralNames(DnsName("example.com"), Tlv(0x89, [0x00])), "example.com", malformed, malformed);
@@ -268,34 +267,34 @@ public class IdentityMatchingTest
 		yield return static () => ("a U-label", GeneralNames(DnsName("xn--bcher-kva.example")), "bücher.example", match, mismatch);
 
 		// Notations of IPv4 addresses other than dotted decimal (RFC 3986, Sec. 3.2.2) are neither IP addresses nor DNS names (RFC 9525, Sec. 7.4).
-		yield return static () => ("a dotted address with two parts", GeneralNames(IPAddressName("127.0.0.1")), "127.1", invalid, match);
-		yield return static () => ("a dotted address of one number", GeneralNames(IPAddressName("0.0.0.1")), "1", invalid, match);
-		yield return static () => ("a dotted address in octal", GeneralNames(IPAddressName("192.0.2.1")), "0300.0.2.1", invalid, match);
-		yield return static () => ("a dotted address in hexadecimal", GeneralNames(IPAddressName("192.0.2.1")), "0xC0.0.2.1", invalid, match);
-		yield return static () => ("a dotted address with a leading zero", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.01", invalid, match);
-		yield return static () => ("an address as one number", GeneralNames(IPAddressName("192.0.2.1")), "3221225985", invalid, match);
+		yield return static () => ("a dotted address with two parts", GeneralNames(IPAddressName("127.0.0.1")), "127.1", null, match);
+		yield return static () => ("a dotted address of one number", GeneralNames(IPAddressName("0.0.0.1")), "1", null, match);
+		yield return static () => ("a dotted address in octal", GeneralNames(IPAddressName("192.0.2.1")), "0300.0.2.1", null, match);
+		yield return static () => ("a dotted address in hexadecimal", GeneralNames(IPAddressName("192.0.2.1")), "0xC0.0.2.1", null, match);
+		yield return static () => ("a dotted address with a leading zero", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.01", null, match);
+		yield return static () => ("an address as one number", GeneralNames(IPAddressName("192.0.2.1")), "3221225985", null, match);
 
 		// A port and a zone are not part of an IP address.
-		yield return static () => ("an IPv6 address with a port", GeneralNames(IPAddressName("2001:db8::1")), "[2001:db8::1]:443", invalid, match);
-		yield return static () => ("an IPv6 address with a zone", GeneralNames(IPAddressName("fe80::1")), "fe80::1%1", invalid, mismatch);
+		yield return static () => ("an IPv6 address with a port", GeneralNames(IPAddressName("2001:db8::1")), "[2001:db8::1]:443", null, match);
+		yield return static () => ("an IPv6 address with a zone", GeneralNames(IPAddressName("fe80::1")), "fe80::1%1", null, mismatch);
 
 		// A numeric last label makes neither an IP address nor a DNS name.
-		yield return static () => ("an IPv4 address with a trailing dot", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.1.", invalid, mismatch);
-		yield return static () => ("an IPv4 address beyond 255", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.256", invalid, mismatch);
-		yield return static () => ("a numeric top-level domain", GeneralNames(DnsName("example.123")), "example.123", invalid, match);
+		yield return static () => ("an IPv4 address with a trailing dot", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.1.", null, mismatch);
+		yield return static () => ("an IPv4 address beyond 255", GeneralNames(IPAddressName("192.0.2.1")), "192.0.2.256", null, mismatch);
+		yield return static () => ("a numeric top-level domain", GeneralNames(DnsName("example.123")), "example.123", null, match);
 
 		// Underscores, which the preferred name syntax lacks, are allowed, as they are in names outside the Web PKI.
 		yield return static () => ("an underscore", GeneralNames(DnsName("a_b.example")), "a_b.example", match, match);
 		yield return static () => ("a wildcard with an underscore", GeneralNames(DnsName("*.a_b.example")), "c.a_b.example", match, match);
 
 		// The preferred name syntax (RFC 5280, Sec. 4.2.1.6) has no hyphen at the end of a label, no trailing dot and at most 253 characters.
-		yield return static () => ("a hyphen at the end of a label", GeneralNames(DnsName("a-.example")), "a-.example", invalid, match);
+		yield return static () => ("a hyphen at the end of a label", GeneralNames(DnsName("a-.example")), "a-.example", null, match);
 		yield return static () => ("an entry with the dot of the root", GeneralNames(DnsName("trailing.example.")), "trailing.example", mismatch, match);
 		yield return static () => ("a wildcard with the dot of the root", GeneralNames(DnsName("*.example.com.")), "a.example.com", mismatch, match);
-		yield return static () => ("a name of 254 characters", GeneralNames(DnsName("example.com")), $"{LongestName}a", invalid, mismatch);
+		yield return static () => ("a name of 254 characters", GeneralNames(DnsName("example.com")), $"{LongestName}a", null, mismatch);
 
 		// U-labels must be in the form that IDNA keeps.
-		yield return static () => ("a U-label in upper case", GeneralNames(DnsName("xn--bcher-kva.example")), "BÜCHER.example", invalid, mismatch);
+		yield return static () => ("a U-label in upper case", GeneralNames(DnsName("xn--bcher-kva.example")), "BÜCHER.example", null, mismatch);
 
 		// GeneralNames ::= SEQUENCE SIZE (1..MAX) OF GeneralName (RFC 5280, Sec. 4.2.1.6).
 		yield return static () => ("no names", GeneralNames(), "example.com", malformed, mismatch);
@@ -303,30 +302,25 @@ public class IdentityMatchingTest
 
 	[Test]
 	[MethodDataSource(nameof(BclCases))]
-	public async Task DiffersFromTheBclOnlyWhereRfc9525Requires(string @case, byte[] value, string hostName, string expected, string bcl)
+	public async Task DiffersFromTheBclOnlyWhereRfc9525Requires(string @case, byte[] value, string hostName, IdentityMatch? expected, IdentityMatch? bcl)
 	{
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
 		Certificate certificate = SelfSigned(key, SignatureAlgorithm.EcdsaSha256, "CN=example.com", new CertificateExtension("2.5.29.17", false, value));
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(Outcome(() => certificate.MatchHostName(hostName) switch
-			{
-				IdentityMatch.Match => "Match",
-				IdentityMatch.Mismatch => "Mismatch",
-				_ => "Malformed"
-			})).IsEqualTo(expected).Because(@case);
+			await Assert.That(Outcome(() => certificate.MatchHostName(hostName))).IsEqualTo(expected).Because(@case);
 
 			// Loaded without a private key, as importing one fails on macOS for an unknown GeneralName.
 			// A certificate that does not load counts as malformed.
 			await Assert.That(Outcome(() =>
 			{
 				using X509Certificate2 platform = X509CertificateLoader.LoadCertificate(certificate.Encoded.Span);
-				return platform.MatchesHostname(hostName, allowWildcards: true, allowCommonName: false) ? "Match" : "Mismatch";
+				return platform.MatchesHostname(hostName, allowCommonName: false) ? IdentityMatch.Match : IdentityMatch.Mismatch;
 			})).IsEqualTo(bcl).Because(@case);
 		}
 
-		static string Outcome(Func<string> match)
+		static IdentityMatch? Outcome(Func<IdentityMatch> match)
 		{
 			try
 			{
@@ -334,11 +328,11 @@ public class IdentityMatchingTest
 			}
 			catch (ArgumentException)
 			{
-				return "ArgumentException";
+				return null;
 			}
 			catch (CryptographicException)
 			{
-				return "Malformed";
+				return IdentityMatch.MalformedExtension;
 			}
 		}
 	}

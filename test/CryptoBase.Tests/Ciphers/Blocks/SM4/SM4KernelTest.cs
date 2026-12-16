@@ -1,24 +1,35 @@
 using CryptoBase.Ciphers.Blocks.SM4;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Ciphers.Blocks.SM4;
 
-public class SM4KernelTest
+internal sealed class SM4KernelTest
 {
 	[Test]
 	public async Task EveryKernelIsListed()
 	{
-		await Assert.That(SM4KernelCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(ImplementationsOf(typeof(ISM4Kernel)));
+		SkipUnlessJit();
+		MethodInfo method = await Assert.That(typeof(SM4KernelTest).GetMethod(nameof(PartialAndFullBatchesMatchIndependentReference))).IsNotNull();
+		await Assert.That(GenericTestTypes(method)).IsEquivalentTo(ImplementationsOf(typeof(ISM4Kernel)));
 	}
 
 	// Every width up to the widest the current instruction set supports, with every count of blocks up to the width.
 	[Test]
-	[MethodDataSource(typeof(SM4KernelCase), nameof(SM4KernelCase.All))]
-	public async Task PartialAndFullBatchesMatchIndependentReference(SM4KernelCase kernel)
+	[GenerateGenericTest(typeof(SM4AesNI))]
+	[GenerateGenericTest(typeof(SM4Gfni))]
+	[GenerateGenericTest(typeof(SM4Neon))]
+#if NET11_0_OR_GREATER
+	[GenerateGenericTest(typeof(SM4Arm))]
+#endif
+	public async Task PartialAndFullBatchesMatchIndependentReference<TKernel>() where TKernel : struct, ISM4Kernel
 	{
-		SkipUnlessSupported(kernel);
+		Skip.Unless(TKernel.IsSupported, $"{typeof(TKernel).Name} is not supported here.");
 
-		for (int width = 4; width <= kernel.MaxBlocks; width *= 2)
+		for (int width = 4; width <= TKernel.MaxBlocks; width *= 2)
 		{
 			Random random = new(0x534D3400 + width);
 
@@ -41,12 +52,12 @@ public class SM4KernelTest
 					{
 						byte[] expected = SM4Reference.Transform(key, input, direction is 1);
 						PrepareDestination(destination);
-						kernel.Process(width, count, ref roundKeys[0], ref source[sourceOffset], ref destination[destinationOffset]);
+						TKernel.Process(width, count, ref roundKeys[0], ref source[sourceOffset], ref destination[destinationOffset]);
 						await AssertOutput(destination, destinationOffset, expected);
 						await AssertOutput(source, sourceOffset, input);
 
 						input.CopyTo(destination, destinationOffset);
-						kernel.Process(width, count, ref roundKeys[0], ref destination[destinationOffset], ref destination[destinationOffset]);
+						TKernel.Process(width, count, ref roundKeys[0], ref destination[destinationOffset], ref destination[destinationOffset]);
 						await AssertOutput(destination, destinationOffset, expected);
 						Array.Reverse(roundKeys);
 					}
@@ -55,14 +66,46 @@ public class SM4KernelTest
 		}
 	}
 
+	// The vector S-boxes of the kernels; SM4Arm has none.
+	public static IEnumerable<SboxCase> Sboxes()
+	{
+		yield return new SboxCase(nameof(SM4AesNI), SM4AesNI.IsSupported, static words => Substitute<Vector128<byte>>(words, SM4AesNI.Substitute));
+		yield return new SboxCase(nameof(SM4Gfni), SM4Gfni.IsSupported, static words => Substitute<Vector128<byte>>(words, SM4Gfni.Substitute));
+		yield return new SboxCase($"{nameof(SM4Gfni)} 256", SM4Gfni.IsSupported && Gfni.V256.IsSupported, static words => Substitute<Vector256<byte>>(words, SM4Gfni.Substitute));
+		yield return new SboxCase($"{nameof(SM4Gfni)} 512", SM4Gfni.IsSupported && Gfni.V512.IsSupported, static words => Substitute<Vector512<byte>>(words, SM4Gfni.Substitute));
+		yield return new SboxCase(nameof(SM4Neon), SM4Neon.IsSupported, static words => Substitute<Vector128<byte>>(words, SM4Neon.Substitute));
+	}
+
+	public sealed record SboxCase(string Name, bool IsSupported, Func<uint[], uint[]> Substitute) : IKernelCase
+	{
+		public override string ToString()
+		{
+			return Name;
+		}
+	}
+
 	[Test]
-	[MethodDataSource(typeof(SM4KernelCase), nameof(SM4KernelCase.Sboxes))]
-	public async Task SboxCoversEveryByteValueInEveryPosition(SM4KernelCase.SboxCase sbox)
+	[MethodDataSource(nameof(Sboxes))]
+	public async Task SboxCoversEveryByteValueInEveryPosition(SboxCase sbox)
 	{
 		SkipUnlessSupported(sbox);
 
 		uint[] inputs = CreateSboxInputs();
 		await Assert.That(sbox.Substitute(inputs)).IsEquivalentTo(inputs.Select(SM4Reference.Substitute), CollectionOrdering.Matching);
+	}
+
+	private static uint[] Substitute<TVector>(uint[] words, Func<TVector, TVector> substitute) where TVector : unmanaged
+	{
+		uint[] result = new uint[words.Length];
+		ReadOnlySpan<TVector> source = MemoryMarshal.Cast<uint, TVector>(words);
+		Span<TVector> destination = MemoryMarshal.Cast<uint, TVector>(result.AsSpan());
+
+		for (int i = 0; i < source.Length; ++i)
+		{
+			destination[i] = substitute(source[i]);
+		}
+
+		return result;
 	}
 
 	private static uint[] CreateSboxInputs()

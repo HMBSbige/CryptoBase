@@ -1,4 +1,3 @@
-using CryptoBase.Abstractions.Ciphers;
 using CryptoBase.Ciphers.Aead;
 using CryptoBase.IO;
 using CryptoBase.Tests.IO;
@@ -7,82 +6,21 @@ using System.Security.Cryptography;
 namespace CryptoBase.Tests.Wycheproof;
 
 // Applies the vectors as doc/c2sp_chunked_encryption.md describes, to the one-shot API, streaming encryption and decryption, and random access.
-public class WycheproofChunkedEncryptionTest
+[GenerateGenericTest(typeof(Cobblestone128Cipher))]
+[GenerateGenericTest(typeof(Cobblestone256Cipher))]
+internal sealed class WycheproofChunkedEncryptionTest<TCipher> where TCipher : class, ICobblestoneCipher<TCipher>
 {
-	private const string Cobblestone128File = "c2sp_chunked_encryption_aes_128_gcm_test.json";
-	private const string Cobblestone256File = "c2sp_chunked_encryption_aes_256_gcm_test.json";
-
 	// Covers both full chunks, which the streams decrypt straight into the caller's buffer, and smaller reads and writes that go through their buffer.
-	private static readonly int[] TransferSizes = [1, 7, 509, 4099, 16384, 20000];
+	private static int[] TransferSizes { get; } = [1, 7, 509, 4099, 16384, 20000];
 
-	public static IEnumerable<ChunkedEncryptionTestVector> Vectors(string fileName)
-	{
-		return WycheproofVectors.Load<ChunkedEncryptionTestVector>(fileName);
-	}
+	public static IEnumerable<ChunkedEncryptionTestVector> Vectors => WycheproofVectors.Load<ChunkedEncryptionTestVector>($"c2sp_chunked_encryption_aes_{8 * TCipher.KeySize}_gcm_test.json");
 
-	public static IEnumerable<ChunkedEncryptionTestVector> ValidVectors(string fileName)
-	{
-		return Vectors(fileName).Where(static vector => vector.Result is WycheproofResult.Valid);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = [Cobblestone128File])]
-	public Task Cobblestone128Decrypt(ChunkedEncryptionTestVector vector)
-	{
-		return VerifyDecrypt<Cobblestone128Cipher>(vector);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = [Cobblestone256File])]
-	public Task Cobblestone256Decrypt(ChunkedEncryptionTestVector vector)
-	{
-		return VerifyDecrypt<Cobblestone256Cipher>(vector);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = [Cobblestone128File])]
-	public Task Cobblestone128StreamingDecryption(ChunkedEncryptionTestVector vector)
-	{
-		return VerifyStreamingDecryption<Cobblestone128Cipher>(vector);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = [Cobblestone256File])]
-	public Task Cobblestone256StreamingDecryption(ChunkedEncryptionTestVector vector)
-	{
-		return VerifyStreamingDecryption<Cobblestone256Cipher>(vector);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = [Cobblestone128File])]
-	public Task Cobblestone128RandomAccess(ChunkedEncryptionTestVector vector)
-	{
-		return VerifyRandomAccess<Cobblestone128Cipher>(vector);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(Vectors), Arguments = [Cobblestone256File])]
-	public Task Cobblestone256RandomAccess(ChunkedEncryptionTestVector vector)
-	{
-		return VerifyRandomAccess<Cobblestone256Cipher>(vector);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(ValidVectors), Arguments = [Cobblestone128File])]
-	public Task Cobblestone128StreamingEncryption(ChunkedEncryptionTestVector vector)
-	{
-		return VerifyStreamingEncryption<Cobblestone128Cipher>(vector);
-	}
-
-	[Test]
-	[MethodDataSource(nameof(ValidVectors), Arguments = [Cobblestone256File])]
-	public Task Cobblestone256StreamingEncryption(ChunkedEncryptionTestVector vector)
-	{
-		return VerifyStreamingEncryption<Cobblestone256Cipher>(vector);
-	}
+	public static IEnumerable<ChunkedEncryptionTestVector> ValidVectors => Vectors.Where(static vector => vector.Result is WycheproofResult.Valid);
 
 	// Decrypts with the one-shot API, then re-encrypts the message with the salt of the vector, which must reproduce the ciphertext.
-	private static async Task VerifyDecrypt<TCipher>(ChunkedEncryptionTestVector vector) where TCipher : class, ICobblestoneCipher<TCipher>
+	[Test]
+	[MethodDataSource(nameof(Vectors))]
+	public async Task Decrypt(ChunkedEncryptionTestVector vector)
 	{
 		byte[] ciphertext = vector.DecompressCiphertext();
 		byte[] plaintext = new byte[ciphertext.Length];
@@ -121,7 +59,9 @@ public class WycheproofChunkedEncryptionTest
 	// A streaming decrypter may return the valid prefix that PartialPlaintext describes before it fails;
 	// this one returns every chunk it authenticates, so it returns exactly that prefix, and nothing for other invalid vectors.
 	// It must then keep failing.
-	private static async Task VerifyStreamingDecryption<TCipher>(ChunkedEncryptionTestVector vector) where TCipher : class, IChunkedCipher<TCipher>
+	[Test]
+	[MethodDataSource(nameof(Vectors))]
+	public async Task StreamingDecryption(ChunkedEncryptionTestVector vector)
 	{
 		byte[] ciphertext = vector.DecompressCiphertext();
 
@@ -164,7 +104,9 @@ public class WycheproofChunkedEncryptionTest
 
 	// Creating an instance authenticates the length, which succeeds for the valid vectors and those with ValidFinalChunk only.
 	// Reading the whole message must still fail for the latter, while reading the valid prefix that PartialPlaintext describes may succeed.
-	private static async Task VerifyRandomAccess<TCipher>(ChunkedEncryptionTestVector vector) where TCipher : class, IChunkedCipher<TCipher>
+	[Test]
+	[MethodDataSource(nameof(Vectors))]
+	public async Task RandomAccess(ChunkedEncryptionTestVector vector)
 	{
 		byte[] ciphertext = vector.DecompressCiphertext();
 
@@ -211,13 +153,15 @@ public class WycheproofChunkedEncryptionTest
 				byte[] range = new byte[count];
 				int expected = (int)Math.Clamp(whole.Length - offset, 0, count);
 				await Assert.That(await ChunkedTestUtils.ReadAsync(access, range, offset, useAsync)).IsEqualTo(expected);
-				await TestUtils.AssertBytesEqual(range.AsSpan(0, expected).ToArray(), whole.AsSpan((int)Math.Min(offset, whole.Length), expected).ToArray());
+				await TestUtils.AssertBytesEqual(range.AsMemory(0, expected), whole.AsMemory((int)Math.Min(offset, whole.Length), expected));
 			}
 		}
 	}
 
 	// Whatever the sizes of the writes, the stream output must decrypt to the message of the vector under its key and context.
-	private static async Task VerifyStreamingEncryption<TCipher>(ChunkedEncryptionTestVector vector) where TCipher : class, ICobblestoneCipher<TCipher>
+	[Test]
+	[MethodDataSource(nameof(ValidVectors))]
+	public async Task StreamingEncryption(ChunkedEncryptionTestVector vector)
 	{
 		byte[] ciphertext = vector.DecompressCiphertext();
 		byte[] plaintext = new byte[ciphertext.Length];

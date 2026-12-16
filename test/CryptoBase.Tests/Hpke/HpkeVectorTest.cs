@@ -1,5 +1,6 @@
 using CryptoBase.Hpke;
 using static CryptoBase.Tests.Hpke.HpkeTestUtils;
+using static CryptoBase.Tests.Hpke.HpkeVectorTest;
 using static CryptoBase.Tests.Kems.KemTestUtils;
 
 namespace CryptoBase.Tests.Hpke;
@@ -9,52 +10,6 @@ namespace CryptoBase.Tests.Hpke;
 // The recipient is also checked end to end through the public API.
 public class HpkeVectorTest
 {
-	[Test]
-	[MethodDataSource(typeof(HpkeVectors), nameof(HpkeVectors.Full))]
-	[MethodDataSource(typeof(HpkeVectors), nameof(HpkeVectors.KemOnly))]
-	public Task KeyPairsDeriveFromTheirInputKeyMaterial(HpkeVector vector)
-	{
-		return vector.KemId switch
-		{
-			0x0010 => KeyPairsDeriveFromTheirInputKeyMaterial<DhKemP256>(vector),
-			0x0011 => KeyPairsDeriveFromTheirInputKeyMaterial<DhKemP384>(vector),
-			0x0012 => KeyPairsDeriveFromTheirInputKeyMaterial<DhKemP521>(vector),
-			0x0020 => KeyPairsDeriveFromTheirInputKeyMaterial<DhKemX25519>(vector),
-			0x0021 => KeyPairsDeriveFromTheirInputKeyMaterial<DhKemX448>(vector),
-			_ => throw new NotSupportedException(vector.ToString())
-		};
-	}
-
-	[Test]
-	[MethodDataSource(typeof(HpkeVectors), nameof(HpkeVectors.Full))]
-	[MethodDataSource(typeof(HpkeVectors), nameof(HpkeVectors.KemOnly))]
-	public Task EncapsulationsMatch(HpkeVector vector)
-	{
-		return vector.KemId switch
-		{
-			0x0010 => EncapsulationsMatch<DhKemP256>(vector),
-			0x0011 => EncapsulationsMatch<DhKemP384>(vector),
-			0x0012 => EncapsulationsMatch<DhKemP521>(vector),
-			0x0020 => EncapsulationsMatch<DhKemX25519>(vector),
-			0x0021 => EncapsulationsMatch<DhKemX448>(vector),
-			_ => throw new NotSupportedException(vector.ToString())
-		};
-	}
-
-	[Test]
-	[MethodDataSource(typeof(HpkeVectors), nameof(HpkeVectors.Full))]
-	public Task RecipientsOpenAndExport(HpkeVector vector)
-	{
-		return vector.KemId switch
-		{
-			0x0010 => RecipientsOpenAndExport<DhKemP256>(vector),
-			0x0012 => RecipientsOpenAndExport<DhKemP521>(vector),
-			0x0020 => RecipientsOpenAndExport<DhKemX25519>(vector),
-			0x0021 => RecipientsOpenAndExport<DhKemX448>(vector),
-			_ => throw new NotSupportedException(vector.ToString())
-		};
-	}
-
 	[Test]
 	[MethodDataSource(typeof(HpkeVectors), nameof(HpkeVectors.WithKeySchedule))]
 	public async Task KeySchedulesSealOpenAndExport(HpkeVector vector)
@@ -89,7 +44,50 @@ public class HpkeVectorTest
 		}
 	}
 
-	private static async Task KeyPairsDeriveFromTheirInputKeyMaterial<TKem>(HpkeVector vector) where TKem : class, IHpkeAuthKem<TKem>
+	// Each message opens at its own sequence number, set directly, as a recipient that sets up its context again does.
+	internal static async Task AssertOpens(HpkeRecipientContext context, HpkeVector vector)
+	{
+		foreach (HpkeEncryption encryption in vector.Encryptions)
+		{
+			context.SequenceNumber = (ulong)encryption.Seq;
+			await Assert.That(Open(context, encryption.Ct, encryption.Aad)).IsEquivalentTo(encryption.Pt, CollectionOrdering.Matching).Because($"opening {encryption.Seq}");
+			await Assert.That(context.SequenceNumber).IsEqualTo((ulong)encryption.Seq + 1);
+		}
+	}
+
+	internal static async Task AssertExports(Action<ReadOnlySpan<byte>, Span<byte>> export, HpkeVector vector)
+	{
+		await Assert.That(vector.Exports).IsNotEmpty();
+
+		foreach (HpkeExport expected in vector.Exports)
+		{
+			byte[] secret = new byte[expected.L];
+			export(expected.ExporterContext, secret);
+			await Assert.That(secret).IsEquivalentTo(expected.ExportedValue, CollectionOrdering.Matching).Because($"exporting {Convert.ToHexString(expected.ExporterContext)}");
+		}
+	}
+
+	internal static (HpkeKdfId Kdf, HpkeAeadId Aead) Suite(HpkeVector vector)
+	{
+		return (vector.Kdf ?? throw new InvalidOperationException($"{vector} has no KDF."), vector.Aead ?? throw new InvalidOperationException($"{vector} has no AEAD."));
+	}
+}
+
+[GenerateGenericTest(typeof(DhKemP256))]
+[GenerateGenericTest(typeof(DhKemP384))]
+[GenerateGenericTest(typeof(DhKemP521))]
+[GenerateGenericTest(typeof(DhKemX25519))]
+[GenerateGenericTest(typeof(DhKemX448))]
+internal sealed class HpkeKemVectorTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
+{
+	public static IEnumerable<HpkeVector> Vectors()
+	{
+		return HpkeVectors.WithKem().Where(static vector => vector.KemId == TKem.KemId);
+	}
+
+	[Test]
+	[MethodDataSource(nameof(Vectors))]
+	public async Task KeyPairsDeriveFromTheirInputKeyMaterial(HpkeVector vector)
 	{
 		(byte[]? Ikm, byte[]? PrivateKey, byte[]? PublicKey)[] keyPairs = [(vector.IkmE, vector.SkEm, vector.PkEm ?? vector.Enc), (vector.IkmR, vector.SkRm, vector.PkRm), (vector.IkmS, vector.SkSm, vector.PkSm)];
 
@@ -114,14 +112,15 @@ public class HpkeVectorTest
 		}
 	}
 
-	private static async Task EncapsulationsMatch<TKem>(HpkeVector vector) where TKem : class, IHpkeAuthKem<TKem>
+	[Test]
+	[MethodDataSource(nameof(Vectors))]
+	public async Task EncapsulationsMatch(HpkeVector vector)
 	{
 		using TKem recipient = TKem.DeriveKeyPair(Required(vector.IkmR));
 		using TKem? sender = vector.IsAuthenticated ? TKem.DeriveKeyPair(Required(vector.IkmS)) : null;
 		byte[] ikmE = Required(vector.IkmE);
 		(byte[] enc, byte[] sharedSecret) = sender is null ? Encapsulate(recipient, ikmE) : AuthEncapsulate(recipient, sender, ikmE);
-		byte[] decapsulated = new byte[TKem.SharedSecretLength];
-		bool result = sender is null ? recipient.TryDecapsulate(enc, decapsulated) : recipient.TryAuthDecapsulate(enc, sender, decapsulated);
+		(bool result, byte[] decapsulated) = sender is null ? TryDecapsulate(recipient, enc) : TryAuthDecapsulate(recipient, enc, sender);
 
 		using (Assert.Multiple())
 		{
@@ -131,15 +130,27 @@ public class HpkeVectorTest
 			await Assert.That(decapsulated).IsEquivalentTo(vector.SharedSecret, CollectionOrdering.Matching);
 		}
 	}
+}
 
-	private static async Task RecipientsOpenAndExport<TKem>(HpkeVector vector) where TKem : class, IHpkeAuthKem<TKem>
+[GenerateGenericTest(typeof(DhKemP256))]
+[GenerateGenericTest(typeof(DhKemP521))]
+[GenerateGenericTest(typeof(DhKemX25519))]
+[GenerateGenericTest(typeof(DhKemX448))]
+internal sealed class HpkeRecipientVectorTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
+{
+	public static IEnumerable<HpkeVector> Vectors()
+	{
+		return HpkeVectors.Full().Where(static vector => vector.KemId == TKem.KemId);
+	}
+
+	[Test]
+	[MethodDataSource(nameof(Vectors))]
+	public async Task RecipientsOpenAndExport(HpkeVector vector)
 	{
 		(HpkeKdfId kdf, HpkeAeadId aead) = Suite(vector);
 		using TKem recipient = TKem.ImportDecapsulationKey(Required(vector.SkRm));
 		using TKem? sender = vector.IsAuthenticated ? TKem.ImportEncapsulationKey(Required(vector.PkSm)) : null;
-		using HpkeRecipientContext? context = TryCreateRecipient((HpkeTestMode)vector.Mode, recipient, sender, kdf, aead, Required(vector.Enc), vector.Info, vector.Psk, vector.PskId);
-
-		HpkeRecipientContext created = await Assert.That(context).IsNotNull();
+		using HpkeRecipientContext created = await Assert.That(TryCreateRecipient((HpkeTestMode)vector.Mode, recipient, sender, kdf, aead, Required(vector.Enc), vector.Info, vector.Psk, vector.PskId)).IsNotNull();
 
 		using (Assert.Multiple())
 		{
@@ -147,33 +158,5 @@ public class HpkeVectorTest
 			await AssertOpens(created, vector);
 			await AssertExports(created.Export, vector);
 		}
-	}
-
-	// Each message opens at its own sequence number, set directly, as a recipient that sets up its context again does.
-	private static async Task AssertOpens(HpkeRecipientContext context, HpkeVector vector)
-	{
-		foreach (HpkeEncryption encryption in vector.Encryptions)
-		{
-			context.SequenceNumber = (ulong)encryption.Seq;
-			await Assert.That(Open(context, encryption.Ct, encryption.Aad)).IsEquivalentTo(encryption.Pt, CollectionOrdering.Matching).Because($"opening {encryption.Seq}");
-			await Assert.That(context.SequenceNumber).IsEqualTo((ulong)encryption.Seq + 1);
-		}
-	}
-
-	private static async Task AssertExports(Action<ReadOnlySpan<byte>, Span<byte>> export, HpkeVector vector)
-	{
-		await Assert.That(vector.Exports).IsNotEmpty();
-
-		foreach (HpkeExport expected in vector.Exports)
-		{
-			byte[] secret = new byte[expected.L];
-			export(expected.ExporterContext, secret);
-			await Assert.That(secret).IsEquivalentTo(expected.ExportedValue, CollectionOrdering.Matching).Because($"exporting {Convert.ToHexString(expected.ExporterContext)}");
-		}
-	}
-
-	private static (HpkeKdfId Kdf, HpkeAeadId Aead) Suite(HpkeVector vector)
-	{
-		return (vector.Kdf ?? throw new InvalidOperationException($"{vector} has no KDF."), vector.Aead ?? throw new InvalidOperationException($"{vector} has no AEAD."));
 	}
 }

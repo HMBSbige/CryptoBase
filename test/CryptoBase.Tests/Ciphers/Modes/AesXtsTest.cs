@@ -7,9 +7,8 @@ namespace CryptoBase.Tests.Ciphers.Modes;
 public class AesXtsTest
 {
 	[Test]
-	[Arguments(false)]
-	[Arguments(true)]
-	public async Task InvalidInputsAreRejectedBeforeWriting(bool decrypt)
+	[MatrixDataSource]
+	public async Task InvalidInputsAreRejectedBeforeWriting([Matrix] bool decrypt)
 	{
 		byte[] tweak = new byte[16];
 		byte[] source = CreateDeterministicSource(16);
@@ -28,10 +27,8 @@ public class AesXtsTest
 	}
 
 	[Test]
-	[Arguments(0)]
-	[Arguments(31)]
-	[Arguments(33)]
-	public async Task InvalidCombinedKeyIsRejected(int length)
+	[MatrixDataSource]
+	public async Task InvalidCombinedKeyIsRejected([Matrix(0, 31, 33)] int length)
 	{
 		await Assert.That(() => XtsMode<AesCipher>.Create(new byte[length])).ThrowsExactly<ArgumentException>();
 	}
@@ -43,10 +40,8 @@ public class AesXtsTest
 	}
 
 	[Test]
-	[Arguments(16)]
-	[Arguments(24)]
-	[Arguments(32)]
-	public async Task EqualKeysAreRejected(int keyLength)
+	[MatrixDataSource]
+	public async Task EqualKeysAreRejected([Matrix(16, 24, 32)] int keyLength)
 	{
 		byte[] key = CreateDeterministicSource(keyLength);
 
@@ -83,12 +78,10 @@ public class AesXtsTest
 	}
 
 	[Test]
-	[Arguments(false, 0, 1)]
-	[Arguments(false, 1, 0)]
-	[Arguments(true, 0, 1)]
-	[Arguments(true, 1, 0)]
-	public async Task PartialOverlapIsRejectedBeforeWriting(bool decrypt, int sourceOffset, int destinationOffset)
+	[MatrixDataSource]
+	public async Task PartialOverlapIsRejectedBeforeWriting([Matrix] bool decrypt, [Matrix(0, 1)] int sourceOffset)
 	{
+		int destinationOffset = 1 - sourceOffset;
 		using XtsMode<AesCipher> cipher = XtsMode<AesCipher>.Create(CreateDeterministicSource(32));
 		byte[] buffer = CreateDeterministicSource(34);
 		byte[] original = buffer.ToArray();

@@ -12,26 +12,22 @@ public class SM3KdfStateTest
 	public async Task KeysMatchTheDefinition()
 	{
 		Random random = new(1);
-		List<string> failures = [];
 
-		foreach (int zLength in (int[])[0, 1, 55, 56, 59, 60, 64, 65, 128, 200])
+		using (Assert.Multiple())
 		{
-			byte[] z = new byte[zLength];
-			random.NextBytes(z);
-
-			foreach (int length in (int[])[0, 1, 16, 31, 32, 33, 64, 65, 1000])
+			foreach (int zLength in (int[])[0, 1, 55, 56, 59, 60, 64, 65, 128, 200])
 			{
-				byte[] key = new byte[length];
-				Derive(z, key);
+				byte[] z = new byte[zLength];
+				random.NextBytes(z);
 
-				if (!key.AsSpan().SequenceEqual(ReferenceKdf(z, length)))
+				foreach (int length in (int[])[0, 1, 16, 31, 32, 33, 64, 65, 1000])
 				{
-					failures.Add($"Z of {zLength} bytes, a key of {length} bytes");
+					byte[] key = new byte[length];
+					Derive(z, key);
+					await Assert.That(key).IsEquivalentTo(ReferenceKdf(z, length), CollectionOrdering.Matching).Because($"Z of {zLength} bytes, a key of {length} bytes");
 				}
 			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// t of GB/T 32918.5-2017, Sec. C.2, from x2 ‖ y2.
@@ -70,7 +66,7 @@ public class SM3KdfStateTest
 		{
 			await Assert.That(key).IsEquivalentTo(expected, CollectionOrdering.Matching);
 			await Assert.That(block).IsEquivalentTo(Sm3(z, counter), CollectionOrdering.Matching);
-			await Assert.That(overlapping.AsSpan(0, 100).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
+			await Assert.That(overlapping.AsMemory(0, 100)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		}
 	}
 
@@ -133,35 +129,32 @@ public class SM3KdfStateTest
 		SM3KdfState kdf = default;
 		kdf.Initialize();
 		kdf.Append(z);
-		List<string> failures = [];
-
-		foreach (uint counter in (uint[])[1, 2, 0xFFF0])
-		{
-			foreach (int length in (int[])[1, 31, 32, 33, 4095, 4096, 4097, 8192, 8193, 12321])
-			{
-				byte[] source = [.. Enumerable.Range(0, length).Select(static i => (byte)(i * 7 + 5))];
-				byte[] key = new byte[length];
-				kdf.Write(counter, key);
-				byte[] expected = [.. source.Zip(key, static (x, k) => (byte)(x ^ k))];
-				byte[] destination = new byte[length];
-				ulong accumulated = kdf.Xor(counter, source, destination);
-				byte[] inPlace = [.. source];
-				_ = kdf.Xor(counter, inPlace, inPlace);
-
-				if (!destination.AsSpan().SequenceEqual(expected) || !inPlace.AsSpan().SequenceEqual(expected) || accumulated is 0 || kdf.IsZero(counter, length))
-				{
-					failures.Add($"counter {counter:X}, {length} bytes");
-				}
-			}
-		}
-
-		bool empty = kdf.IsZero(1, 0);
-		kdf.Clear();
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(failures).IsEmpty();
-			await Assert.That(empty).IsTrue();
+			foreach (uint counter in (uint[])[1, 2, 0xFFF0])
+			{
+				foreach (int length in (int[])[1, 31, 32, 33, 4095, 4096, 4097, 8192, 8193, 12321])
+				{
+					byte[] source = [.. Enumerable.Range(0, length).Select(static i => (byte)(i * 7 + 5))];
+					byte[] key = new byte[length];
+					kdf.Write(counter, key);
+					byte[] expected = [.. source.Zip(key, static (x, k) => (byte)(x ^ k))];
+					byte[] destination = new byte[length];
+					ulong accumulated = kdf.Xor(counter, source, destination);
+					byte[] inPlace = [.. source];
+					_ = kdf.Xor(counter, inPlace, inPlace);
+
+					string because = $"counter {counter:X}, {length} bytes";
+					await Assert.That(destination).IsEquivalentTo(expected, CollectionOrdering.Matching).Because(because);
+					await Assert.That(inPlace).IsEquivalentTo(expected, CollectionOrdering.Matching).Because(because);
+					await Assert.That(accumulated).IsNotZero().Because(because);
+					await Assert.That(kdf.IsZero(counter, length)).IsFalse().Because(because);
+				}
+			}
+
+			await Assert.That(kdf.IsZero(1, 0)).IsTrue();
+			kdf.Clear();
 		}
 	}
 

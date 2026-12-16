@@ -5,73 +5,23 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Wycheproof;
 
-public class WycheproofMLDsaTest
+[GenerateGenericTest(typeof(MLDsa44))]
+[GenerateGenericTest(typeof(MLDsa65))]
+[GenerateGenericTest(typeof(MLDsa87))]
+internal sealed class WycheproofMLDsaTest<T> where T : class, IMLDsa<T>
 {
-	[Test]
-	[WycheproofVectors<MLDsaVerifyTestGroup, MLDsaVerifyTestVector>("mldsa_44_verify_test.json")]
-	public Task Verification44(MLDsaVerifyTestVector vector)
-	{
-		return VerifyVerification<MLDsa44>(vector);
-	}
+	private static int Level => 10 * Parameters<T>().K + Parameters<T>().L;
 
-	[Test]
-	[WycheproofVectors<MLDsaVerifyTestGroup, MLDsaVerifyTestVector>("mldsa_65_verify_test.json")]
-	public Task Verification65(MLDsaVerifyTestVector vector)
-	{
-		return VerifyVerification<MLDsa65>(vector);
-	}
+	public static IEnumerable<MLDsaVerifyTestVector> VerificationVectors => WycheproofVectors.Load<MLDsaVerifyTestGroup, MLDsaVerifyTestVector>($"mldsa_{Level}_verify_test.json");
 
-	[Test]
-	[WycheproofVectors<MLDsaVerifyTestGroup, MLDsaVerifyTestVector>("mldsa_87_verify_test.json")]
-	public Task Verification87(MLDsaVerifyTestVector vector)
-	{
-		return VerifyVerification<MLDsa87>(vector);
-	}
+	public static IEnumerable<MLDsaSignTestVector> SigningFromSeedVectors => WycheproofVectors.Load<MLDsaSignSeedTestGroup, MLDsaSignTestVector>($"mldsa_{Level}_sign_seed_test.json");
 
-	[Test]
-	[WycheproofVectors<MLDsaSignSeedTestGroup, MLDsaSignTestVector>("mldsa_44_sign_seed_test.json")]
-	public Task SigningFromSeed44(MLDsaSignTestVector vector)
-	{
-		return VerifySigningFromSeed<MLDsa44>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLDsaSignSeedTestGroup, MLDsaSignTestVector>("mldsa_65_sign_seed_test.json")]
-	public Task SigningFromSeed65(MLDsaSignTestVector vector)
-	{
-		return VerifySigningFromSeed<MLDsa65>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLDsaSignSeedTestGroup, MLDsaSignTestVector>("mldsa_87_sign_seed_test.json")]
-	public Task SigningFromSeed87(MLDsaSignTestVector vector)
-	{
-		return VerifySigningFromSeed<MLDsa87>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLDsaSignNoSeedTestGroup, MLDsaSignTestVector>("mldsa_44_sign_noseed_test.json")]
-	public Task SigningFromPrivateKey44(MLDsaSignTestVector vector)
-	{
-		return VerifySigningFromPrivateKey<MLDsa44>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLDsaSignNoSeedTestGroup, MLDsaSignTestVector>("mldsa_65_sign_noseed_test.json")]
-	public Task SigningFromPrivateKey65(MLDsaSignTestVector vector)
-	{
-		return VerifySigningFromPrivateKey<MLDsa65>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<MLDsaSignNoSeedTestGroup, MLDsaSignTestVector>("mldsa_87_sign_noseed_test.json")]
-	public Task SigningFromPrivateKey87(MLDsaSignTestVector vector)
-	{
-		return VerifySigningFromPrivateKey<MLDsa87>(vector);
-	}
+	public static IEnumerable<MLDsaSignTestVector> SigningFromPrivateKeyVectors => WycheproofVectors.Load<MLDsaSignNoSeedTestGroup, MLDsaSignTestVector>($"mldsa_{Level}_sign_noseed_test.json");
 
 	// The invalid vectors have a public key of the wrong length, a context over 255 bytes, or a signature that must not verify.
-	private static async Task VerifyVerification<T>(MLDsaVerifyTestVector vector) where T : class, IMLDsa<T>
+	[Test]
+	[MethodDataSource(nameof(VerificationVectors))]
+	public async Task Verification(MLDsaVerifyTestVector vector)
 	{
 		if (vector.PublicKey.Length != T.PublicKeyLength)
 		{
@@ -120,7 +70,9 @@ public class WycheproofMLDsaTest
 	}
 
 	// The invalid vectors have a seed of the wrong length or a context over 255 bytes.
-	private static async Task VerifySigningFromSeed<T>(MLDsaSignTestVector vector) where T : class, IMLDsa<T>
+	[Test]
+	[MethodDataSource(nameof(SigningFromSeedVectors))]
+	public async Task SigningFromSeed(MLDsaSignTestVector vector)
 	{
 		byte[] seed = vector.PrivateSeed ?? throw new InvalidOperationException("A seed vector has a seed.");
 
@@ -163,7 +115,9 @@ public class WycheproofMLDsaTest
 	}
 
 	// The invalid vectors have a private key of the wrong length or with s1 or s2 out of range, or a context over 255 bytes.
-	private static async Task VerifySigningFromPrivateKey<T>(MLDsaSignTestVector vector) where T : class, IMLDsa<T>
+	[Test]
+	[MethodDataSource(nameof(SigningFromPrivateKeyVectors))]
+	public async Task SigningFromPrivateKey(MLDsaSignTestVector vector)
 	{
 		byte[] privateKey = vector.PrivateKey ?? throw new InvalidOperationException("A private key vector has a private key.");
 
@@ -194,7 +148,7 @@ public class WycheproofMLDsaTest
 	}
 
 	// Signing reproduces the signature from the message and from μ alike, with rnd zero for the deterministic variant.
-	private static async Task VerifySigning<T>(T key, MLDsaSignTestVector vector) where T : class, IMLDsa<T>
+	private static async Task VerifySigning(T key, MLDsaSignTestVector vector)
 	{
 		byte[] randomness = vector.Rnd ?? new byte[32];
 

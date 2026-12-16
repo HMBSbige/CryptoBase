@@ -87,6 +87,20 @@ public class PlatformKeyTest
 		await Assert.That(verified).All(static value => value);
 	}
 
+	internal static async Task AssertDisposed(ISignatureKey key, SignatureAlgorithm algorithm, byte[] message, byte[] signature)
+	{
+		byte[] destination = new byte[5000];
+		await Assert.That(() => key.HasPrivateKey).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => key.SubjectPublicKeyInfoLength).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => key.Pkcs8PrivateKeyLength).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => key.Supports(algorithm)).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => key.GetMaxSignatureLength(algorithm)).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => key.Sign(algorithm, message, destination)).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => key.Verify(algorithm, message, signature)).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => key.ExportSubjectPublicKeyInfo(destination)).ThrowsExactly<ObjectDisposedException>();
+		await Assert.That(() => key.ExportPkcs8PrivateKey(destination)).ThrowsExactly<ObjectDisposedException>();
+	}
+
 	// Create makes a key that signs with Algorithm and refuses OtherAlgorithms, and CreateWithNull passes its constructor null for the platform key.
 	public sealed record PlatformKeyCase(string Name, Func<ISignatureKey> Create, Func<ISignatureKey> CreateWithNull, SignatureAlgorithm Algorithm, SignatureAlgorithm[] OtherAlgorithms)
 	{

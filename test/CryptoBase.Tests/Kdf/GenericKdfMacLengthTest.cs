@@ -11,18 +11,18 @@ using static CryptoBase.Tests.TestUtils;
 namespace CryptoBase.Tests.Kdf;
 
 // The other generic KDF tests use HMAC-SHA256; these cover the other MAC lengths.
-[GenerateGenericTest(typeof(Sha1Core))]
-[GenerateGenericTest(typeof(Sha384Core))]
-[GenerateGenericTest(typeof(Sha512Core))]
-public class GenericKdfMacLengthTest<TCore> where TCore : unmanaged, IHmacHashCore<TCore>
+[InheritsTests]
+public sealed class Sha1KdfTest() : GenericKdfMacLengthTest<Sha1Core>(HashAlgorithmName.SHA1);
+
+[InheritsTests]
+public sealed class Sha384KdfTest() : GenericKdfMacLengthTest<Sha384Core>(HashAlgorithmName.SHA384);
+
+[InheritsTests]
+public sealed class Sha512KdfTest() : GenericKdfMacLengthTest<Sha512Core>(HashAlgorithmName.SHA512);
+
+public abstract class GenericKdfMacLengthTest<TCore>(HashAlgorithmName hashName) where TCore : unmanaged, IHmacHashCore<TCore>
 {
 	private static readonly int MacLength = HmacAlgorithm<TCore>.MacLength;
-
-	private static readonly HashAlgorithmName HashName =
-		typeof(TCore) == typeof(Sha1Core) ? HashAlgorithmName.SHA1 :
-		typeof(TCore) == typeof(Sha384Core) ? HashAlgorithmName.SHA384 :
-		typeof(TCore) == typeof(Sha512Core) ? HashAlgorithmName.SHA512 :
-		throw new NotSupportedException();
 
 	// The output length is blocks * MacLength + extra.
 	[Test]
@@ -38,7 +38,7 @@ public class GenericKdfMacLengthTest<TCore> where TCore : unmanaged, IHmacHashCo
 		byte[] salt = CreateData(MacLength + 3, 2);
 		byte[] info = CreateData(17, 3);
 		byte[] expected = new byte[blocks * MacLength + extra];
-		HKDF.DeriveKey(HashName, ikm, expected, salt, info);
+		HKDF.DeriveKey(hashName, ikm, expected, salt, info);
 
 		byte[] actual = new byte[expected.Length];
 		Hkdf<HmacAlgorithm<TCore>>.DeriveKey(ikm, actual, salt, info);
@@ -66,7 +66,7 @@ public class GenericKdfMacLengthTest<TCore> where TCore : unmanaged, IHmacHashCo
 		byte[] label = "key expansion"u8.ToArray();
 		byte[] seed1 = CreateData(32, 2);
 		byte[] seed2 = CreateData(32, 3);
-		byte[] expected = ReferencePrf(PlatformMac(HashName), secret, label, Concat(seed1, seed2), blocks * MacLength + extra);
+		byte[] expected = ReferencePrf(PlatformMac(hashName), secret, label, Concat(seed1, seed2), blocks * MacLength + extra);
 
 		byte[] actual = new byte[expected.Length];
 		Tls12Prf<HmacAlgorithm<TCore>>.DeriveKey(secret, label, seed1, seed2, actual);
@@ -84,7 +84,7 @@ public class GenericKdfMacLengthTest<TCore> where TCore : unmanaged, IHmacHashCo
 		int length = blocks * MacLength + extra;
 		byte[] buffer = CreateData(Math.Max(18, 3 + length), 4);
 		byte[] expected = new byte[length];
-		HKDF.DeriveKey(HashName, buffer.AsSpan(0, 6), expected, buffer.AsSpan(6, 6), buffer.AsSpan(12, 6));
+		HKDF.DeriveKey(hashName, buffer.AsSpan(0, 6), expected, buffer.AsSpan(6, 6), buffer.AsSpan(12, 6));
 
 		Hkdf<HmacAlgorithm<TCore>>.DeriveKey(buffer.AsSpan(0, 6), buffer.AsSpan(3, length), buffer.AsSpan(6, 6), buffer.AsSpan(12, 6));
 
@@ -99,7 +99,7 @@ public class GenericKdfMacLengthTest<TCore> where TCore : unmanaged, IHmacHashCo
 	{
 		int length = blocks * MacLength + extra;
 		byte[] buffer = CreateData(Math.Max(24, 3 + length), 5);
-		byte[] expected = ReferencePrf(PlatformMac(HashName), buffer[..6], buffer[6..12], buffer[12..24], length);
+		byte[] expected = ReferencePrf(PlatformMac(hashName), buffer[..6], buffer[6..12], buffer[12..24], length);
 
 		Tls12Prf<HmacAlgorithm<TCore>>.DeriveKey(buffer.AsSpan(0, 6), buffer.AsSpan(6, 6), buffer.AsSpan(12, 6), buffer.AsSpan(18, 6), buffer.AsSpan(3, length));
 

@@ -138,24 +138,19 @@ public class Ed25519Rfc8032Test
 			(Ed25519Variant.Pure, []), (Ed25519Variant.Context, vector.Context), (Ed25519Variant.Context, otherContext),
 			(Ed25519Variant.PreHash, []), (Ed25519Variant.PreHash, vector.Context), (Ed25519Variant.PreHash, otherContext)
 		];
-		List<string> accepted = [];
-
-		foreach ((Ed25519Variant variant, byte[] context) in cases)
-		{
-			if (variant is Ed25519Variant.Context && context.Length is 0 || variant == vector.Variant && context.AsSpan().SequenceEqual(vector.Context))
-			{
-				continue;
-			}
-
-			if (Verify(verifier, variant, vector.Message, vector.Signature, context))
-			{
-				accepted.Add($"{variant}, context {Convert.ToHexString(context)}");
-			}
-		}
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(accepted).IsEmpty();
+			foreach ((Ed25519Variant variant, byte[] context) in cases)
+			{
+				if (variant is Ed25519Variant.Context && context.Length is 0 || variant == vector.Variant && context.AsSpan().SequenceEqual(vector.Context))
+				{
+					continue;
+				}
+
+				await Assert.That(Verify(verifier, variant, vector.Message, vector.Signature, context)).IsFalse().Because($"{variant}, context {Convert.ToHexString(context)}");
+			}
+
 			await Assert.That(verifier.VerifyPreHash(SHA512.HashData(vector.Message), vector.Signature, vector.Context)).IsEqualTo(vector.Variant is Ed25519Variant.PreHash);
 		}
 	}

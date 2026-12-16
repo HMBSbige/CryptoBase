@@ -133,31 +133,27 @@ public class SM2SignatureTest
 	[Test]
 	public async Task PrivateKeysOutsideTheRangeThrow()
 	{
-		List<string> failures = [];
-
-		foreach (BigInteger value in (BigInteger[])[0, N - 1, N, N + 1, (BigInteger.One << 256) - 1])
+		using (Assert.Multiple())
 		{
-			byte[] encoded = Encode(value);
-			byte[] pkcs8 = EcdsaTestUtils.Pkcs8(CurveOid, EcdsaTestUtils.ECPrivateKey(1, encoded, CurveOid, null));
-
-			if (!Throws(() => SM2Key.ImportPrivateKey(encoded)) || !Throws(() => SM2Key.ImportPkcs8PrivateKey(pkcs8)))
+			foreach (BigInteger value in (BigInteger[])[0, N - 1, N, N + 1, (BigInteger.One << 256) - 1])
 			{
-				failures.Add($"{value:X}");
+				byte[] encoded = Encode(value);
+				byte[] pkcs8 = EcdsaTestUtils.Pkcs8(CurveOid, EcdsaTestUtils.ECPrivateKey(1, encoded, CurveOid, null));
+				await Assert.That(() => SM2Key.ImportPrivateKey(encoded).Dispose()).Throws<ArgumentException>().WithParameterName("source").Because($"{value:X}");
+				await Assert.That(() => SM2Key.ImportPkcs8PrivateKey(pkcs8).Dispose()).Throws<ArgumentException>().WithParameterName("source").Because($"{value:X}");
+			}
+
+			foreach (BigInteger value in (BigInteger[])[1, N - 2])
+			{
+				byte[] encoded = Encode(value);
+				using SM2Key key = SM2Key.ImportPrivateKey(encoded);
+				using SM2Key fromPkcs8 = SM2Key.ImportPkcs8PrivateKey(EcdsaTestUtils.Pkcs8(CurveOid, EcdsaTestUtils.ECPrivateKey(1, encoded, CurveOid, null)));
+				byte[] publicKey = ExportPublicKey(key);
+				await Assert.That(key.Verify("message"u8, Sign(key, "message"u8.ToArray()))).IsTrue().Because($"{value:X}");
+				await Assert.That(Curve.DecodePoint(publicKey)).IsEqualTo(Reference.PublicKey(value));
+				await Assert.That(ExportPublicKey(fromPkcs8)).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
 			}
 		}
-
-		foreach (BigInteger value in (BigInteger[])[1, N - 2])
-		{
-			using SM2Key key = SM2Key.ImportPrivateKey(Encode(value));
-			using SM2Key fromPkcs8 = SM2Key.ImportPkcs8PrivateKey(EcdsaTestUtils.Pkcs8(CurveOid, EcdsaTestUtils.ECPrivateKey(1, Encode(value), CurveOid, null)));
-
-			if (!key.Verify("message"u8, Sign(key, "message"u8.ToArray())) || Curve.DecodePoint(ExportPublicKey(key)) != Reference.PublicKey(value) || !ExportPublicKey(fromPkcs8).AsSpan().SequenceEqual(ExportPublicKey(key)))
-			{
-				failures.Add($"{value:X} signs or exports wrongly");
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// A candidate of n − 1, outside [1, n − 2], is drawn again, as are 0 and the values from n on, which ECKey rejects.
@@ -182,22 +178,17 @@ public class SM2SignatureTest
 		using SM2Key key = SM2Key.ImportPrivateKey(Encode(d));
 		BigInteger x = Reference.PublicKey(k).X % N;
 		(string Case, BigInteger E)[] cases = [("r = 0", (N - x) % N), ("r + k = n", ((N - k - x) % N + N) % N), ("s = 0", (k * ECReference.Inverse(d, N) - x + N) % N)];
-		List<string> failures = [];
 
-		foreach ((string @case, BigInteger e) in cases)
+		using (Assert.Multiple())
 		{
-			if (key.GetState().TrySign(Scalar(e), Scalar(k), out _, out _))
+			foreach ((string @case, BigInteger e) in cases)
 			{
-				failures.Add(@case);
+				await Assert.That(key.GetState().TrySign(Scalar(e), Scalar(k), out _, out _)).IsFalse().Because(@case);
 			}
-		}
 
-		if (!key.GetState().TrySign(Scalar(1), Scalar(k), out FieldElement<SM2Order> r, out FieldElement<SM2Order> s) || !ReferenceVerifyHash(d, 1, Value(in r), Value(in s)))
-		{
-			failures.Add("e = 1");
+			await Assert.That(key.GetState().TrySign(Scalar(1), Scalar(k), out FieldElement<SM2Order> r, out FieldElement<SM2Order> s)).IsTrue();
+			await Assert.That(ReferenceVerifyHash(d, 1, Value(in r), Value(in s))).IsTrue();
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// With an empty additional input the nonce follows from d and e alone, and other inputs change it.
@@ -211,8 +202,8 @@ public class SM2SignatureTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(SignWith(key, message, [])).IsEquivalentTo(first, CollectionOrdering.Matching);
-			await Assert.That(SignWith(key, message, [1])).IsNotEquivalentTo(first);
-			await Assert.That(Sign(key, message)).IsNotEquivalentTo(first);
+			await Assert.That(SignWith(key, message, [1])).IsNotEquivalentTo(first, CollectionOrdering.Matching);
+			await Assert.That(Sign(key, message)).IsNotEquivalentTo(first, CollectionOrdering.Matching);
 			await Assert.That(key.Verify(message, first)).IsTrue();
 		}
 	}
@@ -417,18 +408,5 @@ public class SM2SignatureTest
 		byte[] publicKey = new byte[SM2Key.PublicKeyLength];
 		key.ExportPublicKey(publicKey);
 		return publicKey;
-	}
-
-	private static bool Throws(Func<SM2Key> import)
-	{
-		try
-		{
-			using SM2Key _ = import();
-			return false;
-		}
-		catch (ArgumentException e) when (e.ParamName is "source")
-		{
-			return true;
-		}
 	}
 }

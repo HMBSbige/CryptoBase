@@ -80,9 +80,9 @@ internal static partial class HpkeVectors
 		return All.Where(static vector => vector is { IkmR: not null, Kdf: not null });
 	}
 
-	public static IEnumerable<HpkeVector> KemOnly()
+	public static IEnumerable<HpkeVector> WithKem()
 	{
-		return All.Where(static vector => vector.Kdf is null);
+		return All.Where(static vector => vector.IkmR is not null);
 	}
 
 	public static IEnumerable<HpkeVector> WithKeySchedule()

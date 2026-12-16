@@ -34,18 +34,6 @@ internal static class MLKemTestUtils
 		};
 	}
 
-	// Whether MLKemKey.ImportPkcs8PrivateKey of encoding into a new key throws, and the contents of the key afterwards; arrays receives the arrays it references.
-	public static (bool Thrown, Dictionary<string, int> Contents) ImportPkcs8Into<T>(byte[] encoding, List<short[]> arrays) where T : class, IKem<T>
-	{
-		return typeof(T) switch
-		{
-			{ } type when type == typeof(MLKem512) => ImportPkcs8IntoKey<MLKem512Parameters>(encoding, arrays),
-			{ } type when type == typeof(MLKem768) => ImportPkcs8IntoKey<MLKem768Parameters>(encoding, arrays),
-			{ } type when type == typeof(MLKem1024) => ImportPkcs8IntoKey<MLKem1024Parameters>(encoding, arrays),
-			_ => throw new NotSupportedException(typeof(T).Name)
-		};
-	}
-
 	// k, from ek = ByteEncode_12(t̂) ‖ ρ.
 	public static int Rank<T>() where T : class, IKem<T>
 	{
@@ -169,7 +157,8 @@ internal static class MLKemTestUtils
 		};
 	}
 
-	private static (bool Thrown, Dictionary<string, int> Contents) ImportPkcs8IntoKey<TParameters>(byte[] encoding, List<short[]> arrays) where TParameters : struct, IMLKemParameters
+	// Whether MLKemKey.ImportPkcs8PrivateKey of encoding into a new key throws, and the contents of the key afterwards; arrays receives the arrays it references.
+	public static (bool Thrown, Dictionary<string, int> Contents) ImportPkcs8Into<TParameters>(byte[] encoding, List<short[]> arrays) where TParameters : struct, IMLKemParameters
 	{
 		MLKemKey<TParameters> key = default;
 		bool thrown = false;

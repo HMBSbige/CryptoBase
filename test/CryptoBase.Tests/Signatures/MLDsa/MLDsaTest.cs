@@ -202,7 +202,7 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 			}
 
 			await Assert.That(generated.Verify(message, Sign(otherSigningSeed, message))).IsTrue();
-			await Assert.That(SignWithRandomness(otherSigningSeed, message, [], randomness)).IsNotEquivalentTo(SignWithRandomness(generated, message, [], randomness));
+			await Assert.That(SignWithRandomness(otherSigningSeed, message, [], randomness)).IsNotEquivalentTo(SignWithRandomness(generated, message, [], randomness), CollectionOrdering.Matching);
 		}
 	}
 
@@ -233,33 +233,31 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 	}
 
 	[Test]
-	public async Task ShortOutputsThrowAndStayUnchanged()
+	[Arguments(1)]
+	[Arguments(int.MaxValue)]
+	public async Task ShortOutputsThrowAndStayUnchanged(int shortfall)
 	{
 		using T key = T.GenerateKey();
 		byte[] mu = new byte[T.MuLength];
 		byte[] hash = new byte[64];
+		byte[] seed = ShortBuffer(T.PrivateSeedLength, shortfall);
+		byte[] privateKey = ShortBuffer(T.PrivateKeyLength, shortfall);
+		byte[] publicKey = ShortBuffer(T.PublicKeyLength, shortfall);
+		byte[] signature = ShortBuffer(T.SignatureLength, shortfall);
 
-		foreach (int shortfall in (int[])[1, int.MaxValue])
+		using (Assert.Multiple())
 		{
-			byte[] seed = ShortBuffer(T.PrivateSeedLength, shortfall);
-			byte[] privateKey = ShortBuffer(T.PrivateKeyLength, shortfall);
-			byte[] publicKey = ShortBuffer(T.PublicKeyLength, shortfall);
-			byte[] signature = ShortBuffer(T.SignatureLength, shortfall);
+			await Assert.That(() => key.ExportPrivateSeed(seed)).Throws<ArgumentException>().WithParameterName("destination");
+			await Assert.That(() => key.ExportPrivateKey(privateKey)).Throws<ArgumentException>().WithParameterName("destination");
+			await Assert.That(() => key.ExportPublicKey(publicKey)).Throws<ArgumentException>().WithParameterName("destination");
+			await Assert.That(() => key.Sign(mu, signature)).Throws<ArgumentException>().WithParameterName("destination");
+			await Assert.That(() => key.SignPreHash(hash, signature, Sha512Oid)).Throws<ArgumentException>().WithParameterName("destination");
+			await Assert.That(() => key.SignMu(mu, signature)).Throws<ArgumentException>().WithParameterName("destination");
 
-			using (Assert.Multiple())
-			{
-				await Assert.That(() => key.ExportPrivateSeed(seed)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(() => key.ExportPrivateKey(privateKey)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(() => key.ExportPublicKey(publicKey)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(() => key.Sign(mu, signature)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(() => key.SignPreHash(hash, signature, Sha512Oid)).Throws<ArgumentException>().WithParameterName("destination");
-				await Assert.That(() => key.SignMu(mu, signature)).Throws<ArgumentException>().WithParameterName("destination");
-
-				foreach (byte[] buffer in (byte[][])[seed, privateKey, publicKey, signature])
-				{
-					await Assert.That(buffer).All(static value => value is DestinationSentinel);
-				}
-			}
+			await Assert.That(seed).All(static value => value is DestinationSentinel);
+			await Assert.That(privateKey).All(static value => value is DestinationSentinel);
+			await Assert.That(publicKey).All(static value => value is DestinationSentinel);
+			await Assert.That(signature).All(static value => value is DestinationSentinel);
 		}
 	}
 
@@ -417,7 +415,7 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 			await Assert.That(SignWithRandomness(generated, message, [], randomness)).IsEquivalentTo(signature, CollectionOrdering.Matching);
 			await Assert.That(SignWithRandomness(fromPrivateKey, message, [], randomness)).IsEquivalentTo(signature, CollectionOrdering.Matching);
 			await Assert.That(SignMuWithRandomness(fromPrivateKey, mu, randomness)).IsEquivalentTo(signature, CollectionOrdering.Matching);
-			await Assert.That(SignWithRandomness(generated, message, [], new byte[32])).IsNotEquivalentTo(signature);
+			await Assert.That(SignWithRandomness(generated, message, [], new byte[32])).IsNotEquivalentTo(signature, CollectionOrdering.Matching);
 		}
 	}
 
@@ -431,64 +429,49 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 		byte[] signature = Sign(key, message);
 		int hintOffset = HintStart();
 		int omega = T.SignatureLength - hintOffset - k;
-		List<string> accepted = [];
-
-		for (int i = hintOffset; i < signature.Length; ++i)
-		{
-			byte[] tampered = (byte[])signature.Clone();
-			++tampered[i];
-
-			if (key.Verify(message, tampered))
-			{
-				accepted.Add($"byte {i} + 1");
-			}
-
-			if (i >= hintOffset + omega)
-			{
-				tampered[i] = (byte)(omega + 1);
-
-				if (key.Verify(message, tampered))
-				{
-					accepted.Add($"count {i - hintOffset - omega} past ω");
-				}
-			}
-		}
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(accepted).IsEmpty();
+			for (int i = hintOffset; i < signature.Length; ++i)
+			{
+				byte[] tampered = (byte[])signature.Clone();
+				++tampered[i];
+				await Assert.That(key.Verify(message, tampered)).IsFalse().Because($"byte {i} + 1");
+
+				if (i >= hintOffset + omega)
+				{
+					tampered[i] = (byte)(omega + 1);
+					await Assert.That(key.Verify(message, tampered)).IsFalse().Because($"count {i - hintOffset - omega} past ω");
+				}
+			}
+
 			await Assert.That(key.Verify(message, signature)).IsTrue();
 		}
 	}
 
 	// The message and μ are read in full before the signature is written over them.
 	[Test]
-	public async Task SigningMayOverlapItsInput()
+	[Arguments(0)]
+	[Arguments(1)]
+	[Arguments(10)]
+	public async Task SigningMayOverlapItsInput(int offset)
 	{
 		using T key = T.GenerateKey();
 		byte[] message = CreateDeterministicSource(T.SignatureLength + 10);
 		byte[] mu = Mu(ExportPublicKey(key), message);
-		List<int> failures = [];
+		byte[] buffer = (byte[])message.Clone();
+		key.Sign(buffer, buffer.AsSpan(offset, T.SignatureLength));
 
-		foreach (int offset in (int[])[0, 1, 10])
+		byte[] muBuffer = new byte[T.SignatureLength + T.MuLength];
+		int muOffset = 100 * offset;
+		mu.CopyTo(muBuffer, muOffset);
+		key.SignMu(muBuffer.AsSpan(muOffset, T.MuLength), muBuffer.AsSpan(0, T.SignatureLength));
+
+		using (Assert.Multiple())
 		{
-			byte[] buffer = (byte[])message.Clone();
-			key.Sign(buffer, buffer.AsSpan(offset, T.SignatureLength));
-			byte[] signature = buffer.AsSpan(offset, T.SignatureLength).ToArray();
-
-			byte[] muBuffer = new byte[T.SignatureLength + T.MuLength];
-			int muOffset = 100 * offset;
-			mu.CopyTo(muBuffer, muOffset);
-			key.SignMu(muBuffer.AsSpan(muOffset, T.MuLength), muBuffer.AsSpan(0, T.SignatureLength));
-			byte[] muSignature = muBuffer.AsSpan(0, T.SignatureLength).ToArray();
-
-			if (!key.Verify(message, signature) || !key.Verify(message, muSignature))
-			{
-				failures.Add(offset);
-			}
+			await Assert.That(key.Verify(message, buffer.AsSpan(offset, T.SignatureLength))).IsTrue();
+			await Assert.That(key.Verify(message, muBuffer.AsSpan(0, T.SignatureLength))).IsTrue();
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	[Test]
@@ -514,8 +497,7 @@ internal sealed class MLDsaTest<T> where T : class, IMLDsa<T>
 			{
 				await Assert.That(before.Values.Sum()).IsPositive();
 				await Assert.That(after.Values).All(static count => count is 0);
-				await Assert.That(arrays).IsNotEmpty();
-				await Assert.That(arrays).All(static array => IsZero(array));
+				await Assert.That(arrays).IsNotEmpty().And.All(static array => IsZero(array));
 			}
 		}
 	}
@@ -796,7 +778,7 @@ internal sealed class MLDsaTest
 			using (Assert.Multiple())
 			{
 				await Assert.That(fallsShort).IsEqualTo(r == shortStream).Because($"stream {r} of {seedHex}");
-				await Assert.That(privateKey.AsSpan(128 + r * etaLength, etaLength).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"stream {r} of {seedHex}");
+				await Assert.That(privateKey.AsMemory(128 + r * etaLength, etaLength)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"stream {r} of {seedHex}");
 			}
 		}
 	}
@@ -804,14 +786,10 @@ internal sealed class MLDsaTest
 	// ExpandMask hashes a message in a free lane of its batches where the kernel leaves one.
 	// Whatever the lanes, y must be that of Algorithm 34 and the hash SHAKE256 of the message: for messages that end within, at and beyond the blocks the batches permute, for the μ ‖ w1Encode(w1) that signing hashes, and for κ at the start and the end of its range.
 	[Test]
-	public async Task ExpandMaskHashesAMessageBesideItsStreams()
-	{
-		await VerifyExpandMask<MLDsa44Parameters>();
-		await VerifyExpandMask<MLDsa65Parameters>();
-		await VerifyExpandMask<MLDsa87Parameters>();
-	}
-
-	private static async Task VerifyExpandMask<TParameters>() where TParameters : struct, IMLDsaParameters
+	[GenerateGenericTest(typeof(MLDsa44Parameters))]
+	[GenerateGenericTest(typeof(MLDsa65Parameters))]
+	[GenerateGenericTest(typeof(MLDsa87Parameters))]
+	public async Task ExpandMaskHashesAMessageBesideItsStreams<TParameters>() where TParameters : struct, IMLDsaParameters
 	{
 		const int rate = 136;
 		const int n = MLDsaReference.N;

@@ -12,7 +12,7 @@ using BclAes = System.Security.Cryptography.Aes;
 
 namespace CryptoBase.Tests.Ciphers.Aead;
 
-public class AesGcmFusionTest
+internal sealed class AesGcmFusionTest
 {
 	public static IEnumerable<int> MessageLengths()
 	{
@@ -93,10 +93,9 @@ public class AesGcmFusionTest
 	}
 
 	[Test]
-	[MatrixDataSource]
-	public async Task OverlappingAssociatedDataIsConsumedBeforeWritingOutput([MatrixMethod<AesGcmFusionTest>(nameof(OverlappingAssociatedDataCases))] (int KeyLength, int Length, int AssociatedDataLength) scenario)
+	[MethodDataSource(nameof(OverlappingAssociatedDataCases))]
+	public async Task OverlappingAssociatedDataIsConsumedBeforeWritingOutput(int keyLength, int length, int associatedDataLength)
 	{
-		(int keyLength, int length, int associatedDataLength) = scenario;
 		const int destinationOffset = 7;
 		int associatedDataOffset = associatedDataLength is 1 ? destinationOffset : 3;
 		byte[] key = CreateDeterministicSource(keyLength);
@@ -163,18 +162,12 @@ public class AesGcmFusionTest
 	}
 
 	[Test]
+	[GenerateGenericTest(typeof(Encryption))]
+	[GenerateGenericTest(typeof(Decryption))]
 	[MatrixDataSource]
-	public Task KernelWrapsOnlyTheLowCounterWordAndHashesProcessedBatches([Matrix(16, 24, 32)] int keyLength, [MatrixMethod<AesGcmFusionTest>(nameof(KernelCases))] (int BlocksPerBatch, int Length, string CounterHex) scenario, [Matrix] bool decrypt)
+	public async Task KernelWrapsOnlyTheLowCounterWordAndHashesProcessedBatches<TDirection>([Matrix(16, 24, 32)] int keyLength, [MatrixMethod<AesGcmFusionTest>(nameof(KernelCases))] (int BlocksPerBatch, int Length, string CounterHex) scenario) where TDirection : struct, IBlockDirection
 	{
-		return decrypt ? VerifyKernel<Decryption>(keyLength, scenario) : VerifyKernel<Encryption>(keyLength, scenario);
-	}
-
-	private static async Task VerifyKernel<TDirection>(int keyLength, (int BlocksPerBatch, int Length, string CounterHex) scenario) where TDirection : struct, IBlockDirection
-	{
-		if (!AesCipherArm.IsSupported && (!AesCipherX86.IsSupported || !GHashX86.IsSupported))
-		{
-			Skip.Test("AES-GCM hardware acceleration is not supported.");
-		}
+		Skip.Unless(AesCipherArm.IsSupported || AesCipherX86.IsSupported && GHashX86.IsSupported, "AES-GCM hardware acceleration is not supported.");
 
 		(int blocksPerBatch, int length, string counterHex) = scenario;
 		byte[] key = CreateDeterministicSource(keyLength);
@@ -192,7 +185,6 @@ public class AesGcmFusionTest
 		BinaryPrimitives.WriteUInt32BigEndian(expectedCounter.AsSpan(12), BinaryPrimitives.ReadUInt32BigEndian(initialCounter.AsSpan(12)) + (uint)(expectedProcessed / 16));
 		Vector128<byte> expectedHash = initialHash;
 		GHashSoftware.AppendPaddedSegments(ref expectedHash, in hashKey, TDirection.IsDecrypt ? plaintext.AsSpan(0, expectedProcessed) : expected, default, default);
-		byte[] expectedHashBytes = expectedHash.AsReadOnlySpan().ToArray();
 
 		Vector128<byte> counter = MemoryMarshal.Read<Vector128<byte>>(initialCounter);
 		Vector128<byte> accumulator = initialHash;
@@ -204,8 +196,8 @@ public class AesGcmFusionTest
 		await Assert.That(processed).IsEqualTo(expectedProcessed);
 		await AssertOutput(destination, 5, expected);
 		await AssertOutput(source, 3, plaintext);
-		await Assert.That(counter.AsReadOnlySpan().ToArray()).IsEquivalentTo(expectedCounter, CollectionOrdering.Matching);
-		await Assert.That(accumulator.AsReadOnlySpan().ToArray()).IsEquivalentTo(expectedHashBytes, CollectionOrdering.Matching);
+		await Assert.That(counter).IsEqualTo(Vector128.Create(expectedCounter));
+		await Assert.That(accumulator).IsEqualTo(expectedHash);
 
 		counter = MemoryMarshal.Read<Vector128<byte>>(initialCounter);
 		accumulator = initialHash;
@@ -217,8 +209,8 @@ public class AesGcmFusionTest
 		expected.CopyTo(expectedInPlace, 0);
 		await Assert.That(processed).IsEqualTo(expectedProcessed);
 		await AssertOutput(destination, 5, expectedInPlace);
-		await Assert.That(counter.AsReadOnlySpan().ToArray()).IsEquivalentTo(expectedCounter, CollectionOrdering.Matching);
-		await Assert.That(accumulator.AsReadOnlySpan().ToArray()).IsEquivalentTo(expectedHashBytes, CollectionOrdering.Matching);
+		await Assert.That(counter).IsEqualTo(Vector128.Create(expectedCounter));
+		await Assert.That(accumulator).IsEqualTo(expectedHash);
 	}
 
 	private static void EncryptFused(byte[] key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> source, Span<byte> destination, Span<byte> tag, ReadOnlySpan<byte> associatedData)

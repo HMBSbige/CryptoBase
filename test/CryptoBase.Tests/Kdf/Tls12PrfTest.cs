@@ -138,12 +138,13 @@ public class Tls12PrfTest
 
 	// The platform has no HMAC for these hashes.
 	[Test]
-	public async Task MatchesHmacAlgorithmReference()
+	[GenerateGenericTest(typeof(Sha224Core))]
+	[GenerateGenericTest(typeof(SM3Core))]
+	[GenerateGenericTest(typeof(Blake2b256Core))]
+	[GenerateGenericTest(typeof(Blake2b512Core))]
+	public Task MatchesHmacAlgorithmReference<TCore>() where TCore : unmanaged, IHmacHashCore<TCore>
 	{
-		await VerifySweep<Sha224Core>(HmacAlgorithmMac<Sha224Core>);
-		await VerifySweep<SM3Core>(HmacAlgorithmMac<SM3Core>);
-		await VerifySweep<Blake2b256Core>(HmacAlgorithmMac<Blake2b256Core>);
-		await VerifySweep<Blake2b512Core>(HmacAlgorithmMac<Blake2b512Core>);
+		return VerifySweep<TCore>(HmacAlgorithmMac<TCore>);
 	}
 
 	private static async Task VerifySweep<TCore>(Func<byte[], byte[], byte[]> mac) where TCore : unmanaged, IHmacHashCore<TCore>
@@ -209,7 +210,7 @@ public class Tls12PrfTest
 
 	[Test]
 	[MatrixDataSource]
-	public async Task SupportsInputAndOutputOverlap([Matrix(PrfInput.Secret, PrfInput.Label, PrfInput.Seed1, PrfInput.Seed2)] PrfInput input, [Matrix(20, 32, 97)] int outputLength, [Matrix(0, 10)] int inputOffset, [Matrix(0, 10)] int outputOffset)
+	public async Task SupportsInputAndOutputOverlap([Matrix] PrfInput input, [Matrix(20, 32, 97)] int outputLength, [Matrix(0, 10)] int inputOffset, [Matrix(0, 10)] int outputOffset)
 	{
 		const int overlappedLength = 70;
 		byte[] secret = CreateDeterministicSource(input is PrfInput.Secret ? overlappedLength : 48);

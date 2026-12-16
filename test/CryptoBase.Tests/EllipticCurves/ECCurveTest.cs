@@ -15,6 +15,12 @@ public class ECCurveTest
 		await Assert.That(CurveCase.All().Select(static curve => curve.CurveType)).IsEquivalentTo(ImplementationsOf(typeof(IECCurve)));
 	}
 
+	[Test]
+	public async Task EveryModulusIsListed()
+	{
+		await Assert.That(ModulusCase.All().Select(static modulus => modulus.ModulusType)).IsEquivalentTo(ImplementationsOf(typeof(IMontgomeryModulus)));
+	}
+
 	// The cases name their fields themselves, so this keeps them on the fields that CurveFields.cs picks.
 	[Test]
 	public async Task CasesUseTheFieldsOfTheLibrary()

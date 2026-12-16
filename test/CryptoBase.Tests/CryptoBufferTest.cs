@@ -5,10 +5,8 @@ namespace CryptoBase.Tests;
 public class CryptoBufferTest
 {
 	[Test]
-	[Arguments(0)]
-	[Arguments(256)]
-	[Arguments(257)]
-	public async Task ByteBufferHasExactWritableLengthAcrossAllocationBoundary(int length)
+	[MatrixDataSource]
+	public async Task ByteBufferHasExactWritableLengthAcrossAllocationBoundary([Matrix(0, 256, 257)] int length)
 	{
 		byte[] snapshot;
 		{

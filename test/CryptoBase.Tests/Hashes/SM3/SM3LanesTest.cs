@@ -21,28 +21,23 @@ public class SM3LanesTest
 	public async Task EveryKernelIsListed()
 	{
 		SkipUnlessJit();
-		Type[] kernels = [.. typeof(ISM3Lanes<>).Assembly.GetTypes().Where(static type => !type.IsInterface && type.GetInterfaces().Any(static face => face.IsGenericType && face.GetGenericTypeDefinition() == typeof(ISM3Lanes<>)))];
-
-		await Assert.That(SM3LanesCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(kernels);
+		await Assert.That(SM3LanesCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(ImplementationsOf(typeof(ISM3Lanes<>)));
 	}
 
 	// The reference that the kernels are checked against hashes as SM3Core does, around the padding of one and two blocks.
 	[Test]
 	public async Task ReferenceMatchesSM3Core()
 	{
-		List<int> failures = [];
-
-		for (int length = 0; length <= 200; ++length)
+		using (Assert.Multiple())
 		{
-			byte[] message = CreateDeterministicSource(length);
-
-			if (!Sm3(message).AsSpan().SequenceEqual(SM3Reference.Hash(message)))
+			for (int length = 0; length <= 200; ++length)
 			{
-				failures.Add(length);
+				byte[] message = CreateDeterministicSource(length);
+				byte[] hash = new byte[32];
+				HashAlgorithm<SM3Core>.HashData(message, hash);
+				await Assert.That(hash).IsEquivalentTo(SM3Reference.Hash(message), CollectionOrdering.Matching).Because($"{length} bytes");
 			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// Every lane compresses a state and a block of its own, random or of extreme words, as the reference does.
@@ -53,16 +48,15 @@ public class SM3LanesTest
 		SkipUnlessSupported(kernel);
 
 		Random random = new(kernel.LaneCount);
-		List<string> failures = [];
-
-		for (int trial = 0; trial < 64; ++trial)
+		using (Assert.Multiple())
 		{
-			Lanes group = new(kernel.LaneCount, trial, random);
-			kernel.Compress(group.State, group.Block);
-			group.Check($"trial {trial}", failures);
+			for (int trial = 0; trial < 64; ++trial)
+			{
+				Lanes group = new(kernel.LaneCount, trial, random);
+				kernel.Compress(group.State, group.Block);
+				await Assert.That(group.State).IsEquivalentTo(group.Expected, CollectionOrdering.Matching).Because($"trial {trial}");
+			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// Compress of two groups, each with lanes of its own, as the reference does.
@@ -73,18 +67,17 @@ public class SM3LanesTest
 		SkipUnlessSupported(kernel);
 
 		Random random = new(2 * kernel.LaneCount);
-		List<string> failures = [];
-
-		for (int trial = 0; trial < 64; ++trial)
+		using (Assert.Multiple())
 		{
-			Lanes group0 = new(kernel.LaneCount, trial, random);
-			Lanes group1 = new(kernel.LaneCount, trial + 1, random);
-			kernel.Compress(group0.State, group0.Block, group1.State, group1.Block);
-			group0.Check($"trial {trial}, group 0", failures);
-			group1.Check($"trial {trial}, group 1", failures);
+			for (int trial = 0; trial < 64; ++trial)
+			{
+				Lanes group0 = new(kernel.LaneCount, trial, random);
+				Lanes group1 = new(kernel.LaneCount, trial + 1, random);
+				kernel.Compress(group0.State, group0.Block, group1.State, group1.Block);
+				await Assert.That(group0.State).IsEquivalentTo(group0.Expected, CollectionOrdering.Matching).Because($"trial {trial}, group 0");
+				await Assert.That(group1.State).IsEquivalentTo(group1.Expected, CollectionOrdering.Matching).Because($"trial {trial}, group 1");
+			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// SM3(prefix ‖ ct) for each counter, for a prefix of every length mod 64, with whole blocks before it or not.
@@ -104,6 +97,8 @@ public class SM3LanesTest
 		foreach (int prefixLength in Enumerable.Range(0, 128).Append(703))
 		{
 			byte[] prefix = CreateDeterministicSource(prefixLength);
+			byte[] message = new byte[prefixLength + sizeof(uint)];
+			prefix.CopyTo(message, 0);
 			SM3Core.Initialize(out SM3Core core);
 			core.Append(prefix);
 
@@ -113,15 +108,13 @@ public class SM3LanesTest
 
 				for (int i = 0; i < maxBlocks; ++i)
 				{
-					byte[] encodedCounter = new byte[4];
-					BinaryPrimitives.WriteUInt32BigEndian(encodedCounter, counter + (uint)i);
-					Sm3([.. prefix, .. encodedCounter]).CopyTo(expected, 32 * i);
+					BinaryPrimitives.WriteUInt32BigEndian(message.AsSpan(prefixLength), counter + (uint)i);
+					HashAlgorithm<SM3Core>.HashData(message, expected.AsSpan(32 * i, 32));
 				}
 
 				foreach (int length in lengths)
 				{
-					byte[] output = new byte[length + 5];
-					PrepareDestination(output);
+					byte[] output = CreateGuardedBuffer(0, length, 5);
 					kernel.Write(in core, counter, output.AsSpan(0, length));
 
 					if (!output.AsSpan(0, length).SequenceEqual(expected.AsSpan(0, length)) || output.AsSpan(length).ContainsAnyExcept(DestinationSentinel))
@@ -135,43 +128,32 @@ public class SM3LanesTest
 		await Assert.That(failures).IsEmpty();
 	}
 
-	private static byte[] Sm3(byte[] message)
-	{
-		byte[] hash = new byte[32];
-		_ = HashAlgorithm<SM3Core>.HashData(message, hash);
-		return hash;
-	}
-
-	// The states and blocks of a group of lanes, word-major as the kernels take them, and those of each lane for the reference.
+	// Interleave the inputs and the per-lane reference outputs in the kernels' word-major order.
 	private sealed class Lanes
 	{
-		private readonly int _count;
-		private readonly uint[][] _laneStates;
-		private readonly uint[][] _laneBlocks;
-
 		public Lanes(int count, int trial, Random random)
 		{
-			_count = count;
-			_laneStates = new uint[count][];
-			_laneBlocks = new uint[count][];
 			State = new uint[8 * count];
 			Block = new uint[16 * count];
+			Expected = new uint[8 * count];
 
 			for (int lane = 0; lane < count; ++lane)
 			{
 				// The kind of input varies with the lane as well as the trial, so that neighbouring lanes differ.
 				int kind = (trial + 3 * lane) % 4;
-				_laneStates[lane] = Words(8, (kind & 1) is not 0, trial + lane, random);
-				_laneBlocks[lane] = Words(16, (kind & 2) is not 0, 2 * trial + lane, random);
+				uint[] state = Words(8, (kind & 1) is not 0, trial + lane, random);
+				uint[] block = Words(16, (kind & 2) is not 0, 2 * trial + lane, random);
+				Interleave(state, State, lane);
+				Interleave(block, Block, lane);
+				SM3Reference.Compress(state, block);
+				Interleave(state, Expected, lane);
+			}
 
-				for (int j = 0; j < 8; ++j)
+			void Interleave(uint[] words, uint[] destination, int lane)
+			{
+				for (int j = 0; j < words.Length; ++j)
 				{
-					State[j * count + lane] = _laneStates[lane][j];
-				}
-
-				for (int j = 0; j < 16; ++j)
-				{
-					Block[j * count + lane] = _laneBlocks[lane][j];
+					destination[j * count + lane] = words[j];
 				}
 			}
 		}
@@ -180,22 +162,7 @@ public class SM3LanesTest
 
 		public uint[] Block { get; }
 
-		public void Check(string name, List<string> failures)
-		{
-			for (int lane = 0; lane < _count; ++lane)
-			{
-				uint[] expected = [.. _laneStates[lane]];
-				SM3Reference.Compress(expected, _laneBlocks[lane]);
-
-				for (int j = 0; j < 8; ++j)
-				{
-					if (State[j * _count + lane] != expected[j])
-					{
-						failures.Add($"{name}, lane {lane}, word {j}");
-					}
-				}
-			}
-		}
+		public uint[] Expected { get; }
 
 		private static uint[] Words(int count, bool extreme, int seed, Random random)
 		{

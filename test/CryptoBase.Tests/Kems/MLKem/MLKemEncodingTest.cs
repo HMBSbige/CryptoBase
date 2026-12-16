@@ -9,10 +9,10 @@ using static CryptoBase.Tests.TestUtils;
 namespace CryptoBase.Tests.Kems.MLKem;
 
 // The DER encodings of RFC 9935; DerKeyContractTest checks the contract and the envelopes of RFC 5958 and RFC 5280 for every type, KemContractTest the raw keys, and MLKemBclTest the encodings against the platform.
-[GenerateGenericTest(typeof(MLKem512))]
-[GenerateGenericTest(typeof(MLKem768))]
-[GenerateGenericTest(typeof(MLKem1024))]
-internal sealed class MLKemEncodingTest<T> where T : class, IKem<T>, IDerKey<T>
+[GenerateGenericTest(typeof(MLKem512), typeof(MLKem512Parameters))]
+[GenerateGenericTest(typeof(MLKem768), typeof(MLKem768Parameters))]
+[GenerateGenericTest(typeof(MLKem1024), typeof(MLKem1024Parameters))]
+internal sealed class MLKemEncodingTest<T, TParameters> where T : class, IKem<T>, IDerKey<T> where TParameters : struct, IMLKemParameters
 {
 	// id-alg-ml-kem-512, -768 or -1024 (2.16.840.1.101.3.4.4.1 to 3) with absent parameters, in DER.
 	private static byte[] AlgorithmIdentifier => [0x30, 0x0B, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x04, (byte)(Rank - 1)];
@@ -26,6 +26,7 @@ internal sealed class MLKemEncodingTest<T> where T : class, IKem<T>, IDerKey<T>
 	public async Task ImportsAndExportsTheExamplesOfRfc9935()
 	{
 		byte[][] blocks = ReadExamples(ExampleFile);
+		await Assert.That(blocks.Length).IsEqualTo(4);
 		(byte[] seedForm, byte[] expandedForm, byte[] bothForm, byte[] subjectPublicKeyInfo) = (blocks[0], blocks[1], blocks[2], blocks[3]);
 		byte[] seed = [.. Enumerable.Range(0, T.PrivateSeedLength).Select(static value => (byte)value)];
 
@@ -38,7 +39,6 @@ internal sealed class MLKemEncodingTest<T> where T : class, IKem<T>, IDerKey<T>
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(blocks.Length).IsEqualTo(4);
 			await Assert.That((fromSeedForm.HasPrivateSeed, fromExpandedForm.HasPrivateSeed, fromBothForm.HasPrivateSeed)).IsEqualTo((true, false, true));
 			await Assert.That((fromSubjectPublicKeyInfo.HasPrivateSeed, fromSubjectPublicKeyInfo.HasDecapsulationKey)).IsEqualTo((false, false));
 			await Assert.That(ExportPrivateSeed(fromSeedForm)).IsEquivalentTo(seed, CollectionOrdering.Matching);
@@ -58,11 +58,12 @@ internal sealed class MLKemEncodingTest<T> where T : class, IKem<T>, IDerKey<T>
 			{
 				await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
 			}
-		}
 
-		// The key from the SubjectPublicKeyInfo encapsulates to the key from each private key form.
-		(byte[] ciphertext, byte[] sharedSecret) = Encapsulate(fromSubjectPublicKeyInfo);
-		await Assert.That(Decapsulate(fromExpandedForm, ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+			(byte[] ciphertext, byte[] sharedSecret) = Encapsulate(fromSubjectPublicKeyInfo);
+			await Assert.That(Decapsulate(fromSeedForm, ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+			await Assert.That(Decapsulate(fromExpandedForm, ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+			await Assert.That(Decapsulate(fromBothForm, ciphertext)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+		}
 	}
 
 	// A failed PKCS #8 import keeps nothing.
@@ -107,7 +108,7 @@ internal sealed class MLKemEncodingTest<T> where T : class, IKem<T>, IDerKey<T>
 			foreach ((string label, byte[] encoding, bool reachesKey) in privateKeys)
 			{
 				List<short[]> arrays = [];
-				(bool thrown, Dictionary<string, int> contents) = ImportPkcs8Into<T>(encoding, arrays);
+				(bool thrown, Dictionary<string, int> contents) = ImportPkcs8Into<TParameters>(encoding, arrays);
 
 				await Assert.That(() => T.ImportPkcs8PrivateKey(encoding)).Throws<ArgumentException>().WithParameterName("source").Because(label);
 				await Assert.That(thrown).IsTrue().Because(label);

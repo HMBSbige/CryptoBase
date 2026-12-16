@@ -47,7 +47,7 @@ internal sealed class MLDsaCertificateBclTest<T> where T : class, IMLDsa<T>
 		using BclMLDsa key = BclMLDsa.GenerateKey(BclAlgorithm<T>());
 		using X509Certificate2 platform = new CertificateRequest("CN=Platform ML-DSA", key).CreateSelfSigned(Now.AddDays(-1), Now.AddDays(1));
 
-		Certificate certificate = Certificate.Decode(platform.RawData);
+		Certificate certificate = Certificate.Decode(platform.RawDataMemory.Span);
 		using T publicKey = T.ImportSubjectPublicKeyInfo(certificate.PublicKeyInfo.Encoded.Span);
 		using ISignatureKey privateKey = SignatureKey.ImportPkcs8PrivateKey(key.ExportPkcs8PrivateKey());
 
@@ -55,9 +55,9 @@ internal sealed class MLDsaCertificateBclTest<T> where T : class, IMLDsa<T>
 		{
 			await Assert.That(certificate.SignatureAlgorithm.TryGetSignatureAlgorithm(out SignatureAlgorithm signatureAlgorithm)).IsTrue();
 			await Assert.That(signatureAlgorithm).IsEqualTo(AlgorithmsOf<T>()[0]);
-			await Assert.That(publicKey.GetType()).IsEqualTo(typeof(T));
+			await Assert.That(publicKey).IsTypeOf<T>();
 			await Assert.That(certificate.VerifySignature(publicKey)).IsTrue();
-			await Assert.That(ExportSubjectPublicKeyInfo(privateKey)).IsEquivalentTo(certificate.PublicKeyInfo.Encoded.ToArray(), CollectionOrdering.Matching);
+			await Assert.That(certificate.PublicKeyInfo.Encoded).IsEquivalentTo(ExportSubjectPublicKeyInfo(privateKey), CollectionOrdering.Matching);
 		}
 	}
 }

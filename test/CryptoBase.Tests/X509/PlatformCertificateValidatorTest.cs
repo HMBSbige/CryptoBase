@@ -10,9 +10,9 @@ namespace CryptoBase.Tests.X509;
 
 public class PlatformCertificateValidatorTest
 {
-	private const X509VerificationFlags IgnoreEnd = X509VerificationFlags.IgnoreEndRevocationUnknown;
-	private const X509VerificationFlags IgnoreAuthority = X509VerificationFlags.IgnoreCertificateAuthorityRevocationUnknown;
-	private const X509VerificationFlags IgnoreRoot = X509VerificationFlags.IgnoreRootRevocationUnknown;
+	internal const X509VerificationFlags IgnoreEnd = X509VerificationFlags.IgnoreEndRevocationUnknown;
+	internal const X509VerificationFlags IgnoreAuthority = X509VerificationFlags.IgnoreCertificateAuthorityRevocationUnknown;
+	internal const X509VerificationFlags IgnoreRoot = X509VerificationFlags.IgnoreRootRevocationUnknown;
 
 	[Test]
 	public async Task AcceptsAChainToATrustedRoot()
@@ -25,7 +25,7 @@ public class PlatformCertificateValidatorTest
 		{
 			foreach (string? hostName in (string?[])["example.com", "EXAMPLE.com.", "a.example.org", "192.0.2.1", null])
 			{
-				CertificateValidationResult result = await validator.ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication, hostName));
+				CertificateValidationResult result = await validator.ValidateAsync(pki.Context(leaf, hostName: hostName));
 
 				await Assert.That(result.IsValid).IsTrue().Because($"{hostName}: {result.Error} {result.Message}");
 				await Assert.That(result.Error).IsEqualTo(CertificateValidationError.Unspecified);
@@ -43,11 +43,11 @@ public class PlatformCertificateValidatorTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That((await validator.ValidateAsync(pki.Context(withAlternativeName, CertificateUsage.ServerAuthentication, "bücher.example"))).IsValid).IsTrue();
+			await Assert.That((await validator.ValidateAsync(pki.Context(withAlternativeName, hostName: "bücher.example"))).IsValid).IsTrue();
 
 			foreach ((X509Certificate2 leaf, string hostName) in ((X509Certificate2, string)[])[(withAlternativeName, "other.com"), (withAlternativeName, "b.a.example.org"), (withAlternativeName, "example.org"), (withAlternativeName, "common.example"), (commonNameOnly, "common.example"), (withAlternativeName, "not a host")])
 			{
-				CertificateValidationResult result = await validator.ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication, hostName));
+				CertificateValidationResult result = await validator.ValidateAsync(pki.Context(leaf, hostName: hostName));
 
 				await Assert.That(result.IsValid).IsFalse().Because(hostName);
 				await Assert.That(result.Error).IsEqualTo(CertificateValidationError.NameMismatch).Because(hostName);
@@ -63,15 +63,15 @@ public class PlatformCertificateValidatorTest
 		using X509Certificate2 expired = pki.IssueLeaf(notAfter: Now.AddDays(-1));
 		using X509Certificate2 clientOnly = pki.IssueLeaf(eku: ClientAuthenticationOid);
 		PlatformCertificateValidator validator = pki.Validator();
-		Certificate[] withoutIntermediate = [Certificate.Decode(leaf.RawData)];
+		Certificate[] withoutIntermediate = [Certificate.Decode(leaf.RawDataMemory.Span)];
 
 		using (Assert.Multiple())
 		{
-			await AssertError(await validator.ValidateAsync(pki.Context(expired, CertificateUsage.ServerAuthentication)), CertificateValidationError.Expired);
-			await AssertError(await validator.ValidateAsync(pki.Context(clientOnly, CertificateUsage.ServerAuthentication)), CertificateValidationError.NotValidForUsage);
+			await AssertError(await validator.ValidateAsync(pki.Context(expired)), CertificateValidationError.Expired);
+			await AssertError(await validator.ValidateAsync(pki.Context(clientOnly)), CertificateValidationError.NotValidForUsage);
 			await AssertError(await validator.ValidateAsync(pki.Context(clientOnly, CertificateUsage.EmailProtection)), CertificateValidationError.NotValidForUsage);
 			await AssertError(await validator.ValidateAsync(new CertificateValidationContext(withoutIntermediate, CertificateUsage.ServerAuthentication)), CertificateValidationError.UntrustedRoot);
-			await AssertError(await new PlatformCertificateValidator().ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication)), CertificateValidationError.UntrustedRoot);
+			await AssertError(await new PlatformCertificateValidator().ValidateAsync(pki.Context(leaf)), CertificateValidationError.UntrustedRoot);
 			await Assert.That((await validator.ValidateAsync(pki.Context(clientOnly, CertificateUsage.ClientAuthentication))).IsValid).IsTrue();
 		}
 	}
@@ -82,7 +82,7 @@ public class PlatformCertificateValidatorTest
 	{
 		using TestPki pki = new();
 		using X509Certificate2 leaf = pki.IssueLeaf(keyUsage: X509KeyUsageFlags.KeyAgreement);
-		CertificateValidationContext context = pki.Context(leaf, CertificateUsage.ServerAuthentication);
+		CertificateValidationContext context = pki.Context(leaf);
 
 		CertificateValidationResult result = await pki.Validator().ValidateAsync(context);
 
@@ -99,17 +99,15 @@ public class PlatformCertificateValidatorTest
 	{
 		using TestPki pki = new();
 		using X509Certificate2 leaf = pki.IssueLeaf();
-		PlatformCertificateValidator validator = pki.Validator();
-		ICertificateValidator contract = validator;
-		CertificateValidationContext presented = pki.Context(leaf, CertificateUsage.ServerAuthentication);
-		CertificateValidationContext stapled = new(presented.PresentedCertificates, CertificateUsage.ServerAuthentication) { StapledOcspResponse = (byte[])[0x01, 0x02, 0x03] };
+		ICertificateValidator validator = pki.Validator();
+		CertificateValidationContext stapled = new(pki.Certificates(leaf), CertificateUsage.ServerAuthentication) { StapledOcspResponse = (byte[])[0x01, 0x02, 0x03] };
 
 		CertificateValidationResult result = await validator.ValidateAsync(stapled);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(contract.UsesStapledOcspResponse).IsFalse();
-			await Assert.That(contract.TrustAnchorSubjects).IsEmpty();
+			await Assert.That(validator.UsesStapledOcspResponse).IsFalse();
+			await Assert.That(validator.TrustAnchorSubjects).IsEmpty();
 			await Assert.That(result.IsValid).IsTrue().Because($"{result.Error} {result.Message}");
 		}
 	}
@@ -145,8 +143,8 @@ public class PlatformCertificateValidatorTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(result.IsValid).IsTrue().Because($"{result.Error} {result.Message}");
-			await Assert.That(result.Path).Count().IsEqualTo(1);
-			await Assert.That(result.Path[0]).IsSameReferenceAs(certificate);
+			Certificate single = await Assert.That(result.Path).HasSingleItem();
+			await Assert.That(single).IsSameReferenceAs(certificate);
 			await Assert.That(result.PathEnd).IsEqualTo(CertificatePathEnd.TrustAnchor);
 		}
 	}
@@ -167,7 +165,7 @@ public class PlatformCertificateValidatorTest
 		policy.CustomTrustStore.Clear();
 		policy.ExtraStore.Clear();
 		policy.TrustMode = X509ChainTrustMode.System;
-		Certificate[] leafOnly = [Certificate.Decode(leaf.RawData)];
+		Certificate[] leafOnly = [Certificate.Decode(leaf.RawDataMemory.Span)];
 
 		CertificateValidationResult first = await validator.ValidateAsync(new CertificateValidationContext(leafOnly, CertificateUsage.ClientAuthentication));
 		CertificateValidationResult second = await validator.ValidateAsync(new CertificateValidationContext(leafOnly, CertificateUsage.ServerAuthentication));
@@ -227,8 +225,8 @@ public class PlatformCertificateValidatorTest
 		X509ChainPolicy allFlags = pki.Policy();
 		allFlags.VerificationFlags = X509VerificationFlags.AllFlags;
 
-		CertificateValidationResult wrongUsage = await new PlatformCertificateValidator(ignoreWrongUsage).ValidateAsync(pki.Context(clientOnly, CertificateUsage.ServerAuthentication, "example.com"));
-		CertificateValidationResult wrongName = await new PlatformCertificateValidator(allFlags).ValidateAsync(pki.Context(clientOnly, CertificateUsage.ServerAuthentication, "other.com"));
+		CertificateValidationResult wrongUsage = await new PlatformCertificateValidator(ignoreWrongUsage).ValidateAsync(pki.Context(clientOnly, hostName: "example.com"));
+		CertificateValidationResult wrongName = await new PlatformCertificateValidator(allFlags).ValidateAsync(pki.Context(clientOnly, hostName: "other.com"));
 
 		using (Assert.Multiple())
 		{
@@ -242,13 +240,11 @@ public class PlatformCertificateValidatorTest
 	{
 		using TestPki pki = new();
 		using X509Certificate2 leaf = pki.IssueLeaf();
-		using CancellationTokenSource canceled = new();
-		await canceled.CancelAsync();
 		PlatformCertificateValidator validator = pki.Validator();
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(async () => await validator.ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication), canceled.Token)).Throws<OperationCanceledException>();
+			await Assert.That(async () => await validator.ValidateAsync(pki.Context(leaf), new CancellationToken(canceled: true))).Throws<OperationCanceledException>();
 			await Assert.That(async () => await validator.ValidateAsync(null!)).ThrowsExactly<ArgumentNullException>();
 		}
 	}
@@ -273,7 +269,7 @@ public class PlatformCertificateValidatorTest
 			{
 				using CancellationTokenSource source = new();
 				CancelingClock clock = new(source, calls);
-				CertificateValidationContext context = new(pki.Context(leaf, CertificateUsage.ServerAuthentication).PresentedCertificates, CertificateUsage.ServerAuthentication) { Deadline = deadline, TimeProvider = clock };
+				CertificateValidationContext context = new(pki.Certificates(leaf), CertificateUsage.ServerAuthentication) { Deadline = deadline, TimeProvider = clock };
 
 				await Assert.That(async () => await new PlatformCertificateValidator(policy).ValidateAsync(context, source.Token)).Throws<OperationCanceledException>().Because(name);
 				await Assert.That(clock.Calls).IsEqualTo(calls).Because(name);
@@ -329,7 +325,7 @@ public class PlatformCertificateValidatorTest
 		using TestPki other = new();
 		using X509Certificate2 leaf = pki.IssueLeaf(notAfter: Now.AddDays(-1), eku: ClientAuthenticationOid);
 
-		CertificateValidationResult result = await new PlatformCertificateValidator(TrustOnly(other.Root)).ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication, withRoot: true));
+		CertificateValidationResult result = await new PlatformCertificateValidator(TrustOnly(other.Root)).ValidateAsync(pki.Context(leaf, withRoot: true));
 
 		using (Assert.Multiple())
 		{
@@ -348,7 +344,7 @@ public class PlatformCertificateValidatorTest
 		yield return ("intermediate that is not a CA", X509VerificationFlags.IgnoreInvalidBasicConstraints, CertificateValidationError.Unspecified, CertificateValidationError.UntrustedRoot);
 		yield return ("name outside the permitted subtree", X509VerificationFlags.IgnoreInvalidName, CertificateValidationError.Unspecified, CertificateValidationError.NotValidForUsage);
 		yield return ("name in an excluded subtree", X509VerificationFlags.IgnoreInvalidName, CertificateValidationError.Unspecified, CertificateValidationError.NotValidForUsage);
-		yield return ("leaf of unknown revocation status", X509VerificationFlags.IgnoreEndRevocationUnknown, CertificateValidationError.RevocationUnknown, CertificateValidationError.UntrustedRoot);
+		yield return ("leaf of unknown revocation status", IgnoreEnd, CertificateValidationError.RevocationUnknown, CertificateValidationError.UntrustedRoot);
 	}
 
 	[Test]
@@ -382,7 +378,7 @@ public class PlatformCertificateValidatorTest
 			policy.RevocationFlag = X509RevocationFlag.EndCertificateOnly;
 		}
 
-		CertificateValidationContext context = pki.Context(leaf, CertificateUsage.ServerAuthentication, withRoot: true);
+		CertificateValidationContext context = pki.Context(leaf, withRoot: true);
 		CertificateValidationResult strict = await new PlatformCertificateValidator(policy).ValidateAsync(context);
 		policy.VerificationFlags = flag;
 		CertificateValidationResult relaxed = await new PlatformCertificateValidator(policy).ValidateAsync(context);
@@ -400,7 +396,7 @@ public class PlatformCertificateValidatorTest
 	{
 		using TestPki pki = new();
 		using X509Certificate2 leaf = pki.IssueLeaf(eku: ClientAuthenticationOid);
-		CertificateValidationContext leafOnly = new([Certificate.Decode(leaf.RawData)], CertificateUsage.ServerAuthentication);
+		CertificateValidationContext leafOnly = new([Certificate.Decode(leaf.RawDataMemory.Span)], CertificateUsage.ServerAuthentication);
 		X509ChainPolicy policy = pki.Policy();
 
 		CertificateValidationResult strict = await new PlatformCertificateValidator(policy).ValidateAsync(leafOnly);
@@ -426,7 +422,7 @@ public class PlatformCertificateValidatorTest
 		using TestPki pki = new(configureIntermediate: static request => request.CertificateExtensions.Add(new X509Extension("2.5.29.30", [0x30, 0x08, 0xA0, 0x06, 0x30, 0x04, 0x88, 0x02, 0x2A, 0x03], true)));
 		byte[] alternativeName = registeredIdName ? [0x30, 0x04, 0x88, 0x02, 0x2A, 0x03] : SubjectAlternativeName("a.example").RawData;
 		using X509Certificate2 leaf = pki.IssueLeaf(request => request.CertificateExtensions.Add(new X509Extension("2.5.29.17", alternativeName, false)), notAfter: Now.AddDays(-1));
-		CertificateValidationContext context = pki.Context(leaf, CertificateUsage.ServerAuthentication);
+		CertificateValidationContext context = pki.Context(leaf);
 		X509ChainPolicy policy = pki.Policy();
 		CertificateValidationError[] expected = registeredIdName || OperatingSystem.IsMacOS() ? [CertificateValidationError.Expired, CertificateValidationError.Unspecified] : [CertificateValidationError.Expired];
 
@@ -456,8 +452,8 @@ public class PlatformCertificateValidatorTest
 		policy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
 		PlatformCertificateValidator validator = new(policy);
 
-		CertificateValidationResult failed = await validator.ValidateAsync(pki.Context(expired, CertificateUsage.ServerAuthentication, withRoot: true));
-		CertificateValidationResult accepted = await validator.ValidateAsync(pki.Context(current, CertificateUsage.ServerAuthentication, withRoot: true));
+		CertificateValidationResult failed = await validator.ValidateAsync(pki.Context(expired, withRoot: true));
+		CertificateValidationResult accepted = await validator.ValidateAsync(pki.Context(current, withRoot: true));
 
 		using (Assert.Multiple())
 		{
@@ -478,7 +474,7 @@ public class PlatformCertificateValidatorTest
 		using TestPki pki = new(configureRoot: static request => request.CertificateExtensions.Add(new X509Extension("2.5.29.36", [0x30, 0x03, 0x80, 0x01, 0x00], true)));
 		using X509Certificate2 leaf = pki.IssueLeaf();
 
-		CertificateValidationResult result = await pki.Validator().ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication));
+		CertificateValidationResult result = await pki.Validator().ValidateAsync(pki.Context(leaf));
 
 		await Assert.That(result.Errors).IsEquivalentTo([CertificateValidationError.NotValidForUsage], CollectionOrdering.Matching).Because(result.Message ?? "");
 	}
@@ -489,8 +485,8 @@ public class PlatformCertificateValidatorTest
 		using TestPki pki = new();
 		using TestPki other = new();
 		using X509Certificate2 leaf = pki.IssueLeaf();
-		CertificateValidationContext context = pki.Context(leaf, CertificateUsage.ServerAuthentication);
-		CertificateValidationContext withRoot = pki.Context(leaf, CertificateUsage.ServerAuthentication, withRoot: true);
+		CertificateValidationContext context = pki.Context(leaf);
+		CertificateValidationContext withRoot = pki.Context(leaf, withRoot: true);
 		CertificateValidationContext leafOnly = new([context.PresentedCertificates[0]], CertificateUsage.ServerAuthentication);
 		X509ChainPolicy allowUnknown = pki.Policy();
 		allowUnknown.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
@@ -533,9 +529,9 @@ public class PlatformCertificateValidatorTest
 		using X509Certificate2 expired = pki.IssueLeaf(static request => request.CertificateExtensions.Add(SubjectAlternativeName("example.com")), notAfter: Now.AddDays(-1));
 		PlatformCertificateValidator validator = new(TrustOnly(other.Root));
 
-		CertificateValidationResult named = await validator.ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication, "example.com", withRoot: true));
-		CertificateValidationResult misnamed = await validator.ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication, "other.com", withRoot: true));
-		CertificateValidationResult expiredAndMisnamed = await validator.ValidateAsync(pki.Context(expired, CertificateUsage.ServerAuthentication, "other.com", withRoot: true));
+		CertificateValidationResult named = await validator.ValidateAsync(pki.Context(leaf, hostName: "example.com", withRoot: true));
+		CertificateValidationResult misnamed = await validator.ValidateAsync(pki.Context(leaf, hostName: "other.com", withRoot: true));
+		CertificateValidationResult expiredAndMisnamed = await validator.ValidateAsync(pki.Context(expired, hostName: "other.com", withRoot: true));
 
 		using (Assert.Multiple())
 		{
@@ -557,17 +553,17 @@ public class PlatformCertificateValidatorTest
 
 		using (Assert.Multiple())
 		{
-			CertificateValidationResult named = await pki.Validator().ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication, "a.example"));
+			CertificateValidationResult named = await pki.Validator().ValidateAsync(pki.Context(leaf, hostName: "a.example"));
 
 			await Assert.That(named.Error).IsEqualTo(CertificateValidationError.Malformed).Because(named.Message ?? "");
 			await Assert.That(named.Errors).DoesNotContain(CertificateValidationError.NameMismatch);
 
-			CertificateValidationResult unnamed = await pki.Validator().ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication));
+			CertificateValidationResult unnamed = await pki.Validator().ValidateAsync(pki.Context(leaf));
 
 			await Assert.That(unnamed.Errors).DoesNotContain(CertificateValidationError.Malformed).Because(unnamed.Message ?? "");
 			await Assert.That(unnamed.IsValid).IsEqualTo(!OperatingSystem.IsLinux()).Because(unnamed.Message ?? "");
 
-			CertificateValidationResult untrusted = await new PlatformCertificateValidator(TrustOnly(other.Root)).ValidateAsync(pki.Context(leaf, CertificateUsage.ServerAuthentication, "a.example", withRoot: true));
+			CertificateValidationResult untrusted = await new PlatformCertificateValidator(TrustOnly(other.Root)).ValidateAsync(pki.Context(leaf, hostName: "a.example", withRoot: true));
 
 			await Assert.That(untrusted.Error).IsEqualTo(CertificateValidationError.Malformed);
 			await Assert.That(untrusted.Errors).Contains(CertificateValidationError.UntrustedRoot);
@@ -578,24 +574,13 @@ public class PlatformCertificateValidatorTest
 	[Test]
 	public async Task AcceptsAPathThroughARootWithTrailingKeyUsageBits()
 	{
-		using ECDsa rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-		CertificateRequest rootRequest = new($"CN=BER Root {Guid.NewGuid():N}", rootKey, HashAlgorithmName.SHA256);
-		rootRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
-		rootRequest.CertificateExtensions.Add(new X509Extension("2.5.29.15", [0x03, 0x02, 0x00, 0x06], true));
-		using X509Certificate2 root = rootRequest.CreateSelfSigned(Now.AddDays(-2), Now.AddDays(2));
-		using ECDsa leafKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-		CertificateRequest leafRequest = new("CN=Leaf", leafKey, HashAlgorithmName.SHA256);
-		leafRequest.CertificateExtensions.Add(EnhancedKeyUsage(ServerAuthenticationOid));
-		using X509Certificate2 leaf = leafRequest.Create(root.SubjectName, X509SignatureGenerator.CreateForECDsa(rootKey), Now.AddDays(-1), Now.AddDays(1), [1]);
-
-		CertificateValidationResult result = await new PlatformCertificateValidator(TrustOnly(root)).ValidateAsync(new CertificateValidationContext([Certificate.Decode(leaf.RawData)], CertificateUsage.ServerAuthentication));
+		(CertificateValidationResult result, Certificate leaf, byte[] root) = await ValidateRootKeyUsage([0x03, 0x02, 0x00, 0x06]);
+		Certificate decoded = Certificate.Decode(root);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(Certificate.Decode(root.RawData).KeyUsage).IsEqualTo(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign);
-			await Assert.That(result.IsValid).IsTrue().Because(result.Message ?? "");
-			await Assert.That(result.Path.Select(static certificate => Convert.ToHexString(certificate.Encoded.Span))).IsEquivalentTo([Convert.ToHexString(leaf.RawData), Convert.ToHexString(root.RawData)], CollectionOrdering.Matching);
-			await Assert.That(result.PathEnd).IsEqualTo(CertificatePathEnd.TrustAnchor);
+			await Assert.That(decoded.KeyUsage).IsEqualTo(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign);
+			await TrustAnchorCertificateValidatorTest.AssertValid(result, leaf, decoded);
 		}
 	}
 
@@ -603,25 +588,31 @@ public class PlatformCertificateValidatorTest
 	[Test]
 	public async Task KeepsThePlatformsDecisionForAPathWhoseCertificateDoesNotDecode()
 	{
+		(CertificateValidationResult result, _, byte[] root) = await ValidateRootKeyUsage([0x03, 0x03, 0x06, 0x06, 0x40]);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(() => Certificate.Decode(root)).Throws<ArgumentException>();
+			await Assert.That(result.IsValid).IsTrue().Because(result.Message ?? "");
+			await Assert.That(result.Path).IsEmpty();
+			await Assert.That(result.PathEnd).IsEqualTo(CertificatePathEnd.None);
+		}
+	}
+
+	private static async Task<(CertificateValidationResult Result, Certificate Leaf, byte[] Root)> ValidateRootKeyUsage(byte[] keyUsage)
+	{
 		using ECDsa rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-		CertificateRequest rootRequest = new($"CN=Undecodable Root {Guid.NewGuid():N}", rootKey, HashAlgorithmName.SHA256);
+		CertificateRequest rootRequest = new($"CN=Test Root {Guid.NewGuid():N}", rootKey, HashAlgorithmName.SHA256);
 		rootRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
-		rootRequest.CertificateExtensions.Add(new X509Extension("2.5.29.15", [0x03, 0x03, 0x06, 0x06, 0x40], true));
+		rootRequest.CertificateExtensions.Add(new X509Extension("2.5.29.15", keyUsage, true));
 		using X509Certificate2 root = rootRequest.CreateSelfSigned(Now.AddDays(-2), Now.AddDays(2));
 		using ECDsa leafKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 		CertificateRequest leafRequest = new("CN=Leaf", leafKey, HashAlgorithmName.SHA256);
 		leafRequest.CertificateExtensions.Add(EnhancedKeyUsage(ServerAuthenticationOid));
 		using X509Certificate2 leaf = leafRequest.Create(root.SubjectName, X509SignatureGenerator.CreateForECDsa(rootKey), Now.AddDays(-1), Now.AddDays(1), [1]);
-
-		CertificateValidationResult result = await new PlatformCertificateValidator(TrustOnly(root)).ValidateAsync(new CertificateValidationContext([Certificate.Decode(leaf.RawData)], CertificateUsage.ServerAuthentication));
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(() => Certificate.Decode(root.RawData)).Throws<ArgumentException>();
-			await Assert.That(result.IsValid).IsTrue().Because(result.Message ?? "");
-			await Assert.That(result.Path).IsEmpty();
-			await Assert.That(result.PathEnd).IsEqualTo(CertificatePathEnd.None);
-		}
+		Certificate peer = Certificate.Decode(leaf.RawDataMemory.Span);
+		CertificateValidationResult result = await new PlatformCertificateValidator(TrustOnly(root)).ValidateAsync(new CertificateValidationContext([peer], CertificateUsage.ServerAuthentication));
+		return (result, peer, root.RawData);
 	}
 
 	[Test]
@@ -639,7 +630,7 @@ public class PlatformCertificateValidatorTest
 		leafRequest.CertificateExtensions.Add(SubjectAlternativeName("dsa.example"));
 		using X509Certificate2 leaf = leafRequest.Create(root.SubjectName, generator, Now.AddDays(-1), Now.AddDays(1), [2]);
 
-		CertificateValidationResult result = await new PlatformCertificateValidator(TrustOnly(root)).ValidateAsync(new CertificateValidationContext([Certificate.Decode(leaf.RawData)], CertificateUsage.ServerAuthentication) { HostName = "other.example" });
+		CertificateValidationResult result = await new PlatformCertificateValidator(TrustOnly(root)).ValidateAsync(new CertificateValidationContext([Certificate.Decode(leaf.RawDataMemory.Span)], CertificateUsage.ServerAuthentication) { HostName = "other.example" });
 
 		using (Assert.Multiple())
 		{
@@ -652,7 +643,7 @@ public class PlatformCertificateValidatorTest
 	[Test]
 	public async Task RetrievesNothingOnceTheDeadlineHasPassed()
 	{
-		using SilentServer server = new();
+		await using SilentServer server = new();
 		using TestPki pki = new();
 		using X509Certificate2 leaf = pki.IssueLeaf(request =>
 		{
@@ -663,10 +654,10 @@ public class PlatformCertificateValidatorTest
 		policy.RevocationMode = X509RevocationMode.Online;
 		policy.DisableCertificateDownloads = false;
 		X509ChainPolicy ignoringRevocation = policy.Clone();
-		ignoringRevocation.VerificationFlags = X509VerificationFlags.IgnoreEndRevocationUnknown | X509VerificationFlags.IgnoreCertificateAuthorityRevocationUnknown;
+		ignoringRevocation.VerificationFlags = IgnoreEnd | IgnoreAuthority;
 		FixedTimeProvider clock = new(Now);
 		// Less than a millisecond counts as none.
-		CertificateValidationContext passed = new(pki.Context(leaf, CertificateUsage.ServerAuthentication).PresentedCertificates, CertificateUsage.ServerAuthentication) { Deadline = Now.AddTicks(TimeSpan.TicksPerMillisecond - 1), TimeProvider = clock };
+		CertificateValidationContext passed = new(pki.Certificates(leaf), CertificateUsage.ServerAuthentication) { Deadline = Now.AddTicks(TimeSpan.TicksPerMillisecond - 1), TimeProvider = clock };
 		CertificateValidationContext leafOnly = new([passed.PresentedCertificates[0]], CertificateUsage.ServerAuthentication) { Deadline = Now.AddSeconds(-1), TimeProvider = clock };
 
 		CertificateValidationResult revocation = await new PlatformCertificateValidator(policy).ValidateAsync(passed);
@@ -689,13 +680,13 @@ public class PlatformCertificateValidatorTest
 	[NotInParallel]
 	public async Task ShortensEachRetrievalToTheDeadline()
 	{
-		using SilentServer server = new();
+		await using SilentServer server = new();
 		using TestPki pki = new();
 		using X509Certificate2 leaf = pki.IssueLeaf(request => request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension([server.Url("ocsp")], null)));
 		X509ChainPolicy policy = pki.Policy();
 		policy.RevocationMode = X509RevocationMode.Online;
 		policy.RevocationFlag = X509RevocationFlag.EndCertificateOnly;
-		CertificateValidationContext context = new(pki.Context(leaf, CertificateUsage.ServerAuthentication).PresentedCertificates, CertificateUsage.ServerAuthentication) { Deadline = Now.AddMilliseconds(500), TimeProvider = new FixedTimeProvider(Now) };
+		CertificateValidationContext context = new(pki.Certificates(leaf), CertificateUsage.ServerAuthentication) { Deadline = Now.AddMilliseconds(500), TimeProvider = new FixedTimeProvider(Now) };
 
 		long start = Stopwatch.GetTimestamp();
 		CertificateValidationResult result = await new PlatformCertificateValidator(policy).ValidateAsync(context);
@@ -711,14 +702,10 @@ public class PlatformCertificateValidatorTest
 	[Test]
 	public async Task LimitsRetrievalsToTheTimeLeft()
 	{
-		X509ChainPolicy unset = new();
-		X509ChainPolicy longer = new() { UrlRetrievalTimeout = TimeSpan.FromSeconds(30) };
-		X509ChainPolicy shorter = new() { UrlRetrievalTimeout = TimeSpan.FromSeconds(1) };
-		X509ChainPolicy farOff = new();
-		X509ChainPolicy online = new() { RevocationMode = X509RevocationMode.Online, DisableCertificateDownloads = false, UrlRetrievalTimeout = TimeSpan.FromSeconds(3) };
+		X509ChainPolicy online = new() { UrlRetrievalTimeout = TimeSpan.FromSeconds(3) };
 		X509ChainPolicy offline = new() { RevocationMode = X509RevocationMode.Offline };
-		X509ChainPolicy downloads = new() { RevocationMode = X509RevocationMode.NoCheck, DisableCertificateDownloads = false };
-		X509ChainPolicy noDeadline = new() { RevocationMode = X509RevocationMode.Online };
+		X509ChainPolicy downloads = new() { RevocationMode = X509RevocationMode.NoCheck };
+		X509ChainPolicy noDeadline = new();
 
 		using (Assert.Multiple())
 		{
@@ -727,29 +714,6 @@ public class PlatformCertificateValidatorTest
 			await Assert.That(PlatformCertificateValidator.RetrievalLimit(Now.AddTicks(9_999), Now)).IsEqualTo(TimeSpan.Zero);
 			await Assert.That(PlatformCertificateValidator.RetrievalLimit(Now.AddDays(-1), Now)).IsEqualTo(TimeSpan.Zero);
 			await Assert.That(PlatformCertificateValidator.RetrievalLimit(DateTimeOffset.MaxValue, DateTimeOffset.MinValue)).IsEqualTo(TimeSpan.FromMilliseconds((DateTimeOffset.MaxValue - DateTimeOffset.MinValue).Ticks / TimeSpan.TicksPerMillisecond));
-
-			// Zero stands for the platform's default timeout, which the time left shortens.
-			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(unset, TimeSpan.FromSeconds(2))).IsFalse();
-			await Assert.That(unset.UrlRetrievalTimeout).IsEqualTo(TimeSpan.FromSeconds(2));
-			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(longer, TimeSpan.FromSeconds(2))).IsFalse();
-			await Assert.That(longer.UrlRetrievalTimeout).IsEqualTo(TimeSpan.FromSeconds(2));
-			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(shorter, TimeSpan.FromSeconds(2))).IsFalse();
-			await Assert.That(shorter.UrlRetrievalTimeout).IsEqualTo(TimeSpan.FromSeconds(1));
-			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(farOff, TimeSpan.FromSeconds(20))).IsFalse();
-			await Assert.That(farOff.UrlRetrievalTimeout).IsEqualTo(TimeSpan.Zero);
-
-			// Windows reads a timeout below a millisecond as zero, the default, so it becomes a millisecond.
-			X509ChainPolicy subMillisecond = new() { UrlRetrievalTimeout = TimeSpan.FromTicks(5_000) };
-			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(subMillisecond, TimeSpan.FromMilliseconds(500))).IsFalse();
-			await Assert.That(subMillisecond.UrlRetrievalTimeout).IsEqualTo(TimeSpan.FromMilliseconds(1));
-
-			// A negative timeout stands for the platform's longest, a minute, which the time left shortens.
-			X509ChainPolicy negative = new() { UrlRetrievalTimeout = TimeSpan.FromSeconds(-1) };
-			X509ChainPolicy negativeFarOff = new() { UrlRetrievalTimeout = TimeSpan.FromSeconds(-1) };
-			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(negative, TimeSpan.FromSeconds(30))).IsFalse();
-			await Assert.That(negative.UrlRetrievalTimeout).IsEqualTo(TimeSpan.FromSeconds(30));
-			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(negativeFarOff, TimeSpan.FromSeconds(90))).IsFalse();
-			await Assert.That(negativeFarOff.UrlRetrievalTimeout).IsEqualTo(TimeSpan.FromSeconds(-1));
 
 			// No time left: no retrieval at all, and the revocation check, offline too, is skipped.
 			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(online, TimeSpan.Zero)).IsTrue();
@@ -766,11 +730,32 @@ public class PlatformCertificateValidatorTest
 		}
 	}
 
+	// Zero means the platform's default and a negative timeout its longest (one minute).
+	// Windows reads a sub-millisecond timeout as zero, so it becomes a millisecond.
+	[Test]
+	[Arguments(0, 2000, 2000)]
+	[Arguments(30000, 2000, 2000)]
+	[Arguments(1000, 2000, 1000)]
+	[Arguments(0, 20000, 0)]
+	[Arguments(0.5, 500, 1)]
+	[Arguments(-1000, 30000, 30000)]
+	[Arguments(-1000, 90000, -1000)]
+	public async Task CapsRetrievalTimeoutInMilliseconds(double timeout, int remaining, int expected)
+	{
+		X509ChainPolicy policy = new() { UrlRetrievalTimeout = TimeSpan.FromMilliseconds(timeout) };
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(PlatformCertificateValidator.ApplyRetrievalLimit(policy, TimeSpan.FromMilliseconds(remaining))).IsFalse();
+			await Assert.That(policy.UrlRetrievalTimeout).IsEqualTo(TimeSpan.FromMilliseconds(expected));
+		}
+	}
+
 	// A revocation check that the deadline skipped needs the flags for every kind of certificate that the revocation flag covers, whatever the path.
 	[Test]
-	[Arguments(X509RevocationFlag.EndCertificateOnly, X509VerificationFlags.IgnoreEndRevocationUnknown)]
-	[Arguments(X509RevocationFlag.ExcludeRoot, X509VerificationFlags.IgnoreEndRevocationUnknown | X509VerificationFlags.IgnoreCertificateAuthorityRevocationUnknown)]
-	[Arguments(X509RevocationFlag.EntireChain, X509VerificationFlags.IgnoreEndRevocationUnknown | X509VerificationFlags.IgnoreCertificateAuthorityRevocationUnknown | X509VerificationFlags.IgnoreRootRevocationUnknown)]
+	[Arguments(X509RevocationFlag.EndCertificateOnly, IgnoreEnd)]
+	[Arguments(X509RevocationFlag.ExcludeRoot, IgnoreEnd | IgnoreAuthority)]
+	[Arguments(X509RevocationFlag.EntireChain, IgnoreEnd | IgnoreAuthority | IgnoreRoot)]
 	public async Task CountsTheRevocationChecksThatTheDeadlineSkippedByThePolicy(X509RevocationFlag revocationFlag, X509VerificationFlags required)
 	{
 		using (Assert.Multiple())
@@ -796,33 +781,32 @@ public class PlatformCertificateValidatorTest
 	// Windows checks the CA certificate only below a root that it does not trust, and takes it for a CA; Linux checks it and takes it for a root; macOS checks the leaf alone offline.
 	// While the expiry fails the chain, the errors hold the unknown status and, under AllowUnknownCertificateAuthority, the untrusted root, whatever the flags;
 	// once IgnoreNotTimeValid accepts the expiry, the platform's flags decide, and on Linux those for the peer and the CAs do not accept the CA certificate.
-	public static IEnumerable<Func<(bool Trusted, X509VerificationFlags Flags, CertificateValidationError[] Windows, CertificateValidationError[] Linux, CertificateValidationError[] MacOS)>> KeyRolloverCases()
+	public static IEnumerable<Func<(bool Trusted, X509VerificationFlags Flags, CertificateValidationError[] Expected)>> KeyRolloverCases()
 	{
 		const CertificateValidationError expired = CertificateValidationError.Expired;
 		const CertificateValidationError untrustedRoot = CertificateValidationError.UntrustedRoot;
 		const CertificateValidationError unknown = CertificateValidationError.RevocationUnknown;
 		const X509VerificationFlags untrusted = X509VerificationFlags.AllowUnknownCertificateAuthority;
 
-		yield return static () => (true, IgnoreEnd | IgnoreAuthority, [expired, unknown], [expired, unknown], [expired, unknown]);
-		yield return static () => (true, IgnoreEnd | IgnoreRoot, [expired, unknown], [expired, unknown], [expired, unknown]);
-		yield return static () => (true, IgnoreEnd | IgnoreAuthority | X509VerificationFlags.IgnoreNotTimeValid, [], [expired, unknown], []);
-		yield return static () => (true, IgnoreEnd | IgnoreRoot | X509VerificationFlags.IgnoreNotTimeValid, [], [], []);
-		yield return static () => (false, untrusted | IgnoreEnd | IgnoreAuthority, [expired, untrustedRoot, unknown], [expired, untrustedRoot, unknown], [expired, untrustedRoot, unknown]);
-		yield return static () => (false, untrusted | IgnoreEnd | IgnoreRoot, [expired, untrustedRoot, unknown], [expired, untrustedRoot, unknown], [expired, untrustedRoot, unknown]);
+		yield return static () => (true, IgnoreEnd | IgnoreAuthority, [expired, unknown]);
+		yield return static () => (true, IgnoreEnd | IgnoreRoot, [expired, unknown]);
+		yield return static () => (true, IgnoreEnd | IgnoreAuthority | X509VerificationFlags.IgnoreNotTimeValid, OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? [] : [expired, unknown]);
+		yield return static () => (true, IgnoreEnd | IgnoreRoot | X509VerificationFlags.IgnoreNotTimeValid, []);
+		yield return static () => (false, untrusted | IgnoreEnd | IgnoreAuthority, [expired, untrustedRoot, unknown]);
+		yield return static () => (false, untrusted | IgnoreEnd | IgnoreRoot, [expired, untrustedRoot, unknown]);
 	}
 
 	[Test]
 	[MethodDataSource(nameof(KeyRolloverCases))]
-	public async Task IgnoresTheRevocationStatusOfACertificateWhoseIssuerIsItsSubjectAsThePlatformDoes(bool trusted, X509VerificationFlags flags, CertificateValidationError[] windows, CertificateValidationError[] linux, CertificateValidationError[] macOS)
+	public async Task IgnoresTheRevocationStatusOfACertificateWhoseIssuerIsItsSubjectAsThePlatformDoes(bool trusted, X509VerificationFlags flags, CertificateValidationError[] expected)
 	{
-		CertificateValidationError[] expected = OperatingSystem.IsWindows() ? windows : OperatingSystem.IsMacOS() ? macOS : linux;
 		using KeyRolloverPki pki = new();
-		using TestPki other = new();
-		X509ChainPolicy policy = trusted ? TrustOnly(pki.Root) : TrustOnly(other.Root);
+		using TestPki? other = trusted ? null : new TestPki();
+		X509ChainPolicy policy = TrustOnly(other?.Root ?? pki.Root);
 		policy.RevocationMode = X509RevocationMode.Offline;
 		policy.VerificationFlags = flags;
 
-		CertificateValidationResult result = await new PlatformCertificateValidator(policy).ValidateAsync(pki.Context(withRoot: !trusted));
+		CertificateValidationResult result = await new PlatformCertificateValidator(policy).ValidateAsync(new CertificateValidationContext(pki.Certificates(withRoot: !trusted), CertificateUsage.ServerAuthentication));
 
 		using (Assert.Multiple())
 		{
@@ -842,9 +826,7 @@ public class PlatformCertificateValidatorTest
 		authority.VerificationFlags = IgnoreEnd | IgnoreAuthority;
 		X509ChainPolicy root = authority.Clone();
 		root.VerificationFlags = IgnoreEnd | IgnoreRoot;
-		CertificateValidationContext passed = new(pki.Context(withRoot: false).PresentedCertificates, CertificateUsage.ServerAuthentication) { Deadline = Now.AddSeconds(-1), TimeProvider = new FixedTimeProvider(Now) };
-
-		CertificateValidationError[] unknown = [CertificateValidationError.RevocationUnknown];
+		CertificateValidationContext passed = new(pki.Certificates(withRoot: false), CertificateUsage.ServerAuthentication) { Deadline = Now.AddSeconds(-1), TimeProvider = new FixedTimeProvider(Now) };
 
 		CertificateValidationResult ignoringAuthorities = await new PlatformCertificateValidator(authority).ValidateAsync(passed);
 		CertificateValidationResult ignoringRoots = await new PlatformCertificateValidator(root).ValidateAsync(passed);
@@ -852,7 +834,7 @@ public class PlatformCertificateValidatorTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(ignoringAuthorities.IsValid).IsTrue().Because($"{ignoringAuthorities.Error} {ignoringAuthorities.Message}");
-			await Assert.That(ignoringRoots.Errors).IsEquivalentTo(unknown, CollectionOrdering.Matching).Because(ignoringRoots.Message ?? "");
+			await Assert.That(ignoringRoots.Errors).IsEquivalentTo([CertificateValidationError.RevocationUnknown], CollectionOrdering.Matching).Because(ignoringRoots.Message ?? "");
 		}
 	}
 
@@ -862,17 +844,24 @@ public class PlatformCertificateValidatorTest
 		await Assert.That(result.Error).IsEqualTo(error).Because(result.Message ?? "");
 	}
 
+	private static Certificate[] DecodeChain(X509Certificate2 leaf, X509Certificate2 intermediate, X509Certificate2? root)
+	{
+		Certificate peer = Certificate.Decode(leaf.RawDataMemory.Span);
+		Certificate issuer = Certificate.Decode(intermediate.RawDataMemory.Span);
+		return root is null ? [peer, issuer] : [peer, issuer, Certificate.Decode(root.RawDataMemory.Span)];
+	}
+
 	// A root and an intermediate CA, and leaves that the intermediate issues for server authentication by default.
 	// The issuers sign through generators, which let a validity period outlast the issuer's.
 	private sealed class TestPki : IDisposable
 	{
-		private readonly ECDsa _rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 		private readonly ECDsa _intermediateKey = ECDsa.Create(ECCurve.NamedCurves.nistP384);
 
 		public TestPki(Action<CertificateRequest>? configureRoot = null, Action<CertificateRequest>? configureIntermediate = null, bool intermediateIsCa = true, DateTimeOffset? intermediateNotAfter = null)
 		{
+			using ECDsa rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 			string unique = Guid.NewGuid().ToString("N");
-			CertificateRequest rootRequest = new($"CN=Test Root {unique}", _rootKey, HashAlgorithmName.SHA256);
+			CertificateRequest rootRequest = new($"CN=Test Root {unique}", rootKey, HashAlgorithmName.SHA256);
 			rootRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
 			rootRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
 			configureRoot?.Invoke(rootRequest);
@@ -883,7 +872,7 @@ public class PlatformCertificateValidatorTest
 			intermediateRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
 			configureIntermediate?.Invoke(intermediateRequest);
 			DateTimeOffset intermediateEnd = intermediateNotAfter ?? Now.AddDays(9);
-			Intermediate = intermediateRequest.Create(Root.SubjectName, X509SignatureGenerator.CreateForECDsa(_rootKey), intermediateEnd.AddDays(-18), intermediateEnd, [1]);
+			Intermediate = intermediateRequest.Create(Root.SubjectName, X509SignatureGenerator.CreateForECDsa(rootKey), intermediateEnd.AddDays(-18), intermediateEnd, [1]);
 		}
 
 		public X509Certificate2 Root { get; }
@@ -913,16 +902,19 @@ public class PlatformCertificateValidatorTest
 			return new PlatformCertificateValidator(Policy());
 		}
 
-		// The leaf and the intermediate, and the root if withRoot.
-		public CertificateValidationContext Context(X509Certificate2 leaf, CertificateUsage usage, string? hostName = null, bool withRoot = false)
+		public Certificate[] Certificates(X509Certificate2 leaf, bool withRoot = false)
 		{
-			Certificate[] certificates = withRoot ? [Certificate.Decode(leaf.RawData), Certificate.Decode(Intermediate.RawData), Certificate.Decode(Root.RawData)] : [Certificate.Decode(leaf.RawData), Certificate.Decode(Intermediate.RawData)];
-			return new CertificateValidationContext(certificates, usage) { HostName = hostName };
+			return DecodeChain(leaf, Intermediate, withRoot ? Root : null);
+		}
+
+		public CertificateValidationContext Context(X509Certificate2 leaf, CertificateUsage usage = CertificateUsage.ServerAuthentication, string? hostName = null, bool withRoot = false)
+		{
+			return new CertificateValidationContext(Certificates(leaf, withRoot), usage) { HostName = hostName };
 		}
 
 		public CertificateValidationContext Context(X509Certificate2 leaf, string keyPurpose)
 		{
-			return new CertificateValidationContext([Certificate.Decode(leaf.RawData), Certificate.Decode(Intermediate.RawData)], keyPurpose);
+			return new CertificateValidationContext(Certificates(leaf), keyPurpose);
 		}
 
 		public void Dispose()
@@ -930,7 +922,6 @@ public class PlatformCertificateValidatorTest
 			Intermediate.Dispose();
 			Root.Dispose();
 			_intermediateKey.Dispose();
-			_rootKey.Dispose();
 		}
 	}
 
@@ -970,11 +961,9 @@ public class PlatformCertificateValidatorTest
 
 		public X509Certificate2 Root { get; }
 
-		// The leaf and the rollover certificate, and the root if withRoot.
-		public CertificateValidationContext Context(bool withRoot)
+		public Certificate[] Certificates(bool withRoot)
 		{
-			Certificate[] certificates = withRoot ? [Certificate.Decode(_leaf.RawData), Certificate.Decode(_rollover.RawData), Certificate.Decode(Root.RawData)] : [Certificate.Decode(_leaf.RawData), Certificate.Decode(_rollover.RawData)];
-			return new CertificateValidationContext(certificates, CertificateUsage.ServerAuthentication);
+			return DecodeChain(_leaf, _rollover, withRoot ? Root : null);
 		}
 
 		public void Dispose()

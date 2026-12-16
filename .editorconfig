@@ -317,6 +317,7 @@ dotnet_naming_style.underscore_camel_case.capitalization = camel_case
 resharper_inconsistent_naming_highlighting = none
 # 与 CA1857 重复
 resharper_constant_expected_highlighting = none
+resharper_static_member_in_generic_type_highlighting = none
 
 # TUnit 的 Assert.That 在 await 时运行委托，那时测试的 using 变量还没释放，这项检查在测试中都是误报
 [test/**.cs]

@@ -41,12 +41,8 @@ public class PlatformAesGcmTest
 	}
 
 	[Test]
-	[Arguments(0)]
-	[Arguments(15)]
-	[Arguments(17)]
-	[Arguments(31)]
-	[Arguments(33)]
-	public async Task InvalidKeyLengthsAreRejected(int keyLength)
+	[MatrixDataSource]
+	public async Task InvalidKeyLengthsAreRejected([Matrix(0, 15, 17, 31, 33)] int keyLength)
 	{
 		byte[] key = CreateDeterministicSource(keyLength);
 		await Assert.That(() => PlatformAesGcm.Create(key)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");

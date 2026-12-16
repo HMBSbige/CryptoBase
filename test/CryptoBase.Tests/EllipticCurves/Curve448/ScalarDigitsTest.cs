@@ -39,16 +39,14 @@ public class ScalarDigitsTest
 	}
 
 	[Test]
-	public async Task CombIndexReadsTheTeeth()
+	[Arguments(0, 63, 3, 3u)]
+	[Arguments(449, 1, 2, 1u)]
+	[Arguments(1, 5, 6, 0u)]
+	public async Task CombIndexReadsTheTeeth(int position, int spacing, int teeth, uint expected)
 	{
 		ulong[] limbs = [0x8000000000000001, 0, 0, 0, 0, 0, 0, 0x2];
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(ScalarDigits.CombIndex(limbs, 0, 63, 3)).IsEqualTo(3u);
-			await Assert.That(ScalarDigits.CombIndex(limbs, 449, 1, 2)).IsEqualTo(1u);
-			await Assert.That(ScalarDigits.CombIndex(limbs, 1, 5, 6)).IsEqualTo(0u);
-		}
+		await Assert.That(ScalarDigits.CombIndex(limbs, position, spacing, teeth)).IsEqualTo(expected);
 	}
 
 	[Test]

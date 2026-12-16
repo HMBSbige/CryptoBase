@@ -202,7 +202,7 @@ public class SM9AnnexTest
 			await Assert.That(Decapsulate(key, [0x04, .. c1], 52)).IsEquivalentTo(expectedKey, CollectionOrdering.Matching);
 			await Assert.That(Sm3(c2, expectedKey.AsSpan(20).ToArray())).IsEquivalentTo(c3, CollectionOrdering.Matching);
 			await Assert.That(Decrypt(key, ciphertext)).IsEquivalentTo(message, CollectionOrdering.Matching);
-			await Assert.That(der.AsSpan(0, derWritten).ToArray()).IsEquivalentTo(expectedDer, CollectionOrdering.Matching);
+			await Assert.That(der.AsMemory(0, derWritten)).IsEquivalentTo(expectedDer, CollectionOrdering.Matching);
 			await Assert.That(DecryptDer(key, expectedDer)).IsEquivalentTo(message, CollectionOrdering.Matching);
 		}
 	}

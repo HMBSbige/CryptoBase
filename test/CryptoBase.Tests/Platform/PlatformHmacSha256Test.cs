@@ -176,11 +176,8 @@ public class PlatformHmacSha256Test
 	}
 
 	[Test]
-	[Arguments(0)]
-	[Arguments(20)]
-	[Arguments(97)]
-	[Arguments(150)]
-	public Task OneShotMacSupportsOverlappingInputsAndDestination(int destinationOffset)
+	[MatrixDataSource]
+	public Task OneShotMacSupportsOverlappingInputsAndDestination([Matrix(0, 20, 97, 150)] int destinationOffset)
 	{
 		return HmacTest.VerifyOneShotOverlap<PlatformHmacSha256, ManagedHmacSha256>(destinationOffset);
 	}

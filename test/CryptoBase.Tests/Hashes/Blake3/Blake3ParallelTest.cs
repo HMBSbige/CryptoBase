@@ -150,10 +150,8 @@ public class Blake3ParallelTest
 	}
 
 	[Test]
-	[Arguments(1)]
-	[Arguments(2)]
-	[Arguments(-1)]
-	public async Task GroupBufferedAppendsMatchOneShot(int maxDegreeOfParallelism)
+	[MatrixDataSource]
+	public async Task GroupBufferedAppendsMatchOneShot([Matrix(1, 2, -1)] int maxDegreeOfParallelism)
 	{
 		foreach (int[] pieceLengths in GroupPieceSequences)
 		{
@@ -210,8 +208,8 @@ public class Blake3ParallelTest
 
 	// The reference takes far longer than the hashing it checks, so one output of it serves both positions and every degree of parallelism.
 	[Test]
-	[CombinedDataSources]
-	public async Task OutputMatchesReferenceInEveryMode([Arguments(0, 7, 64, 65, 1024, 5000)] int sourceLength, [MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))] Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task OutputMatchesReferenceInEveryMode([Matrix(0, 7, 64, 65, 1024, 5000)] int sourceLength, [Matrix] Blake3Mode mode)
 	{
 		const int length = 128 * 1024 + 64 + 5;
 		const int position = 7;
@@ -237,12 +235,8 @@ public class Blake3ParallelTest
 	// Queuing a helper may fail for lack of memory.
 	// The append then throws and the hasher keeps its input, so the append can be retried.
 	[Test]
-	[Arguments(StateBeforeFailedAppend.BufferedGroup)]
-	[Arguments(StateBeforeFailedAppend.BufferedChunk)]
-	[Arguments(StateBeforeFailedAppend.PartlyCompressedChunk)]
-	[Arguments(StateBeforeFailedAppend.BufferedTwoChunks)]
-	[Arguments(StateBeforeFailedAppend.BufferedEightChunksAfterReads)]
-	public async Task FailedParallelAppendKeepsTheInput(StateBeforeFailedAppend state)
+	[MatrixDataSource]
+	public async Task FailedParallelAppendKeepsTheInput([Matrix] StateBeforeFailedAppend state)
 	{
 		byte[] source = CreateDeterministicSource(8192 + 1048576);
 		ThreadPoolHelperBudget failing = new(8, static _ => throw new OutOfMemoryException());

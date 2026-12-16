@@ -118,7 +118,7 @@ public class X25519MLKemTest
 				using X25519MLKem768 fromDecapsulationKey = X25519MLKem768.ImportDecapsulationKey(Concat(mlKemDecapsulationKey, privateKey));
 
 				await Assert.That(ExportPrivateSeed(fromSeed)).IsEquivalentTo(seed, CollectionOrdering.Matching);
-				await Assert.That(ExportEncapsulationKey(fromSeed).AsSpan(MLKemEncapsulationKeyLength).ToArray()).IsEquivalentTo(ExportPublicKey(x25519), CollectionOrdering.Matching);
+				await Assert.That(ExportEncapsulationKey(fromSeed).AsMemory(MLKemEncapsulationKeyLength)).IsEquivalentTo(ExportPublicKey(x25519), CollectionOrdering.Matching);
 				await Assert.That(ExportEncapsulationKey(fromDecapsulationKey)).IsEquivalentTo(ExportEncapsulationKey(fromSeed), CollectionOrdering.Matching);
 			}
 		}
@@ -220,7 +220,7 @@ public class X25519MLKemTest
 			using (Assert.Multiple())
 			{
 				await Assert.That(tamperedX25519Secret).IsEquivalentTo(x25519Secret, CollectionOrdering.Matching).Because($"byte {index}");
-				await Assert.That(tamperedMLKemSecret).IsNotEquivalentTo(mlKemSecret).Because($"byte {index}");
+				await Assert.That(tamperedMLKemSecret).IsNotEquivalentTo(mlKemSecret, CollectionOrdering.Matching).Because($"byte {index}");
 				await Assert.That(tamperedMLKemSecret).IsEquivalentTo(Decapsulate(mlKem, tampered.AsSpan(0, MLKemCiphertextLength)), CollectionOrdering.Matching).Because($"byte {index}");
 			}
 		}
@@ -238,7 +238,7 @@ public class X25519MLKemTest
 
 			using (Assert.Multiple())
 			{
-				await Assert.That(altered).IsNotEquivalentTo(ciphertext);
+				await Assert.That(altered).IsNotEquivalentTo(ciphertext, CollectionOrdering.Matching);
 				await Assert.That(Decapsulate(kem, altered)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
 			}
 		}

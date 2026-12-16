@@ -1,4 +1,3 @@
-using CryptoBase.Abstractions.Hashes;
 using CryptoBase.Hashes;
 using CryptoBase.Hashes.Blake2;
 using static CryptoBase.Tests.Hashes.HashAlgorithmTestUtils;
@@ -9,11 +8,8 @@ namespace CryptoBase.Tests.Hashes.Blake2;
 public class Blake2bHashDataTest
 {
 	[Test]
-	[Arguments(127)]
-	[Arguments(128)]
-	[Arguments(129)]
-	[Arguments(256)]
-	public async Task SupportsOverlappingSourceAndDestination(int length)
+	[MatrixDataSource]
+	public async Task SupportsOverlappingSourceAndDestination([Matrix(127, 128, 129, 256)] int length)
 	{
 		byte[] source = CreateDeterministicSource(length);
 		await VerifyOverlappingHashData<Blake2b256Core>(source, GetKnownDigest(source, Blake2b256Test.BoundaryVectors));
@@ -31,8 +27,8 @@ public class Blake2bHashDataTest
 			ReadOnlySpan<byte> input = source.AsSpan(0, length);
 			byte[] digest256 = new byte[32];
 			byte[] digest512 = new byte[64];
-			HashData<HashAlgorithm<Blake2b256Core>>(input, digest256);
-			HashData<HashAlgorithm<Blake2b512Core>>(input, digest512);
+			HashAlgorithm<Blake2b256Core>.HashData(input, digest256);
+			HashAlgorithm<Blake2b512Core>.HashData(input, digest512);
 			byte[] expected256 = Blake2bReference.Hash(input, 32);
 			byte[] expected512 = Blake2bReference.Hash(input, 64);
 
@@ -42,10 +38,5 @@ public class Blake2bHashDataTest
 				await Assert.That(digest512).IsEquivalentTo(expected512, CollectionOrdering.Matching).Because($"BLAKE2b-512 of {length} bytes");
 			}
 		}
-	}
-
-	private static void HashData<TAlgorithm>(ReadOnlySpan<byte> source, Span<byte> destination) where TAlgorithm : IOneShotHashAlgorithm
-	{
-		TAlgorithm.HashData(source, destination);
 	}
 }

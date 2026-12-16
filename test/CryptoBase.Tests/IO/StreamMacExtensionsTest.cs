@@ -46,14 +46,7 @@ public class StreamMacExtensionsTest
 
 		using (Assert.Multiple())
 		{
-			if (useAsync)
-			{
-				await Assert.That(() => TrackingMac.MacDataAsync(Key, stream, destination).AsTask()).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
-			}
-			else
-			{
-				await Assert.That(() => TrackingMac.MacData(Key, stream, destination)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
-			}
+			await Assert.That(() => ComputeTrackedMacAsync(stream, destination, useAsync)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("destination");
 			await Assert.That(stream.Position).IsEqualTo(11);
 			await Assert.That(destination).All(static value => value is DestinationSentinel);
 			await Assert.That(created).IsEmpty();
@@ -163,28 +156,16 @@ public class StreamMacExtensionsTest
 
 		if (readFails)
 		{
-			if (useAsync)
-			{
-				await Assert.That(() => TrackingMac.MacDataAsync(Key, stream, destination).AsTask()).ThrowsExactly<IOException>();
-			}
-			else
-			{
-				await Assert.That(() => TrackingMac.MacData(Key, stream, destination)).ThrowsExactly<IOException>();
-			}
-		}
-		else if (useAsync)
-		{
-			await TrackingMac.MacDataAsync(Key, stream, destination);
+			await Assert.That(() => ComputeTrackedMacAsync(stream, destination, useAsync)).ThrowsExactly<IOException>();
 		}
 		else
 		{
-			TrackingMac.MacData(Key, stream, destination);
+			await ComputeTrackedMacAsync(stream, destination, useAsync);
 		}
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(created).Count().IsEqualTo(1);
-			await Assert.That(created).All(static mac => mac.IsDisposed);
+			await Assert.That(created).HasSingleItem().And.All(static mac => mac.IsDisposed);
 			await Assert.That(destination.All(static value => value is DestinationSentinel)).IsEqualTo(readFails);
 		}
 	}
@@ -264,16 +245,13 @@ public class StreamMacExtensionsTest
 		HmacSha256 mac = HmacSha256.Create(Key);
 		mac.Dispose();
 
-		if (useAsync)
-		{
-			await Assert.That(() => mac.AppendAsync(stream).AsTask()).ThrowsExactly<ObjectDisposedException>();
-		}
-		else
-		{
-			await Assert.That(() => mac.Append(stream)).ThrowsExactly<ObjectDisposedException>();
-		}
-
+		await Assert.That(() => AppendAsync(mac, stream, useAsync)).ThrowsExactly<ObjectDisposedException>();
 		await Assert.That(stream.Position).IsEqualTo(position);
+	}
+
+	private static async Task<int> ComputeTrackedMacAsync(Stream stream, byte[] destination, bool useAsync)
+	{
+		return useAsync ? await TrackingMac.MacDataAsync(Key, stream, destination) : TrackingMac.MacData(Key, stream, destination);
 	}
 
 	private static async Task AppendAsync<TAlgorithm>(TAlgorithm mac, Stream stream, bool useAsync) where TAlgorithm : class, IMacAlgorithm<TAlgorithm>

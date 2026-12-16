@@ -15,43 +15,45 @@ public class EcdhBclTest<T> where T : class, IKeyAgreement<T>
 {
 	private const int Iterations = 8;
 
+	private readonly CurveCase _curve = CurveOf<T>();
+
+	[Before(Test)]
+	public void CheckSupport()
+	{
+		SkipUnlessSupported(_curve);
+	}
+
 	[Test]
 	public async Task SharedSecretsMatchThePlatform()
 	{
-		CurveCase curve = CurveOf<T>();
-		SkipUnlessSupported(curve);
-
 		for (int i = 0; i < Iterations; ++i)
 		{
 			using T key = T.GenerateKey();
-			using ECDiffieHellman bcl = ECDiffieHellman.Create(BclCurve(curve));
-			using ECDiffieHellman ours = ECDiffieHellman.Create(new ECParameters { Curve = BclCurve(curve), Q = Decode(curve, ExportPublicKey(key)) });
+			using ECDiffieHellman bcl = ECDiffieHellman.Create(BclCurve(_curve));
+			using ECDiffieHellman ours = ECDiffieHellman.Create(new ECParameters { Curve = BclCurve(_curve), Q = Decode(_curve, ExportPublicKey(key)) });
 			byte[] expected = bcl.DeriveRawSecretAgreement(ours.PublicKey);
 
-			await Assert.That(DeriveSharedSecret(key, Encode(curve, bcl.ExportParameters(false).Q))).IsEquivalentTo(expected, CollectionOrdering.Matching);
+			await Assert.That(DeriveSharedSecret(key, Encode(_curve, bcl.ExportParameters(false).Q))).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		}
 	}
 
 	[Test]
 	public async Task PrivateKeysMoveBetweenImplementations()
 	{
-		CurveCase curve = CurveOf<T>();
-		SkipUnlessSupported(curve);
-
 		for (int i = 0; i < Iterations; ++i)
 		{
-			using ECDiffieHellman bcl = ECDiffieHellman.Create(BclCurve(curve));
-			using ECDiffieHellman bclPeer = ECDiffieHellman.Create(BclCurve(curve));
+			using ECDiffieHellman bcl = ECDiffieHellman.Create(BclCurve(_curve));
+			using ECDiffieHellman bclPeer = ECDiffieHellman.Create(BclCurve(_curve));
 			ECParameters parameters = bcl.ExportParameters(true);
-			using T fromBcl = T.ImportPrivateKey(Normalize(parameters.D, curve.ScalarLength));
+			using T fromBcl = T.ImportPrivateKey(Normalize(parameters.D, _curve.ScalarLength));
 
 			using T key = T.GenerateKey();
-			using ECDiffieHellman toBcl = ECDiffieHellman.Create(new ECParameters { Curve = BclCurve(curve), D = ExportPrivateKey(key), Q = Decode(curve, ExportPublicKey(key)) });
-			byte[] peerPublicKey = Encode(curve, bclPeer.ExportParameters(false).Q);
+			using ECDiffieHellman toBcl = ECDiffieHellman.Create(new ECParameters { Curve = BclCurve(_curve), D = ExportPrivateKey(key), Q = Decode(_curve, ExportPublicKey(key)) });
+			byte[] peerPublicKey = Encode(_curve, bclPeer.ExportParameters(false).Q);
 
 			using (Assert.Multiple())
 			{
-				await Assert.That(ExportPublicKey(fromBcl)).IsEquivalentTo(Encode(curve, parameters.Q), CollectionOrdering.Matching);
+				await Assert.That(ExportPublicKey(fromBcl)).IsEquivalentTo(Encode(_curve, parameters.Q), CollectionOrdering.Matching);
 				await Assert.That(DeriveSharedSecret(fromBcl, peerPublicKey)).IsEquivalentTo(bcl.DeriveRawSecretAgreement(bclPeer.PublicKey), CollectionOrdering.Matching);
 				await Assert.That(toBcl.DeriveRawSecretAgreement(bclPeer.PublicKey)).IsEquivalentTo(DeriveSharedSecret(key, peerPublicKey), CollectionOrdering.Matching);
 			}
@@ -62,12 +64,9 @@ public class EcdhBclTest<T> where T : class, IKeyAgreement<T>
 	[Test]
 	public async Task EncodingsMoveBetweenImplementations()
 	{
-		CurveCase curve = CurveOf<T>();
-		SkipUnlessSupported(curve);
-
 		for (int i = 0; i < Iterations; ++i)
 		{
-			using ECDiffieHellman bcl = ECDiffieHellman.Create(BclCurve(curve));
+			using ECDiffieHellman bcl = ECDiffieHellman.Create(BclCurve(_curve));
 			ECParameters parameters = bcl.ExportParameters(true);
 			using T fromBcl = T.ImportPkcs8PrivateKey(bcl.ExportPkcs8PrivateKey());
 			using T fromBclPublicKey = T.ImportSubjectPublicKeyInfo(bcl.ExportSubjectPublicKeyInfo());
@@ -80,11 +79,11 @@ public class EcdhBclTest<T> where T : class, IKeyAgreement<T>
 
 			using (Assert.Multiple())
 			{
-				await Assert.That(ExportPrivateKey(fromBcl)).IsEquivalentTo(Normalize(parameters.D, curve.ScalarLength), CollectionOrdering.Matching);
-				await Assert.That(ExportPublicKey(fromBcl)).IsEquivalentTo(Encode(curve, parameters.Q), CollectionOrdering.Matching);
+				await Assert.That(ExportPrivateKey(fromBcl)).IsEquivalentTo(Normalize(parameters.D, _curve.ScalarLength), CollectionOrdering.Matching);
+				await Assert.That(ExportPublicKey(fromBcl)).IsEquivalentTo(Encode(_curve, parameters.Q), CollectionOrdering.Matching);
 				await Assert.That(ExportSubjectPublicKeyInfo(fromBclPublicKey)).IsEquivalentTo(bcl.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
 				await Assert.That((read, publicKeyRead)).IsEqualTo((key.Pkcs8PrivateKeyLength, key.SubjectPublicKeyInfoLength));
-				await Assert.That(Normalize(fromOurs.ExportParameters(true).D, curve.ScalarLength)).IsEquivalentTo(ExportPrivateKey(key), CollectionOrdering.Matching);
+				await Assert.That(Normalize(fromOurs.ExportParameters(true).D, _curve.ScalarLength)).IsEquivalentTo(ExportPrivateKey(key), CollectionOrdering.Matching);
 				await Assert.That(fromOursPublicKey.ExportSubjectPublicKeyInfo()).IsEquivalentTo(ExportSubjectPublicKeyInfo(key), CollectionOrdering.Matching);
 			}
 		}

@@ -37,22 +37,10 @@ internal static class KeyInfoTestUtils
 		return Tlv(0x04, key);
 	}
 
-	// Version 2 (INTEGER 1) with publicKey if given, and with attributes, an encoded [0] field, if given.
+	// Only a public key calls for version 2 (INTEGER 1); attributes are already encoded with tag [0].
 	public static byte[] OneAsymmetricKey(byte[] algorithmIdentifier, byte[] privateKey, byte[]? publicKey = null, byte[]? attributes = null)
 	{
-		List<byte[]> optional = [];
-
-		if (attributes is not null)
-		{
-			optional.Add(attributes);
-		}
-
-		if (publicKey is not null)
-		{
-			optional.Add(PublicKeyField(publicKey));
-		}
-
-		return PrivateKeyInfo(publicKey is null ? 0 : 1, algorithmIdentifier, privateKey, [.. optional]);
+		return PrivateKeyInfo(publicKey is null ? 0 : 1, algorithmIdentifier, privateKey, attributes ?? [], publicKey is null ? [] : PublicKeyField(publicKey));
 	}
 
 	public static byte[] SeedChoice(byte[] seed)

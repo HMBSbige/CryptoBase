@@ -1,3 +1,4 @@
+using CryptoBase.Abstractions.Hashes;
 using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha3;
 using System.Security.Cryptography;
@@ -7,10 +8,6 @@ namespace CryptoBase.Tests.Hashes.Sha3;
 
 public class ShakeTest
 {
-	private const int MiB = 1024 * 1024;
-
-	public static IEnumerable<int> SecurityStrengths => [128, 256];
-
 	// The FIPS 202 examples give 4096 bits of output for the empty message and for 200 bytes of 0xA3, whose bit string 11000101 is written LSB first:
 	// https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHAKE128_Msg0.pdf, SHAKE256_Msg0.pdf, SHAKE128_Msg1600.pdf and SHAKE256_Msg1600.pdf.
 	// The first and last 32 bytes stand for the whole output.
@@ -24,57 +21,69 @@ public class ShakeTest
 		byte[] message = new byte[messageLength];
 		message.AsSpan().Fill(0xA3);
 		byte[] output = new byte[512];
-		HashData(securityStrength, message, output);
+
+		if (securityStrength is 128)
+		{
+			Xof<Shake128Core>.HashData(message, output);
+		}
+		else
+		{
+			Xof<Shake256Core>.HashData(message, output);
+		}
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(output.AsSpan(0, 32).ToArray()).IsEquivalentTo(Convert.FromHexString(expectedHead), CollectionOrdering.Matching);
-			await Assert.That(output.AsSpan(output.Length - 32).ToArray()).IsEquivalentTo(Convert.FromHexString(expectedTail), CollectionOrdering.Matching);
+			await Assert.That(output.AsMemory(0, 32)).IsEquivalentTo(Convert.FromHexString(expectedHead), CollectionOrdering.Matching);
+			await Assert.That(output.AsMemory(output.Length - 32)).IsEquivalentTo(Convert.FromHexString(expectedTail), CollectionOrdering.Matching);
 		}
 	}
+}
+
+[InheritsTests]
+[GenerateGenericTest(typeof(Shake128Core))]
+[GenerateGenericTest(typeof(Shake256Core))]
+public class ShakeTest<T>() : XofContractTest<Xof<T>>(ShakeTest<T>.Rate) where T : unmanaged, IXofCore<T>
+{
+	private const int MiB = 1024 * 1024;
+	internal static int Rate => IsShake128 ? 168 : 136;
+
+	private static readonly int[] OutputLengths = Sha3TestUtils.ShakeOutputLengths(Rate);
+	private static bool IsShake128 => typeof(T) == typeof(Shake128Core);
+	private static string PlatformName => IsShake128 ? nameof(Shake128) : nameof(Shake256);
 
 	// Runs everywhere, so it covers the platforms without SHAKE, macOS among them.
 	[Test]
-	[MethodDataSource(nameof(SecurityStrengths))]
-	public async Task MatchesReference(int securityStrength)
+	public async Task MatchesReference()
 	{
-		int rate = Rate(securityStrength);
-
-		foreach (int inputLength in HashAlgorithmTestUtils.RateBlockAndPaddingLengths(rate))
+		foreach (int inputLength in HashAlgorithmTestUtils.RateBlockAndPaddingLengths(Rate))
 		{
 			byte[] source = CreateDeterministicSource(inputLength);
-			byte[] longExpected = KeccakReference.Sponge(source, rate, KeccakReference.ShakeDomainSeparator, 4 * rate + 5);
+			byte[] longExpected = KeccakReference.Sponge(source, Rate, KeccakReference.ShakeDomainSeparator, 4 * Rate + 5);
 
 			// Shorter output is a prefix of longer output.
-			foreach (int outputLength in OutputLengths(rate))
+			foreach (int outputLength in OutputLengths)
 			{
-				byte[] destination = new byte[outputLength + 2];
-				PrepareDestination(destination);
-				HashData(securityStrength, source, destination.AsSpan(1, outputLength));
-				await AssertOutput(destination, 1, longExpected.AsSpan(0, outputLength).ToArray());
+				await AssertWrites(longExpected.AsSpan(0, outputLength).ToArray(), destination => Xof<T>.HashData(source, destination));
 			}
 
-			await Assert.That(ReadIncrementally(securityStrength, source, longExpected.Length)).IsEquivalentTo(longExpected, CollectionOrdering.Matching);
+			await Assert.That(ReadIncrementally(source, longExpected.Length)).IsEquivalentTo(longExpected, CollectionOrdering.Matching);
 		}
 	}
 
 	[Test]
-	[MethodDataSource(nameof(SecurityStrengths))]
-	public async Task MatchesPlatformOneShot(int securityStrength)
+	public async Task MatchesPlatformOneShot()
 	{
-		SkipUnlessPlatformSupports(securityStrength);
-		int rate = Rate(securityStrength);
+		SkipUnlessPlatformSupports();
 
-		foreach (int inputLength in (int[])[0, 1, rate - 1, rate, rate + 1, 5 * rate + 3, MiB])
+		foreach (int inputLength in (int[])[0, 1, Rate - 1, Rate, Rate + 1, 5 * Rate + 3, MiB])
 		{
 			byte[] source = CreateDeterministicSource(inputLength);
 
-			foreach (int outputLength in OutputLengths(rate))
+			foreach (int outputLength in OutputLengths)
 			{
-				byte[] expected = new byte[outputLength];
-				PlatformHashData(securityStrength, source, expected);
+				byte[] expected = IsShake128 ? Shake128.HashData(source, outputLength) : Shake256.HashData(source, outputLength);
 				byte[] actual = new byte[outputLength];
-				HashData(securityStrength, source, actual);
+				Xof<T>.HashData(source, actual);
 				await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"{inputLength}-byte input, {outputLength}-byte output");
 			}
 		}
@@ -82,17 +91,15 @@ public class ShakeTest
 
 	// Appends the same pieces on both sides, so each call boundary is compared with the platform's.
 	[Test]
-	[MethodDataSource(nameof(SecurityStrengths))]
-	public async Task MatchesPlatformIncrementally(int securityStrength)
+	public async Task MatchesPlatformIncrementally()
 	{
-		SkipUnlessPlatformSupports(securityStrength);
-		int rate = Rate(securityStrength);
-		byte[] source = CreateDeterministicSource(7 * rate + 13);
+		SkipUnlessPlatformSupports();
+		byte[] source = CreateDeterministicSource(7 * Rate + 13);
 
-		foreach (int[] pieceLengths in XofContractTest.PieceLengthPatterns(rate))
+		foreach (int[] pieceLengths in XofContractTest.PieceLengthPatterns(Rate))
 		{
-			using IDisposable platform = CreatePlatform(securityStrength, out Action<ReadOnlySpan<byte>> platformAppend, out _, out Action<Span<byte>> platformCurrent, out Action<Span<byte>> platformFinal);
-			using IDisposable xof = CreateXof(securityStrength, out Action<ReadOnlySpan<byte>> append, out _, out Action<Span<byte>> current, out Action<Span<byte>> final);
+			using IDisposable platform = CreatePlatform(out Action<ReadOnlySpan<byte>> platformAppend, out _, out Action<Span<byte>> platformCurrent, out Action<Span<byte>> platformFinal);
+			using Xof<T> xof = Xof<T>.Create();
 
 			for (int round = 0; round < 2; ++round)
 			{
@@ -101,34 +108,33 @@ public class ShakeTest
 				for (int i = 0; offset < source.Length; ++i)
 				{
 					int length = Math.Min(pieceLengths[i % pieceLengths.Length], source.Length - offset);
-					append(source.AsSpan(offset, length));
+					xof.Append(source.AsSpan(offset, length));
 					platformAppend(source.AsSpan(offset, length));
 					offset += length;
 				}
 
-				await AssertSameOutput(current, platformCurrent, 3 * rate + 11);
-				await AssertSameOutput(final, platformFinal, rate + 1);
+				await AssertSameOutput(xof.GetCurrentHash, platformCurrent, 3 * Rate + 11);
+				await AssertSameOutput(xof.GetHashAndReset, platformFinal, Rate + 1);
 			}
 		}
 	}
 
 	// Reads the same pieces on both sides, so each read boundary is compared with the platform's.
 	[Test]
-	[MethodDataSource(nameof(SecurityStrengths))]
-	public async Task MatchesPlatformReads(int securityStrength)
+	public async Task MatchesPlatformReads()
 	{
-		SkipUnlessPlatformReads(securityStrength);
-		int rate = Rate(securityStrength);
-		byte[] source = CreateDeterministicSource(7 * rate + 13);
+		SkipUnlessPlatformReads();
+		byte[] source = CreateDeterministicSource(7 * Rate + 13);
 
-		foreach (int[] pieceLengths in XofContractTest.PieceLengthPatterns(rate))
+		foreach (int[] pieceLengths in XofContractTest.PieceLengthPatterns(Rate))
 		{
-			using IDisposable platform = CreatePlatform(securityStrength, out Action<ReadOnlySpan<byte>> platformAppend, out Action<Span<byte>> platformRead, out _, out _);
-			using IDisposable xof = CreateXof(securityStrength, out Action<ReadOnlySpan<byte>> append, out Action<Span<byte>> read, out _, out _);
+			using IDisposable platform = CreatePlatform(out Action<ReadOnlySpan<byte>> platformAppend, out Action<Span<byte>> platformRead, out _, out _);
+			using Xof<T> xof = Xof<T>.Create();
+			Action<Span<byte>> read = xof.Read;
 			platformAppend(source);
-			append(source);
+			xof.Append(source);
 
-			for (int i = 0, total = 0; total < 5 * rate; ++i)
+			for (int i = 0, total = 0; total < 5 * Rate; ++i)
 			{
 				int length = pieceLengths[i % pieceLengths.Length];
 				await AssertSameOutput(read, platformRead, length);
@@ -138,20 +144,17 @@ public class ShakeTest
 	}
 
 	[Test]
-	[MethodDataSource(nameof(SecurityStrengths))]
-	public async Task HashDataSupportsOverlappingSourceAndDestination(int securityStrength)
+	public async Task HashDataSupportsOverlappingSourceAndDestination()
 	{
-		int rate = Rate(securityStrength);
-
 		// The short input and output take one block each, which one-shot hashing computes without a sponge.
-		foreach ((int inputLength, int outputLength) in new[] { (rate + 9, 2 * rate + 1), (20, 32), (rate - 1, rate) })
+		foreach ((int inputLength, int outputLength) in new[] { (Rate + 9, 2 * Rate + 1), (20, 32), (Rate - 1, Rate) })
 		{
 			byte[] source = CreateDeterministicSource(inputLength);
-			byte[] expected = KeccakReference.Sponge(source, rate, KeccakReference.ShakeDomainSeparator, outputLength);
+			byte[] expected = KeccakReference.Sponge(source, Rate, KeccakReference.ShakeDomainSeparator, outputLength);
 
 			await HashAlgorithmTestUtils.VerifyOverlappingHashData(source, expected, (input, output) =>
 			{
-				HashData(securityStrength, input, output.Slice(0, expected.Length));
+				Xof<T>.HashData(input, output.Slice(0, expected.Length));
 				return expected.Length;
 			});
 		}
@@ -161,29 +164,29 @@ public class ShakeTest
 	public async Task CloneCopiesInputAndReadPosition()
 	{
 		byte[] source = CreateDeterministicSource(200);
-		byte[] expected = new byte[3 * 168];
-		Xof<Shake128Core>.HashData(Concat(source, source), expected);
+		byte[] expected = new byte[3 * Rate];
+		Xof<T>.HashData(Concat(source, source), expected);
 
-		using Xof<Shake128Core> xof = Xof<Shake128Core>.Create();
+		using Xof<T> xof = Xof<T>.Create();
 		xof.Append(source);
 
-		using Xof<Shake128Core> absorbing = xof.Clone();
+		using Xof<T> absorbing = xof.Clone();
 		absorbing.Append(source);
-		byte[] actual = new byte[expected.Length];
-		absorbing.GetCurrentHash(actual);
-		await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		await AssertWrites(expected, absorbing.GetCurrentHash);
 
 		xof.Append(source);
-		xof.Read(actual.AsSpan(0, 170));
-		Xof<Shake128Core> reading = xof.Clone();
-		byte[] rest = new byte[expected.Length - 170];
+		byte[] actual = new byte[expected.Length];
+		int offset = Rate + 2;
+		xof.Read(actual.AsSpan(0, offset));
+		Xof<T> reading = xof.Clone();
+		byte[] rest = new byte[expected.Length - offset];
 		xof.Read(rest);
-		reading.Read(actual.AsSpan(170));
+		reading.Read(actual.AsSpan(offset));
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(rest).IsEquivalentTo(expected.AsSpan(170).ToArray(), CollectionOrdering.Matching);
+			await Assert.That(rest).IsEquivalentTo(expected.AsSpan(offset).ToArray(), CollectionOrdering.Matching);
 			await Assert.That(() => reading.Append(source)).ThrowsExactly<InvalidOperationException>();
 		}
 
@@ -191,31 +194,9 @@ public class ShakeTest
 		await Assert.That(reading.Clone).ThrowsExactly<ObjectDisposedException>();
 	}
 
-	private static int Rate(int securityStrength)
+	private static byte[] ReadIncrementally(byte[] source, int outputLength)
 	{
-		return 200 - securityStrength / 4;
-	}
-
-	private static IEnumerable<int> OutputLengths(int rate)
-	{
-		return [0, 1, rate - 1, rate, rate + 1, 3 * rate + 11];
-	}
-
-	private static void HashData(int securityStrength, ReadOnlySpan<byte> source, Span<byte> destination)
-	{
-		if (securityStrength is 128)
-		{
-			Xof<Shake128Core>.HashData(source, destination);
-		}
-		else
-		{
-			Xof<Shake256Core>.HashData(source, destination);
-		}
-	}
-
-	private static byte[] ReadIncrementally(int securityStrength, byte[] source, int outputLength)
-	{
-		using IDisposable xof = CreateXof(securityStrength, out Action<ReadOnlySpan<byte>> append, out Action<Span<byte>> read, out _, out _);
+		using Xof<T> xof = Xof<T>.Create();
 		byte[] output = new byte[outputLength];
 		uint state = (uint)source.Length;
 
@@ -223,7 +204,7 @@ public class ShakeTest
 		{
 			state = state * 1664525U + 1013904223U;
 			int length = Math.Min((int)(state % 300U), source.Length - offset);
-			append(source.AsSpan(offset, length));
+			xof.Append(source.AsSpan(offset, length));
 			offset += length;
 		}
 
@@ -231,27 +212,27 @@ public class ShakeTest
 		{
 			state = state * 1664525U + 1013904223U;
 			int length = Math.Min((int)(state % 300U), outputLength - offset);
-			read(output.AsSpan(offset, length));
+			xof.Read(output.AsSpan(offset, length));
 			offset += length;
 		}
 
 		return output;
 	}
 
-	private static void SkipUnlessPlatformSupports(int securityStrength)
+	private static void SkipUnlessPlatformSupports()
 	{
-		if (!(securityStrength is 128 ? Shake128.IsSupported : Shake256.IsSupported))
+		if (!(IsShake128 ? Shake128.IsSupported : Shake256.IsSupported))
 		{
-			Skip.Test($"The platform lacks SHAKE{securityStrength}.");
+			Skip.Test($"The platform lacks {PlatformName}.");
 		}
 	}
 
 	// Reading in pieces needs EVP_DigestSqueeze, which OpenSSL added in 3.3.
 	// With an older OpenSSL, Read throws PlatformNotSupportedException.
-	private static void SkipUnlessPlatformReads(int securityStrength)
+	private static void SkipUnlessPlatformReads()
 	{
-		SkipUnlessPlatformSupports(securityStrength);
-		using IDisposable platform = CreatePlatform(securityStrength, out _, out Action<Span<byte>> read, out _, out _);
+		SkipUnlessPlatformSupports();
+		using IDisposable platform = CreatePlatform(out _, out Action<Span<byte>> read, out _, out _);
 
 		try
 		{
@@ -259,25 +240,13 @@ public class ShakeTest
 		}
 		catch (PlatformNotSupportedException)
 		{
-			Skip.Test($"The platform's SHAKE{securityStrength} cannot read in pieces.");
+			Skip.Test($"The platform's {PlatformName} cannot read in pieces.");
 		}
 	}
 
-	private static void PlatformHashData(int securityStrength, ReadOnlySpan<byte> source, Span<byte> destination)
+	private static IDisposable CreatePlatform(out Action<ReadOnlySpan<byte>> append, out Action<Span<byte>> read, out Action<Span<byte>> current, out Action<Span<byte>> final)
 	{
-		if (securityStrength is 128)
-		{
-			Shake128.HashData(source, destination);
-		}
-		else
-		{
-			Shake256.HashData(source, destination);
-		}
-	}
-
-	private static IDisposable CreatePlatform(int securityStrength, out Action<ReadOnlySpan<byte>> append, out Action<Span<byte>> read, out Action<Span<byte>> current, out Action<Span<byte>> final)
-	{
-		if (securityStrength is 128)
+		if (IsShake128)
 		{
 			Shake128 shake = new();
 			(append, read, current, final) = (shake.AppendData, shake.Read, shake.GetCurrentHash, shake.GetHashAndReset);
@@ -288,22 +257,6 @@ public class ShakeTest
 			Shake256 shake = new();
 			(append, read, current, final) = (shake.AppendData, shake.Read, shake.GetCurrentHash, shake.GetHashAndReset);
 			return shake;
-		}
-	}
-
-	private static IDisposable CreateXof(int securityStrength, out Action<ReadOnlySpan<byte>> append, out Action<Span<byte>> read, out Action<Span<byte>> current, out Action<Span<byte>> final)
-	{
-		if (securityStrength is 128)
-		{
-			Xof<Shake128Core> xof = Xof<Shake128Core>.Create();
-			(append, read, current, final) = (xof.Append, xof.Read, xof.GetCurrentHash, xof.GetHashAndReset);
-			return xof;
-		}
-		else
-		{
-			Xof<Shake256Core> xof = Xof<Shake256Core>.Create();
-			(append, read, current, final) = (xof.Append, xof.Read, xof.GetCurrentHash, xof.GetHashAndReset);
-			return xof;
 		}
 	}
 

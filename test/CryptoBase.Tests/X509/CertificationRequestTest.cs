@@ -4,9 +4,11 @@ using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.EdDsa;
+using CryptoBase.Signatures.MLDsa;
 using CryptoBase.SM2;
 using CryptoBase.Tests.Rsa;
 using CryptoBase.Tests.Signatures.Ecdsa;
+using CryptoBase.Tests.Signatures.MLDsa;
 using CryptoBase.X509;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
@@ -36,9 +38,11 @@ internal sealed class CertificationRequestTest
 		using ISignatureKey key = type.GenerateKey();
 		byte[] name = Name("CN=Request, O=CryptoBase");
 		byte[] subjectAlternativeName = SubjectAlternativeName("request.example").RawData;
-		CertificationRequestBuilder builder = new(name);
-		builder.Extensions.Add(new CertificateExtension(SubjectAlternativeNameOid, false, subjectAlternativeName));
-		builder.Extensions.Add(new CertificateExtension(BasicConstraintsOid, true, [0x30, 0x00]));
+		CertificationRequestBuilder builder = new(name)
+		{
+			Extensions = { new CertificateExtension(SubjectAlternativeNameOid, false, subjectAlternativeName), TestPki.BasicConstraints(false) }
+		};
+		(string Oid, bool Critical, string Value)[] expected = [(SubjectAlternativeNameOid, false, Convert.ToHexString(subjectAlternativeName)), (BasicConstraintsOid, true, "3000")];
 
 		CertificationRequest request = builder.Create(key, algorithm);
 		CertificationRequest decoded = CertificationRequest.Decode(request.Encoded.Span);
@@ -52,14 +56,14 @@ internal sealed class CertificationRequestTest
 			await Assert.That(decoded.Subject).IsEquivalentTo(name, CollectionOrdering.Matching);
 			await Assert.That(decoded.PublicKeyInfo.Encoded).IsEquivalentTo(ExportSubjectPublicKeyInfo(key), CollectionOrdering.Matching);
 			await Assert.That(decoded.SignatureAlgorithm.Encoded).IsEquivalentTo(AlgorithmIdentifier.FromSignatureAlgorithm(algorithm).Encoded.ToArray(), CollectionOrdering.Matching);
-			await Assert.That(decoded.RequestedExtensions.Select(static extension => (extension.Oid, extension.Critical, Convert.ToHexString(extension.Value.Span)))).IsEquivalentTo([(SubjectAlternativeNameOid, false, Convert.ToHexString(subjectAlternativeName)), (BasicConstraintsOid, true, "3000")], CollectionOrdering.Matching);
+			await Assert.That(decoded.RequestedExtensions.Select(static extension => (extension.Oid, extension.Critical, Convert.ToHexString(extension.Value.Span)))).IsEquivalentTo(expected, CollectionOrdering.Matching);
 			await Assert.That(decoded.VerifySignature(key)).IsTrue();
 			await Assert.That(decoded.VerifySignature(publicKey)).IsTrue();
 			await Assert.That(key.Verify(algorithm, decoded.CertificationRequestInfo.Span, decoded.Signature.Span)).IsTrue();
 			await Assert.That(CertificationRequest.Decode(FlipSignature(decoded)).VerifySignature(publicKey)).IsFalse();
 			await Assert.That(loaded.SubjectName.RawData).IsEquivalentTo(name, CollectionOrdering.Matching);
 			await Assert.That(loaded.PublicKey.ExportSubjectPublicKeyInfo()).IsEquivalentTo(decoded.PublicKeyInfo.Encoded.ToArray(), CollectionOrdering.Matching);
-			await Assert.That(loaded.CertificateExtensions.Select(static extension => (extension.Oid?.Value ?? "", extension.Critical, Convert.ToHexString(extension.RawData)))).IsEquivalentTo([(SubjectAlternativeNameOid, false, Convert.ToHexString(subjectAlternativeName)), (BasicConstraintsOid, true, "3000")], CollectionOrdering.Matching);
+			await Assert.That(loaded.CertificateExtensions.Select(static extension => (extension.Oid?.Value ?? "", extension.Critical, Convert.ToHexString(extension.RawData)))).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		}
 	}
 
@@ -81,29 +85,23 @@ internal sealed class CertificationRequestTest
 
 	public static IEnumerable<Func<(KeyType Type, SignatureAlgorithm Algorithm)>> BclVerifiedAlgorithms()
 	{
-		foreach (KeyType type in KeyTypes)
-		{
-			foreach (SignatureAlgorithm algorithm in type.Algorithms)
-			{
-				if (BclVerifies(algorithm))
-				{
-					yield return () => (type, algorithm);
-				}
-			}
-		}
+		return CertificateBuilderTest.SigningCases().Where(static test => BclVerifies(test().Algorithm));
 	}
 
 	[Test]
-	[MatrixDataSource]
-	public async Task DecodesBclEcdsaRequests([Matrix(256, 384, 521)] int curveBits, [Matrix(SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.EcdsaSha384, SignatureAlgorithm.EcdsaSha512)] SignatureAlgorithm algorithm)
+	[GenerateGenericTest(typeof(EcdsaP256))]
+	[GenerateGenericTest(typeof(EcdsaP384))]
+	[GenerateGenericTest(typeof(EcdsaP521))]
+	[MethodDataSource(typeof(EcdsaTestUtils), nameof(EcdsaTestUtils.Algorithms))]
+	public async Task DecodesBclEcdsaRequests<T>(SignatureAlgorithm algorithm) where T : class, IEcdsa<T>
 	{
-		using ECDsa key = ECDsa.Create(EcdsaCurve(curveBits).Curve);
+		using ECDsa key = ECDsa.Create(EcdsaCurve<T>());
 
 		await AssertDecodesBclRequest(new CertificateRequest("CN=Platform ECDSA", key, EcdsaTestUtils.HashName(algorithm)), algorithm);
 	}
 
 	[Test]
-	[MethodDataSource(nameof(RsaAlgorithmCases))]
+	[MethodDataSource(typeof(RsaTestUtils), nameof(RsaTestUtils.Algorithms))]
 	public async Task DecodesBclRsaRequests(SignatureAlgorithm algorithm)
 	{
 		using RSA key = RsaTestUtils.CreateBclKey();
@@ -113,33 +111,26 @@ internal sealed class CertificationRequestTest
 	}
 
 	[Test]
-	[Arguments(SignatureAlgorithm.MLDsa44)]
-	[Arguments(SignatureAlgorithm.MLDsa65)]
-	[Arguments(SignatureAlgorithm.MLDsa87)]
-	public async Task DecodesBclMLDsaRequests(SignatureAlgorithm algorithm)
+	[GenerateGenericTest(typeof(MLDsa44))]
+	[GenerateGenericTest(typeof(MLDsa65))]
+	[GenerateGenericTest(typeof(MLDsa87))]
+	public async Task DecodesBclMLDsaRequests<T>() where T : class, IMLDsa<T>
 	{
-		Skip.Unless(BclMLDsa.IsSupported, "The platform does not support ML-DSA.");
+		MLDsaTestUtils.SkipUnlessSupported();
+		using BclMLDsa key = BclMLDsa.GenerateKey(MLDsaTestUtils.BclAlgorithm<T>());
 
-		MLDsaAlgorithm bclAlgorithm = algorithm switch
-		{
-			SignatureAlgorithm.MLDsa44 => MLDsaAlgorithm.MLDsa44,
-			SignatureAlgorithm.MLDsa65 => MLDsaAlgorithm.MLDsa65,
-			_ => MLDsaAlgorithm.MLDsa87
-		};
-		using BclMLDsa key = BclMLDsa.GenerateKey(bclAlgorithm);
-
-		await AssertDecodesBclRequest(new CertificateRequest("CN=Platform ML-DSA", key), algorithm);
+		await AssertDecodesBclRequest(new CertificateRequest("CN=Platform ML-DSA", key), AlgorithmsOf<T>()[0]);
 	}
 
 	// The platform has no Ed25519, Ed448 or SM2, so it builds the request around a signature of the CryptoBase key through a signature generator.
 	[Test]
-	[Arguments(typeof(Ed25519), SignatureAlgorithm.Ed25519)]
-	[Arguments(typeof(Ed448), SignatureAlgorithm.Ed448)]
-	[Arguments(typeof(SM2Key), SignatureAlgorithm.SM2SM3)]
-	public async Task DecodesRequestsThatTheBclBuildsAroundAGenerator(Type keyType, SignatureAlgorithm algorithm)
+	[GenerateGenericTest(typeof(Ed25519))]
+	[GenerateGenericTest(typeof(Ed448))]
+	[GenerateGenericTest(typeof(SM2Key))]
+	public async Task DecodesRequestsThatTheBclBuildsAroundAGenerator<T>() where T : class, ISignatureKey<T>
 	{
-		using ISignatureKey key = KeyTypes.First(type => type.Type == keyType).GenerateKey();
-		KeySignatureGenerator generator = new(key, algorithm);
+		using T key = GenerateKey<T>();
+		KeySignatureGenerator generator = new(key, AlgorithmsOf<T>()[0]);
 		CertificateRequest request = new(new X500DistinguishedName("CN=Generator"), generator.PublicKey, HashAlgorithmName.SHA256);
 		request.CertificateExtensions.Add(SubjectAlternativeName("bcl.example"));
 
@@ -175,7 +166,7 @@ internal sealed class CertificationRequestTest
 			await Assert.That(multiple.RequestedExtensions).IsEmpty();
 			await Assert.That(both.RequestedExtensions.Select(static extension => extension.Oid)).IsEquivalentTo([BasicConstraintsOid], CollectionOrdering.Matching);
 			await Assert.That(noSubject.Subject).IsEquivalentTo(Sequence(), CollectionOrdering.Matching);
-			await Assert.That(trailingKeyUsageBits.RequestedExtensions.Count).IsEqualTo(1);
+			await Assert.That(trailingKeyUsageBits.RequestedExtensions).HasSingleItem();
 		}
 	}
 
@@ -193,7 +184,7 @@ internal sealed class CertificationRequestTest
 			("empty", []),
 			("truncated", encoded.AsSpan(0, encoded.Length - 1).ToArray()),
 			("trailing garbage", [.. encoded, 0x00]),
-			("outer tag", Tlv(0x31, Contents(encoded))),
+			("outer tag", [0x31, .. encoded.AsSpan(1)]),
 			("redundant outer length byte", WithRedundantLengthByte(encoded)),
 			("field after the signature", Sequence(parts.Info(), parts.SignatureAlgorithm, parts.Signature, [0x05, 0x00])),
 			("field after the attributes", (parts with { AfterAttributes = [[0x05, 0x00]] }).Encode()),
@@ -262,8 +253,7 @@ internal sealed class CertificationRequestTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(decoded.Encoded).IsEquivalentTo(request.Encoded.ToArray(), CollectionOrdering.Matching);
-			await Assert.That(() => CertificationRequest.DecodePem(certificateBlock + otherRequest)).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => CertificationRequest.DecodePem(certificateBlock + otherRequest)).Throws<ArgumentException>().WithMessageContaining("The text holds no CERTIFICATE REQUEST block.");
+			await Assert.That(() => CertificationRequest.DecodePem(certificateBlock + otherRequest)).Throws<ArgumentException>().WithParameterName("source").And.WithMessageContaining("The text holds no CERTIFICATE REQUEST block.");
 			await Assert.That(() => CertificationRequest.DecodePem(invalid)).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
@@ -291,13 +281,12 @@ internal sealed class CertificationRequestTest
 		using EcdsaP256 other = EcdsaP256.GenerateKey();
 		using Ed25519 ed25519 = Ed25519.GenerateKey();
 		RequestParts parts = new() { SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key) };
-		byte[] signature = Sign(key, SignatureAlgorithm.EcdsaSha256, parts.Info());
-		byte[] signed = (parts with { Signature = BitString(signature) }).Encode();
+		RequestParts signed = parts with { Signature = Tlv(0x03, [0x00], Sign(key, SignatureAlgorithm.EcdsaSha256, parts.Info())) };
 
-		CertificationRequest valid = CertificationRequest.Decode(signed);
-		CertificationRequest wrongHash = CertificationRequest.Decode((parts with { SignatureAlgorithm = AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.EcdsaSha384).Encoded.ToArray(), Signature = BitString(signature) }).Encode());
-		CertificationRequest unknown = CertificationRequest.Decode((parts with { SignatureAlgorithm = Sequence(Oid("1.2.3.4")), Signature = BitString(signature) }).Encode());
-		CertificationRequest wrongParameters = CertificationRequest.Decode((parts with { SignatureAlgorithm = Sequence(Oid("1.2.840.10045.4.3.2"), [0x05, 0x00]), Signature = BitString(signature) }).Encode());
+		CertificationRequest valid = CertificationRequest.Decode(signed.Encode());
+		CertificationRequest wrongHash = CertificationRequest.Decode((signed with { SignatureAlgorithm = AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.EcdsaSha384).Encoded.ToArray() }).Encode());
+		CertificationRequest unknown = CertificationRequest.Decode((signed with { SignatureAlgorithm = Sequence(Oid("1.2.3.4")) }).Encode());
+		CertificationRequest wrongParameters = CertificationRequest.Decode((signed with { SignatureAlgorithm = Sequence(Oid("1.2.840.10045.4.3.2"), [0x05, 0x00]) }).Encode());
 
 		using (Assert.Multiple())
 		{
@@ -373,13 +362,9 @@ internal sealed class CertificationRequestTest
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
 		using EcdsaP256 publicOnly = EcdsaP256.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(key));
 		CertificationRequestBuilder builder = new(Name("CN=Invalid"));
-		CertificationRequestBuilder duplicate = new(Name("CN=Duplicate"));
-		duplicate.Extensions.Add(new CertificateExtension(BasicConstraintsOid, false, [0x30, 0x00]));
-		duplicate.Extensions.Add(new CertificateExtension(BasicConstraintsOid, false, [0x30, 0x00]));
-		CertificationRequestBuilder withNull = new(Name("CN=Null"));
-		withNull.Extensions.Add(null!);
-		CertificationRequestBuilder notDer = new(Name("CN=Key usage"));
-		notDer.Extensions.Add(new CertificateExtension(KeyUsageOid, true, [0x03, 0x02, 0x00, 0x80]));
+		CertificationRequestBuilder duplicate = new(Name("CN=Duplicate")) { Extensions = { TestPki.BasicConstraints(false, critical: false), TestPki.BasicConstraints(false, critical: false) } };
+		CertificationRequestBuilder withNull = new(Name("CN=Null")) { Extensions = { null! } };
+		CertificationRequestBuilder notDer = new(Name("CN=Key usage")) { Extensions = { new CertificateExtension(KeyUsageOid, true, [0x03, 0x02, 0x00, 0x80]) } };
 
 		using (Assert.Multiple())
 		{
@@ -390,14 +375,6 @@ internal sealed class CertificationRequestTest
 			await Assert.That(() => duplicate.Create(key, SignatureAlgorithm.EcdsaSha256)).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => withNull.Create(key, SignatureAlgorithm.EcdsaSha256)).ThrowsExactly<InvalidOperationException>();
 			await Assert.That(() => notDer.Create(key, SignatureAlgorithm.EcdsaSha256)).ThrowsExactly<InvalidOperationException>();
-		}
-	}
-
-	public static IEnumerable<Func<SignatureAlgorithm>> RsaAlgorithmCases()
-	{
-		foreach (SignatureAlgorithm algorithm in RsaTestUtils.Algorithms)
-		{
-			yield return () => algorithm;
 		}
 	}
 
@@ -422,7 +399,7 @@ internal sealed class CertificationRequestTest
 			await Assert.That(CertificationRequest.Decode(FlipSignature(decoded)).VerifySignature(publicKey)).IsFalse();
 			await Assert.That(decoded.Subject).IsEquivalentTo(request.SubjectName.RawData, CollectionOrdering.Matching);
 			await Assert.That(decoded.RequestedExtensions.Select(static extension => (extension.Oid, extension.Critical, Convert.ToHexString(extension.Value.Span)))).IsEquivalentTo([(SubjectAlternativeNameOid, false, Convert.ToHexString(subjectAlternativeName)), (BasicConstraintsOid, true, "3000")], CollectionOrdering.Matching);
-			await Assert.That(decoded.Encoded.Span.IndexOf(password) >= 0).IsTrue();
+			await Assert.That(decoded.Encoded.Span.IndexOf(password)).IsGreaterThanOrEqualTo(0);
 		}
 	}
 
@@ -442,11 +419,6 @@ internal sealed class CertificationRequestTest
 		byte[] encoded = request.Encoded.ToArray();
 		encoded[^1] ^= 1;
 		return encoded;
-	}
-
-	private static byte[] BitString(byte[] value)
-	{
-		return Tlv(0x03, [0x00], value);
 	}
 
 	private static byte[] Attribute(string oid, params byte[][] values)
@@ -482,7 +454,7 @@ internal sealed class CertificationRequestTest
 
 		public byte[] Subject { get; init; } = Name("CN=Request");
 
-		public byte[] SubjectPublicKeyInfo { get; init; } = DefaultSubjectPublicKeyInfo;
+		public byte[] SubjectPublicKeyInfo { get; init; } = LeafPublicKey;
 
 		public byte[] Attributes { get; init; } = Tlv(0xA0);
 
@@ -492,8 +464,6 @@ internal sealed class CertificationRequestTest
 
 		public byte[] Signature { get; init; } = [0x03, 0x03, 0x00, 0x01, 0x02];
 
-		private static byte[] DefaultSubjectPublicKeyInfo { get; } = CreateSubjectPublicKeyInfo();
-
 		public byte[] Info()
 		{
 			return Sequence([Version, Subject, SubjectPublicKeyInfo, Attributes, .. AfterAttributes]);
@@ -502,12 +472,6 @@ internal sealed class CertificationRequestTest
 		public byte[] Encode()
 		{
 			return Sequence(Info(), SignatureAlgorithm, Signature);
-		}
-
-		private static byte[] CreateSubjectPublicKeyInfo()
-		{
-			using EcdsaP256 key = EcdsaP256.GenerateKey();
-			return ExportSubjectPublicKeyInfo(key);
 		}
 	}
 

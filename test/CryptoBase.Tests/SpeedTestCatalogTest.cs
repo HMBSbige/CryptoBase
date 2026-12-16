@@ -49,8 +49,8 @@ public class SpeedTestCatalogTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(Excluded.Keys.Where(cataloged.Contains)).IsEmpty();
-			await Assert.That(Excluded.Keys.Where(type => !libraryTypes.Contains(type))).IsEmpty();
+			await Assert.That(cataloged).DoesNotOverlap(Excluded.Keys);
+			await Assert.That(libraryTypes).IsSupersetOf(Excluded.Keys);
 		}
 	}
 

@@ -59,8 +59,6 @@ public class ECVariableTimeGroupTest
 		await Assert.That(failures).IsEmpty();
 	}
 
-	private static readonly int[] Widths = [2, 3, 4, 5, 6, 7, 8];
-
 	public enum PointKind
 	{
 		Generator,
@@ -317,24 +315,21 @@ public class ECVariableTimeGroupTest
 
 	// The table path recodes each part of u2 from the bits of that part alone.
 	[Test]
-	[MethodDataSource(typeof(CurveCase), nameof(CurveCase.Curves))]
-	public async Task RecodeGivesTheNaf(CurveCase curve)
+	[MatrixDataSource]
+	public async Task RecodeGivesTheNaf([MatrixMethod<CurveCase>(nameof(CurveCase.Curves))] CurveCase curve, [MatrixRange<int>(2, 8)] int width)
 	{
 		int length = curve.PointTablePartLength;
 		List<string> failures = [];
 
-		foreach (int width in Widths)
+		foreach (BigInteger scalar in RecodeScalars(curve, width))
 		{
-			foreach (BigInteger scalar in RecodeScalars(curve, width))
-			{
-				int top = curve.RecodeVariableTime(scalar, width, out int[] digits);
-				CheckNaf(failures, $"w = {width}, {scalar:X}", scalar, width, curve.ScalarBitLength, top, digits);
+			int top = curve.RecodeVariableTime(scalar, width, out int[] digits);
+			CheckNaf(failures, $"{scalar:X}", scalar, width, curve.ScalarBitLength, top, digits);
 
-				for (int start = 0; start < curve.ScalarBitLength; start += length)
-				{
-					top = curve.RecodeVariableTime(scalar, start, length, width, out digits);
-					CheckNaf(failures, $"w = {width}, {scalar:X} from bit {start}", scalar >> start & (BigInteger.One << length) - 1, width, length, top, digits);
-				}
+			for (int start = 0; start < curve.ScalarBitLength; start += length)
+			{
+				top = curve.RecodeVariableTime(scalar, start, length, width, out digits);
+				CheckNaf(failures, $"{scalar:X} from bit {start}", scalar >> start & (BigInteger.One << length) - 1, width, length, top, digits);
 			}
 		}
 

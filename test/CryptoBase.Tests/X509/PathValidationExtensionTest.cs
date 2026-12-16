@@ -144,7 +144,7 @@ public class PathValidationExtensionTest
 		{
 			await Assert.That(decoded?.Purposes).IsEquivalentTo(expected.EnhancedKeyUsages.Cast<Oid>().Select(static oid => oid.Value ?? ""), CollectionOrdering.Matching);
 			await Assert.That(decoded?.Contains(ClientAuthenticationOid)).IsTrue();
-			await Assert.That(decoded?.Contains("1.3.6.1.5.5.7.3.3")).IsFalse();
+			await Assert.That(decoded?.Contains(CodeSigningOid)).IsFalse();
 		}
 	}
 

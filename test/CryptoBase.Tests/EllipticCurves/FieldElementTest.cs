@@ -3,13 +3,13 @@ using static CryptoBase.Tests.EllipticCurves.ECTestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
-public class FieldElementTest
+[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
+public class FieldElementTest(ModulusCase modulus)
 {
 	private const int RandomCount = 128;
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task AddMatchesBigInteger(ModulusCase modulus)
+	public async Task AddMatchesBigInteger()
 	{
 		BigInteger m = modulus.Modulus;
 		List<string> failures = [];
@@ -24,8 +24,7 @@ public class FieldElementTest
 
 	// A difference below 0 borrows out of the top limb and takes m back.
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task SubtractMatchesBigInteger(ModulusCase modulus)
+	public async Task SubtractMatchesBigInteger()
 	{
 		BigInteger m = modulus.Modulus;
 		List<string> failures = [];
@@ -39,8 +38,7 @@ public class FieldElementTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task MultiplyMatchesBigInteger(ModulusCase modulus)
+	public async Task MultiplyMatchesBigInteger()
 	{
 		BigInteger m = modulus.Modulus;
 		BigInteger rInverse = RInverse(modulus);
@@ -58,8 +56,7 @@ public class FieldElementTest
 	// Where 2m > R, random operands must reach both u below m and u of R or more, which carries out of the top limb.
 	// u in [m, R) is rare for them, so the next test builds operands that give it.
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task MultiplyTakesBothSidesOfTheFinalSubtraction(ModulusCase modulus)
+	public async Task MultiplyTakesBothSidesOfTheFinalSubtraction()
 	{
 		BigInteger m = modulus.Modulus;
 		BigInteger r = modulus.R;
@@ -92,8 +89,7 @@ public class FieldElementTest
 	// A Reduce of Montgomery rounds adds Q·m for a Q below R, so x·y + Q·m = u·R.
 	// For u in [m, R) and a y, x = u·R·y⁻¹ mod m makes x·y ≡ u·R mod m, and then Q = (u·R − x·y) / m, which is below R if x·y > (u − m)·R.
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task MultiplySubtractsTheModulusFromAProductThatDoesNotCarry(ModulusCase modulus)
+	public async Task MultiplySubtractsTheModulusFromAProductThatDoesNotCarry()
 	{
 		BigInteger m = modulus.Modulus;
 		BigInteger r = modulus.R;
@@ -127,8 +123,7 @@ public class FieldElementTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task MontgomeryFormRoundTrips(ModulusCase modulus)
+	public async Task MontgomeryFormRoundTrips()
 	{
 		BigInteger m = modulus.Modulus;
 		BigInteger r = modulus.R;
@@ -146,40 +141,26 @@ public class FieldElementTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task InvertGivesTheInverseInMontgomeryForm(ModulusCase modulus)
+	public async Task InvertGivesTheInverseInMontgomeryForm()
 	{
 		await Assert.That(InversionFailures(modulus, modulus.Invert)).IsEmpty();
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task InvertVariableTimeGivesTheInverseInMontgomeryForm(ModulusCase modulus)
+	public async Task InvertVariableTimeGivesTheInverseInMontgomeryForm()
 	{
 		await Assert.That(InversionFailures(modulus, modulus.InvertVariableTime)).IsEmpty();
 	}
 
 	// Some boundary values differ from zero in a single limb.
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task IsZeroComparesEveryLimb(ModulusCase modulus)
+	public async Task IsZeroComparesEveryLimb()
 	{
-		List<string> failures = [];
-
-		foreach (BigInteger value in modulus.BoundaryValues())
-		{
-			if (modulus.IsZero(value) != Mask(value.IsZero))
-			{
-				failures.Add($"IsZero({value:X})");
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
+		await Assert.That(modulus.BoundaryValues()).All(value => modulus.IsZero(value) == (value.IsZero ? ulong.MaxValue : 0));
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task TryImportAcceptsExactlyTheValuesBelowTheModulus(ModulusCase modulus)
+	public async Task TryImportAcceptsExactlyTheValuesBelowTheModulus()
 	{
 		BigInteger m = modulus.Modulus;
 		BigInteger limit = BigInteger.One << 8 * modulus.ByteLength;
@@ -218,8 +199,7 @@ public class FieldElementTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task ImportReducedReducesEveryValueOfTheEncodingLength(ModulusCase modulus)
+	public async Task ImportReducedReducesEveryValueOfTheEncodingLength()
 	{
 		BigInteger m = modulus.Modulus;
 		BigInteger power = BigInteger.One << modulus.BitLength;
@@ -245,25 +225,13 @@ public class FieldElementTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task ExportWritesTheBigEndianEncoding(ModulusCase modulus)
+	public async Task ExportWritesTheBigEndianEncoding()
 	{
-		List<string> failures = [];
-
-		foreach (BigInteger value in Values(modulus, 14))
-		{
-			if (!modulus.Export(value).AsSpan().SequenceEqual(modulus.Encode(value)))
-			{
-				failures.Add($"{value:X}");
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
+		await Assert.That(Values(modulus, 14)).All(value => modulus.Export(value).AsSpan().SequenceEqual(modulus.Encode(value)));
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task ResultMayOverwriteAnInput(ModulusCase modulus)
+	public async Task ResultMayOverwriteAnInput()
 	{
 		List<string> failures = [];
 		Random random = new(15);
@@ -337,11 +305,6 @@ public class FieldElementTest
 		{
 			failures.Add($"{operation} gave {actual:X}, expected {expected:X}");
 		}
-	}
-
-	private static ulong Mask(bool condition)
-	{
-		return condition ? ulong.MaxValue : 0;
 	}
 
 	private static BigInteger RInverse(ModulusCase modulus)

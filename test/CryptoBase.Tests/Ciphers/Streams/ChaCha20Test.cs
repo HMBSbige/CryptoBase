@@ -6,24 +6,18 @@ namespace CryptoBase.Tests.Ciphers.Streams;
 
 public class ChaCha20Test
 {
+	private const string Rfc8439Key = "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F";
+
 	[Test]
-	[Arguments
-	(
-		"000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F",
-		"000000000000004A00000000",
-		1u,
-		"4C616469657320616E642047656E746C656D656E206F662074686520636C617373206F66202739393A204966204920636F756C64206F6666657220796F75206F6E6C79206F6E652074697020666F7220746865206675747572652C2073756E73637265656E20776F756C642062652069742E",
-		"6E2E359A2568F98041BA0728DD0D6981E97E7AEC1D4360C20A27AFCCFD9FAE0BF91B65C5524733AB8F593DABCD62B3571639D624E65152AB8F530C359F0861D807CA0DBF500D6A6156A38E088A22B65E52BC514D16CCF806818CE91AB77937365AF90BBF74A35BE6B40B8EEDF2785E42874D"
-	)]
-	public async Task Rfc8439EncryptionVectorAndCounterRewind(string keyHex, string nonceHex, uint counter, string plaintextHex, string expectedHex)
+	public async Task Rfc8439EncryptionVectorAndCounterRewind()
 	{
-		byte[] key = Convert.FromHexString(keyHex);
-		byte[] nonce = Convert.FromHexString(nonceHex);
-		byte[] plaintext = Convert.FromHexString(plaintextHex);
-		byte[] expected = Convert.FromHexString(expectedHex);
+		byte[] key = Convert.FromHexString(Rfc8439Key);
+		byte[] nonce = Convert.FromHexString("000000000000004A00000000");
+		byte[] plaintext = Convert.FromHexString("4C616469657320616E642047656E746C656D656E206F662074686520636C617373206F66202739393A204966204920636F756C64206F6666657220796F75206F6E6C79206F6E652074697020666F7220746865206675747572652C2073756E73637265656E20776F756C642062652069742E");
+		byte[] expected = Convert.FromHexString("6E2E359A2568F98041BA0728DD0D6981E97E7AEC1D4360C20A27AFCCFD9FAE0BF91B65C5524733AB8F593DABCD62B3571639D624E65152AB8F530C359F0861D807CA0DBF500D6A6156A38E088A22B65E52BC514D16CCF806818CE91AB77937365AF90BBF74A35BE6B40B8EEDF2785E42874D");
 		byte[] actual = new byte[plaintext.Length];
 		using ChaCha20Cipher crypto = new(key, nonce);
-		crypto.SetCounter(counter);
+		crypto.SetCounter(1);
 
 		crypto.Xor(plaintext, actual);
 
@@ -37,20 +31,13 @@ public class ChaCha20Test
 	}
 
 	[Test]
-	[Arguments
-	(
-		"000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F",
-		"000000090000004A00000000",
-		1u,
-		"10F1E7E4D13B5915500FDD1FA32071C4C7D1F4C733C068030422AA9AC3D46C4ED2826446079FAA0914C2D705D98B02A2B5129CD1DE164EB9CBD083E8A2503C4E"
-	)]
-	public async Task GenerateBlockMatchesRfc8439BlockFunctionVector(string keyHex, string nonceHex, uint counter, string expectedHex)
+	public async Task GenerateBlockMatchesRfc8439BlockFunctionVector()
 	{
 		byte[] actual = new byte[ChaCha20Cipher.BlockSize];
 
-		ChaCha20Cipher.GenerateBlock(Convert.FromHexString(keyHex), Convert.FromHexString(nonceHex), counter, actual);
+		ChaCha20Cipher.GenerateBlock(Convert.FromHexString(Rfc8439Key), Convert.FromHexString("000000090000004A00000000"), 1, actual);
 
-		await Assert.That(actual).IsEquivalentTo(Convert.FromHexString(expectedHex), CollectionOrdering.Matching);
+		await Assert.That(actual).IsEquivalentTo(Convert.FromHexString("10F1E7E4D13B5915500FDD1FA32071C4C7D1F4C733C068030422AA9AC3D46C4ED2826446079FAA0914C2D705D98B02A2B5129CD1DE164EB9CBD083E8A2503C4E"), CollectionOrdering.Matching);
 	}
 
 	[Test]
@@ -66,12 +53,8 @@ public class ChaCha20Test
 	}
 
 	[Test]
-	[Arguments(0u)]
-	[Arguments(1u)]
-	[Arguments(0x5CD55C5Eu)]
-	[Arguments(uint.MaxValue - 1)]
-	[Arguments(uint.MaxValue)]
-	public async Task GenerateBlockMatchesStreamKeystreamAtCounter(uint counter)
+	[MatrixDataSource]
+	public async Task GenerateBlockMatchesStreamKeystreamAtCounter([Matrix<uint>(0, 1, 0x5CD55C5E, uint.MaxValue - 1, uint.MaxValue)] uint counter)
 	{
 		byte[] key = CreateDeterministicSource(ChaCha20Cipher.KeySize);
 		byte[] nonce = CreateDeterministicSource(ChaCha20Cipher.IVSize);

@@ -66,8 +66,18 @@ internal sealed class ProbablePrimeTest
 
 	public static IEnumerable<int> Lengths()
 	{
-		yield return 1024;
-		yield return 1536;
+		return Values.Keys;
+	}
+
+	[Test]
+	[Arguments(1024, 5)]
+	[Arguments(1028, 5)]
+	[Arguments(1536, 4)]
+	[Arguments(2048, 4)]
+	[Arguments(8192, 4)]
+	public async Task RoundsFollowTableB1(int bits, int expected)
+	{
+		await Assert.That(GetRounds(bits)).IsEqualTo(expected);
 	}
 
 	// Each script: its candidates as (index into the primes, or −1 − index into the composites, what becomes of it before Miller-Rabin), the limit of failures, and the prime expected, or −1 for FAILURE.
@@ -121,13 +131,10 @@ internal sealed class ProbablePrimeTest
 
 		using Search search = new(limbs, bits, Source);
 
-		if (expected < 0)
+		await Assert.That(search.Find(result, default, limit)).IsEqualTo(expected >= 0);
+
+		if (expected >= 0)
 		{
-			await Assert.That(search.Find(result, default, limit)).IsFalse();
-		}
-		else
-		{
-			await Assert.That(search.Find(result, default, limit)).IsTrue();
 			await Assert.That(ToBigInteger(result)).IsEqualTo(primes[expected]);
 		}
 	}
@@ -219,11 +226,8 @@ internal sealed class ProbablePrimeTest
 	// The next run searches p anew, and the search of q takes the p of its own run.
 	// After the fourth, Generate throws, with p and q zero.
 	[Test]
-	[Arguments(0)]
-	[Arguments(1)]
-	[Arguments(3)]
-	[Arguments(4)]
-	public async Task GenerateRunsAgainFromTheStart(int failingRuns)
+	[MatrixDataSource]
+	public async Task GenerateRunsAgainFromTheStart([Matrix(0, 1, 3, 4)] int failingRuns)
 	{
 		const int nlen = 2048;
 		(BigInteger[] primes, _) = Values[nlen / 2];

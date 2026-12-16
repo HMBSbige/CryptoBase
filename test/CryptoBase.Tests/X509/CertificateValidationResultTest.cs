@@ -128,9 +128,9 @@ public class CertificateValidationResultTest
 		Certificate root = SelfSignedP256();
 		CertificateValidationContext context = new([leaf], CertificateUsage.ServerAuthentication);
 
-		CertificateValidationResult untrusted = await new AnyRootValidator(new FixedValidator(CertificateValidationResult.Create([CertificateValidationError.UntrustedRoot], [leaf, root], CertificatePathEnd.UntrustedRoot))).ValidateAsync(context);
-		CertificateValidationResult expired = await new AnyRootValidator(new FixedValidator(CertificateValidationResult.Create([CertificateValidationError.UntrustedRoot, CertificateValidationError.Expired], [leaf, root], CertificatePathEnd.UntrustedRoot))).ValidateAsync(context);
-		CertificateValidationResult partial = await new AnyRootValidator(new FixedValidator(CertificateValidationResult.Create([CertificateValidationError.UntrustedRoot], [leaf], CertificatePathEnd.MissingIssuer))).ValidateAsync(context);
+		CertificateValidationResult untrusted = await Validate([CertificateValidationError.UntrustedRoot], [leaf, root], CertificatePathEnd.UntrustedRoot);
+		CertificateValidationResult expired = await Validate([CertificateValidationError.UntrustedRoot, CertificateValidationError.Expired], [leaf, root], CertificatePathEnd.UntrustedRoot);
+		CertificateValidationResult partial = await Validate([CertificateValidationError.UntrustedRoot], [leaf], CertificatePathEnd.MissingIssuer);
 
 		using (Assert.Multiple())
 		{
@@ -140,6 +140,12 @@ public class CertificateValidationResultTest
 			await Assert.That(expired.Errors).IsEquivalentTo([CertificateValidationError.Expired], CollectionOrdering.Matching);
 			await Assert.That(partial.Errors).IsEquivalentTo([CertificateValidationError.UntrustedRoot], CollectionOrdering.Matching);
 			await Assert.That(partial.PathEnd).IsEqualTo(CertificatePathEnd.MissingIssuer);
+		}
+
+		ValueTask<CertificateValidationResult> Validate(CertificateValidationError[] errors, Certificate[] path, CertificatePathEnd end)
+		{
+			FixedValidator inner = new(CertificateValidationResult.Create(errors, path, end));
+			return new AnyRootValidator(inner).ValidateAsync(context);
 		}
 	}
 
@@ -199,6 +205,8 @@ public class CertificateValidationResultTest
 	{
 		Certificate certificate = SelfSignedP256();
 		CertificateValidationResult withPath = CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "message");
+		CertificateValidationResult same = CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "message");
+		CertificateValidationResult different = CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "other");
 
 		using (Assert.Multiple())
 		{
@@ -207,14 +215,14 @@ public class CertificateValidationResultTest
 			await Assert.That(CertificateValidationResult.Valid).IsEqualTo(CertificateValidationResult.Create([], [], CertificatePathEnd.None));
 			await Assert.That(default(CertificateValidationResult)).IsEqualTo(CertificateValidationResult.Invalid(CertificateValidationError.Unspecified));
 			await Assert.That(withPath).IsEqualTo(CertificateValidationResult.Create([CertificateValidationError.Expired, CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "message"));
-			await Assert.That(withPath).IsNotEqualTo(CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "other"));
+			await Assert.That(withPath).IsNotEqualTo(different);
 			await Assert.That(withPath).IsNotEqualTo(CertificateValidationResult.Create([CertificateValidationError.Expired], [SelfSignedP256()], CertificatePathEnd.TrustAnchor, "message"));
 			await Assert.That(withPath).IsNotEqualTo(CertificateValidationResult.Create([CertificateValidationError.Revoked], [certificate], CertificatePathEnd.TrustAnchor, "message"));
 			await Assert.That(CertificateValidationResult.Valid.Equals(null)).IsFalse();
-			await Assert.That(withPath == CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "message")).IsTrue();
-			await Assert.That(withPath != CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "message")).IsFalse();
-			await Assert.That(withPath == CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "other")).IsFalse();
-			await Assert.That(withPath != CertificateValidationResult.Create([CertificateValidationError.Expired], [certificate], CertificatePathEnd.TrustAnchor, "other")).IsTrue();
+			await Assert.That(withPath == same).IsTrue();
+			await Assert.That(withPath != same).IsFalse();
+			await Assert.That(withPath == different).IsFalse();
+			await Assert.That(withPath != different).IsTrue();
 		}
 	}
 

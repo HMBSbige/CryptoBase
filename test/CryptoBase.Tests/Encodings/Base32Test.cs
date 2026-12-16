@@ -38,19 +38,15 @@ public class Base32Test
 		OperationStatus encodeStatus = encoding.EncodeToChars(origin, encoded, out int bytesConsumed, out int charsWritten);
 		OperationStatus decodeStatus = encoding.DecodeFromChars(encoded, decoded, out int charsConsumed, out int bytesWritten);
 
-		await Assert.That(encodeStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(decodeStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(bytesConsumed).IsEqualTo(origin.Length);
-		await Assert.That(charsWritten).IsEqualTo(encoded.Length);
-		await Assert.That(charsConsumed).IsEqualTo(encoded.Length);
-		await Assert.That(bytesWritten).IsEqualTo(origin.Length);
+		await Assert.That((encodeStatus, bytesConsumed, charsWritten)).IsEqualTo((OperationStatus.Done, origin.Length, encoded.Length));
+		await Assert.That((decodeStatus, charsConsumed, bytesWritten)).IsEqualTo((OperationStatus.Done, encoded.Length, origin.Length));
 		await Assert.That(encoded).IsEquivalentTo(base32Expected, CollectionOrdering.Matching);
 		await Assert.That(decoded.AsMemory(0, bytesWritten)).IsEquivalentTo(origin, CollectionOrdering.Matching);
 	}
 
 	[Test]
 	[MatrixDataSource]
-	public async Task FourByteTailAcceptsEveryCanonicalTrailingValue([Matrix((byte)0x40, (byte)0x41, (byte)0x42, (byte)0x43)] byte lastByte, [Matrix] bool omitPadding)
+	public async Task FourByteTailAcceptsEveryCanonicalTrailingValue([Matrix<byte>(0x40, 0x41, 0x42, 0x43)] byte lastByte, [Matrix] bool omitPadding)
 	{
 		Base32Encoding encoding = Rfc4648Encoding(false, omitPadding);
 		byte[] source = [0, 0, 0, lastByte];
@@ -77,9 +73,8 @@ public class Base32Test
 		byte[] source = CreatePatternSource(length, length * 11);
 		char[] expected = EncodeReference(source, hex, omitPadding);
 		char[] actual = new char[encoding.GetEncodedLength(source.Length)];
-		await Assert.That(encoding.EncodeToChars(source, actual, out int encodeCharsConsumed, out int charsWritten)).IsEqualTo(OperationStatus.Done);
-		await Assert.That(encodeCharsConsumed).IsEqualTo(source.Length);
-		await Assert.That(charsWritten).IsEqualTo(expected.Length);
+		OperationStatus charStatus = encoding.EncodeToChars(source, actual, out int encodeCharsConsumed, out int charsWritten);
+		await Assert.That((charStatus, encodeCharsConsumed, charsWritten)).IsEqualTo((OperationStatus.Done, source.Length, expected.Length));
 		await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
 
 		byte[] decodedChars = new byte[source.Length + 1];
@@ -89,9 +84,8 @@ public class Base32Test
 		await AssertOutput(decodedChars, source, charsDecoded);
 
 		byte[] actualUtf8 = new byte[encoding.GetEncodedLength(source.Length)];
-		await Assert.That(encoding.EncodeToUtf8(source, actualUtf8, out int encodeUtf8Consumed, out int bytesWritten)).IsEqualTo(OperationStatus.Done);
-		await Assert.That(encodeUtf8Consumed).IsEqualTo(source.Length);
-		await Assert.That(bytesWritten).IsEqualTo(expected.Length);
+		OperationStatus utf8Status = encoding.EncodeToUtf8(source, actualUtf8, out int encodeUtf8Consumed, out int bytesWritten);
+		await Assert.That((utf8Status, encodeUtf8Consumed, bytesWritten)).IsEqualTo((OperationStatus.Done, source.Length, expected.Length));
 		byte[] expectedUtf8 = ToByteSymbols(expected);
 		await Assert.That(actualUtf8).IsEquivalentTo(expectedUtf8, CollectionOrdering.Matching);
 

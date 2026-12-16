@@ -1,5 +1,6 @@
 using CryptoBase.Abstractions;
 using CryptoBase.Abstractions.Ciphers;
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Reflection;
@@ -26,10 +27,7 @@ public static class TestUtils
 
 	public static byte[] Concat(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
 	{
-		byte[] result = new byte[first.Length + second.Length];
-		first.CopyTo(result);
-		second.CopyTo(result.AsSpan().Slice(first.Length));
-		return result;
+		return [.. first, .. second];
 	}
 
 	public static byte[] Flip(byte[] source, int index)
@@ -42,7 +40,7 @@ public static class TestUtils
 	// A reference counts as zero when it is null; MemoryMarshal.AsBytes would refuse a struct that holds one.
 	public static bool IsZero<T>(in T value) where T : struct
 	{
-		return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref Unsafe.AsRef(in value)), Unsafe.SizeOf<T>()).IndexOfAnyExcept((byte)0) < 0;
+		return !MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref Unsafe.AsRef(in value)), Unsafe.SizeOf<T>()).ContainsAnyExcept((byte)0);
 	}
 
 	public static void PrepareDestination(Span<byte> destination)
@@ -80,6 +78,11 @@ public static class TestUtils
 		{
 			Skip.Test($"{kernel} is not supported here.");
 		}
+	}
+
+	public static Type[] GenericTestTypes(MemberInfo test)
+	{
+		return [.. test.GetCustomAttributes<GenerateGenericTestAttribute>().Select(static attribute => attribute.TypeArguments.Single())];
 	}
 
 	// A generic type definition stands for every construction of it.
@@ -126,7 +129,9 @@ public static class TestUtils
 		}
 		else
 		{
-			byte[] lengthBytes = BitConverter.GetBytes(length).Reverse().SkipWhile(static value => value is 0).ToArray();
+			Span<byte> buffer = stackalloc byte[sizeof(int)];
+			BinaryPrimitives.WriteInt32BigEndian(buffer, length);
+			ReadOnlySpan<byte> lengthBytes = buffer.TrimStart((byte)0);
 			encoded.Add((byte)(0x80 | lengthBytes.Length));
 			encoded.AddRange(lengthBytes);
 		}
@@ -197,8 +202,7 @@ public static class TestUtils
 
 	public static async Task AssertWrites(byte[] expected, Action<Span<byte>> write)
 	{
-		byte[] destination = new byte[expected.Length + 2];
-		PrepareDestination(destination);
+		byte[] destination = CreateGuardedBuffer(1, expected.Length, 1);
 		write(destination.AsSpan(1, expected.Length));
 		await AssertOutput(destination, 1, expected);
 	}
@@ -220,9 +224,9 @@ public static class TestUtils
 		}
 	}
 
-	public static async Task AssertBytesEqual(byte[] actual, byte[] expected)
+	public static async Task AssertBytesEqual(ReadOnlyMemory<byte> actual, ReadOnlyMemory<byte> expected)
 	{
-		int matching = actual.AsSpan().CommonPrefixLength(expected);
+		int matching = actual.Span.CommonPrefixLength(expected.Span);
 
 		using (Assert.Multiple())
 		{

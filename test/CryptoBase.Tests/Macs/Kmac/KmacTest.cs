@@ -374,7 +374,7 @@ public class KmacTest
 
 			variant.Compute(buffer.AsSpan(0, keyLength), buffer.AsSpan(keyLength, sourceLength), buffer.AsSpan(destinationOffset, outputLength), Customization);
 
-			await Assert.That(buffer.AsSpan(destinationOffset, outputLength).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"destination at {destinationOffset}");
+			await Assert.That(buffer.AsMemory(destinationOffset, outputLength)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"destination at {destinationOffset}");
 		}
 	}
 }

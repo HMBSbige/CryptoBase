@@ -7,45 +7,18 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hashes.Crc32;
 
-[GenerateGenericTest(typeof(Crc32Core))]
-[GenerateGenericTest(typeof(Crc32CCore))]
-public class Crc32Test<T> where T : unmanaged, IHashCore<T>
-{
-	// The reflected polynomial and the CRC of "123456789".
-	private static readonly (uint Polynomial, string Check) Case = typeof(T).Name switch
-	{
-		nameof(Crc32Core) => (0xedb88320, "cbf43926"),
-		nameof(Crc32CCore) => (0x82f63b78, "e3069283"),
-		_ => throw new NotSupportedException(typeof(T).Name)
-	};
+// The reflected polynomial and the CRC of "123456789".
+[InheritsTests]
+public sealed class Crc32Test() : Crc32Test<Crc32Core>(0xedb88320, "cbf43926");
 
+[InheritsTests]
+public sealed class Crc32CTest() : Crc32Test<Crc32CCore>(0x82f63b78, "e3069283");
+
+public abstract class Crc32Test<T>(uint polynomial, string check) where T : unmanaged, IHashCore<T>
+{
 	private static IEnumerable<int> SplitBoundaryLengths => [0, 1, 15, 16, 17, 63, 64, 65, 127, 128, 129, 511, 512, 513, 527, 528, 1023, 1024, 1025];
 
 	private static IEnumerable<int> SplitSizes => [0, 1, 7, 8, 15, 16, 17, 63, 64, 65, 127, 128, 129, 511, 512];
-
-	private static IEnumerable<int> BlockBoundaryLengths =>
-	[
-		0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-		31, 32, 33,
-		39, 40, 41,
-		63, 64, 65,
-		127, 128, 129,
-		255, 256, 257,
-		511, 512, 513, 527, 528,
-		1023, 1024, 1025,
-		1279, 1280, 1281,
-		4095, 4096, 4097,
-		6143, 6144, 6145,
-		8191, 8192, 8193,
-		32767, 32768, 32769
-	];
-
-	public static IEnumerable<(string, string)> Vectors => [("", "00000000"), ("123456789", Case.Check)];
-
-	public static IEnumerable<(int Length, int Offset)> BlockBoundaryCases()
-	{
-		return BlockBoundaryLengths.SelectMany(static _ => (int[])[0, 1, 3, 15], static (length, offset) => (length, offset));
-	}
 
 	public static IEnumerable<(int Length, int SplitSize)> SplitBoundaryCases()
 	{
@@ -59,15 +32,35 @@ public class Crc32Test<T> where T : unmanaged, IHashCore<T>
 	}
 
 	[Test]
-	[MethodDataSource(nameof(Vectors))]
-	public Task KnownVectors(string value, string expected)
+	public Task EmptyMessage()
 	{
-		return VerifyHashVector<T>(value, expected, sizeof(uint));
+		return VerifyHashVector<T>("", "00000000", sizeof(uint));
 	}
 
 	[Test]
-	[MethodDataSource(nameof(BlockBoundaryCases))]
-	public Task BlockBoundaries(int length, int offset)
+	public Task CheckValue()
+	{
+		return VerifyHashVector<T>("123456789", check, sizeof(uint));
+	}
+
+	[Test]
+	[MatrixDataSource]
+	public Task BlockBoundaries(
+		[Matrix(
+			0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+			31, 32, 33,
+			39, 40, 41,
+			63, 64, 65,
+			127, 128, 129,
+			255, 256, 257,
+			511, 512, 513, 527, 528,
+			1023, 1024, 1025,
+			1279, 1280, 1281,
+			4095, 4096, 4097,
+			6143, 6144, 6145,
+			8191, 8192, 8193,
+			32767, 32768, 32769)] int length,
+		[Matrix(0, 1, 3, 15)] int offset)
 	{
 		byte[] source = CreateDeterministicSource(offset + length);
 		ReadOnlyMemory<byte> input = source.AsMemory().Slice(offset, length);
@@ -99,7 +92,7 @@ public class Crc32Test<T> where T : unmanaged, IHashCore<T>
 		return VerifyInputIsUnchanged<T>(length, offset);
 	}
 
-	private static byte[] ComputeReference(ReadOnlySpan<byte> source)
+	private byte[] ComputeReference(ReadOnlySpan<byte> source)
 	{
 		uint crc = uint.MaxValue;
 
@@ -109,7 +102,7 @@ public class Crc32Test<T> where T : unmanaged, IHashCore<T>
 
 			for (int bit = 0; bit < 8; ++bit)
 			{
-				crc = (crc & 1) is 0 ? crc >> 1 : Case.Polynomial ^ crc >> 1;
+				crc = (crc & 1) is 0 ? crc >> 1 : polynomial ^ crc >> 1;
 			}
 		}
 

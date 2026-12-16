@@ -1,87 +1,64 @@
 using CryptoBase.EllipticCurves.SM9;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using static CryptoBase.Tests.EllipticCurves.SM9.SM9LanesReference;
 using static CryptoBase.Tests.EllipticCurves.SM9.SM9Reference;
 using static CryptoBase.Tests.EllipticCurves.SM9.SM9TestUtils;
-using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves.SM9;
 
 // The arithmetic of SM9Lanes for every vector type the CPU supports, against the BigInteger reference.
-public class SM9LanesTest
+[GenerateGenericTest(typeof(SM9VectorAvx512))]
+[GenerateGenericTest(typeof(SM9VectorAvx2))]
+[GenerateGenericTest(typeof(SM9VectorSse41))]
+[GenerateGenericTest(typeof(SM9VectorAdvSimd))]
+internal sealed partial class SM9LanesTest<TVector> where TVector : unmanaged, ISM9Vector<TVector>
 {
-	// What the reference gives for the tests below, once for all the vectors.
-	private static readonly Lazy<OperationCases> ReferenceOperations = new(ComputeReferenceOperations);
-
-	private static readonly Lazy<OperationCases> ExtremeOperations = new(ComputeExtremeOperations);
-
-	private static readonly Lazy<(SM9Fp12 Element, Fp12Value Square)[]> CyclotomicElements = new(ComputeCyclotomicElements);
-
-	private static readonly Lazy<(SM9AffinePoint<SM9Fp> P, SM9AffinePoint<SM9Fp2> Q, G2Value Expected)[]> DoublingCases = new(ComputeDoublingCases);
-
-	[Test]
-	public async Task EveryVectorIsListed()
+	[Before(Test)]
+	public void CheckSupport()
 	{
-		SkipUnlessJit();
-		Type[] implementations = typeof(ISM9Vector<>).Assembly.GetTypes().Where(static type => type is { IsInterface: false, IsAbstract: false } && type.GetInterfaces().Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISM9Vector<>))).ToArray();
-
-		await Assert.That(SM9LanesCase.All().Select(static vector => vector.VectorType)).IsEquivalentTo(implementations);
+		Skip.Unless(TVector.IsSupported, $"{typeof(TVector).Name} is not supported here.");
 	}
 
 	[Test]
-	[MethodDataSource(typeof(SM9LanesCase), nameof(SM9LanesCase.All))]
-	public async Task OperationsMatchTheReference(SM9LanesCase vector)
+	public async Task OperationsMatchTheReference()
 	{
-		SkipUnlessSupported(vector);
-
-		await Assert.That(vector.Accept(new Operations(ReferenceOperations.Value))).IsEmpty();
+		await Assert.That(CheckOperations(ReferenceOperations.Value)).IsEmpty();
 	}
 
 	// The lazy reductions add products before reducing them, so their bounds are tightest at coefficients of extreme raw values, as in SM9TowerTest.
 	[Test]
-	[MethodDataSource(typeof(SM9LanesCase), nameof(SM9LanesCase.All))]
-	public async Task LazyReductionsHoldAtTheExtremes(SM9LanesCase vector)
+	public async Task LazyReductionsHoldAtTheExtremes()
 	{
-		SkipUnlessSupported(vector);
-
-		await Assert.That(vector.Accept(new Operations(ExtremeOperations.Value))).IsEmpty();
+		await Assert.That(CheckOperations(ExtremeOperations.Value)).IsEmpty();
 	}
 
 	// The coefficient of w⁵ at 0 makes m of the pair of lanes 2 and 5 zero, so lane 1 of T takes its largest value, 4·3p.
 	// The odd lanes add twice the largest input there, so the rows of the narrower vectors reach F = 40.5p.
 	[Test]
-	[MethodDataSource(typeof(SM9LanesCase), nameof(SM9LanesCase.All))]
-	public async Task CyclotomicSquaresHoldAtTheBoundsOfTheirRows(SM9LanesCase vector)
+	public async Task CyclotomicSquaresHoldAtTheBoundsOfTheirRows()
 	{
-		SkipUnlessSupported(vector);
-
 		SM9Fp largest = Raw(ReducedBound - 1);
 		SM9Fp ones = Raw((ReducedBound - 1 >> 208 << 208) - 1);
 		SM9Fp zero = default;
 		// Coefficients 10 and 11 of Pattern are those of w⁵, 6 and 7 those of w¹.
 		List<SM9Fp12> values = [Pattern(i => i >= 10 ? zero : largest), Pattern(i => i >= 10 ? zero : ones), Pattern(i => i is 6 or 7 ? largest : zero), Pattern(i => i is 6 or 7 ? ones : i >= 10 ? zero : largest)];
-		await Assert.That(vector.Accept(new CyclotomicFormulas(values))).IsEmpty();
+		await Assert.That(CheckCyclotomicFormulas(values)).IsEmpty();
 	}
 
 	// Elements f^((p⁶ − 1)(p² + 1)) lie in the cyclotomic subgroup, where the square of Granger and Scott holds.
 	[Test]
-	[MethodDataSource(typeof(SM9LanesCase), nameof(SM9LanesCase.All))]
-	public async Task CyclotomicSquaresMatchSquares(SM9LanesCase vector)
+	public async Task CyclotomicSquaresMatchSquares()
 	{
-		SkipUnlessSupported(vector);
-
-		await Assert.That(vector.Accept(new CyclotomicSquares(CyclotomicElements.Value))).IsEmpty();
+		await Assert.That(CheckCyclotomicSquares()).IsEmpty();
 	}
 
 	// Elements whose cyclotomic square on AVX-512 estimates the quotient of its weak reduction, from F9 + ⌊F8/2^26⌋, one below the top limb of F carried, in lanes 3, 4 and 2 in turn.
 	// F8 lies just below a multiple of 2^26 there, and the limbs under it carry it past.
 	// The coefficients are raw values in the order of Pattern; the other vectors take them as any others.
 	[Test]
-	[MethodDataSource(typeof(SM9LanesCase), nameof(SM9LanesCase.All))]
-	public async Task CyclotomicSquaresHoldWhereTheQuotientIsEstimatedLow(SM9LanesCase vector)
+	public async Task CyclotomicSquaresHoldWhereTheQuotientIsEstimatedLow()
 	{
-		SkipUnlessSupported(vector);
-
 		string[][] coefficients =
 		[
 			[
@@ -129,22 +106,168 @@ public class SM9LanesTest
 		];
 		List<SM9Fp12> values = coefficients.Select(static raw => Pattern(i => Raw(Parse(raw[i])))).ToList();
 
-		await Assert.That(vector.Accept(new CyclotomicFormulas(values))).IsEmpty();
+		await Assert.That(CheckCyclotomicFormulas(values)).IsEmpty();
+	}
+
+	private static List<string> CheckOperations(OperationCases cases)
+	{
+		List<string> failures = [];
+		SM9LaneScratch scratch = default;
+		SM9Fp12Lanes a = default;
+		SM9Fp12Lanes b = default;
+		SM9Fp12Lanes c = default;
+		ulong[] batch = new ulong[SM9Lanes<TVector>.LineBatchLength];
+		ulong[] otherBatch = new ulong[SM9Lanes<TVector>.LineBatchLength];
+		ulong[] pairs = new ulong[SM9Lanes<TVector>.PairBatchLength];
+
+		for (int i = 0; i < cases.Values.Count; ++i)
+		{
+			SM9Fp12 x = cases.Values[i];
+			OperationCases.ElementResults results = cases.Elements[i];
+			Fp12Value vx = results.Value;
+			SM9Lanes<TVector>.FromFp12(in x, ref a);
+			SM9Lanes<TVector>.ToFp12(ref a, out SM9Fp12 back);
+
+			if (!LimbsOf(back.C0.C0.A0).SequenceEqual(LimbsOf(x.C0.C0.A0)) || ValueOf(back) != vx)
+			{
+				failures.Add($"Round trip {vx}");
+			}
+
+			for (int j = 0; j < cases.Values.Count; ++j)
+			{
+				SM9Fp12 y = cases.Values[j];
+				OperationCases.PairProducts products = cases.Pairs[i][j];
+				SM9Lanes<TVector>.FromFp12(in x, ref a);
+				SM9Lanes<TVector>.FromFp12(in y, ref b);
+				SM9Lanes<TVector>.Multiply(ref a, ref b, ref c, ref scratch);
+				Check(failures, "Multiply", Out(ref c), products.Product);
+				SM9Lanes<TVector>.FromLine(in y.C0.C0, in y.C0.C1, in y.C1.C1, ref b);
+				SM9Lanes<TVector>.MultiplyByLine(ref a, ref b, ref c, ref scratch);
+				Check(failures, "MultiplyByLine", Out(ref c), products.ByLine);
+				// A line of a batch with α = β = 1, so l0 = A and l2 = B, in the last lane of the batch.
+				SM9PrecomputedLine[] lines = new SM9PrecomputedLine[SM9Lanes<TVector>.BatchLines];
+				lines[^1] = new SM9PrecomputedLine { A = y.C0.C0, B = y.C0.C1 };
+				SM9Lanes<TVector>.SplitFactors(in SM9Fp.One, in SM9Fp.One, ref batch[0]);
+				SM9Lanes<TVector>.EvaluateLines(lines, ref batch[0], ref scratch);
+				SM9Lanes<TVector>.MultiplyByNormalizedLine(ref a, ref batch[0], lines.Length - 1, ref c, ref scratch);
+				Check(failures, "MultiplyByNormalizedLine", Out(ref c), products.ByNormalizedLine);
+				// The product of that line and another, l0′ = A′ and l2′ = B′ from the coefficients of w and w⁵ of y, in the last lane of the batches.
+				SM9PrecomputedLine[] otherLines = new SM9PrecomputedLine[SM9Lanes<TVector>.BatchLines];
+				otherLines[^1] = new SM9PrecomputedLine { A = y.C1.C0, B = y.C1.C2 };
+				SM9Lanes<TVector>.SplitFactors(in SM9Fp.One, in SM9Fp.One, ref otherBatch[0]);
+				SM9Lanes<TVector>.EvaluateLines(otherLines, ref otherBatch[0], ref scratch);
+				SM9Lanes<TVector>.EvaluateLinePairs(ref batch[0], ref otherBatch[0], ref pairs[0], ref scratch);
+				SM9Lanes<TVector>.FromLinePair(ref pairs[0], lines.Length - 1, ref c);
+				Check(failures, "FromLinePair", Out(ref c), products.LinePair);
+				SM9Lanes<TVector>.MultiplyByLinePair(ref a, ref pairs[0], lines.Length - 1, ref c, ref scratch);
+				Check(failures, "MultiplyByLinePair", Out(ref c), products.ByLinePair);
+			}
+
+			SM9Lanes<TVector>.FromFp12(in x, ref a);
+			SM9Lanes<TVector>.Square(ref a, ref c, ref scratch);
+			Check(failures, "Square", Out(ref c), results.Square);
+			SM9Lanes<TVector>.CyclotomicSquare(ref a, ref c, ref scratch);
+			Check(failures, "CyclotomicSquare formula", Out(ref c), results.Cyclotomic);
+			SM9Lanes<TVector>.Frobenius(ref a, ref c, ref scratch);
+			Check(failures, "Frobenius", Out(ref c), results.Frobenius);
+			SM9Lanes<TVector>.FrobeniusSquared(ref a, ref c, ref scratch);
+			Check(failures, "FrobeniusSquared", Out(ref c), results.FrobeniusSquared);
+			SM9Lanes<TVector>.FrobeniusCubed(ref a, ref c, ref scratch);
+			Check(failures, "FrobeniusCubed", Out(ref c), results.FrobeniusCubed);
+			SM9Lanes<TVector>.Conjugate(ulong.MaxValue, ref a, ref c);
+			Check(failures, "Conjugate", Out(ref c), results.Conjugate);
+			SM9Lanes<TVector>.Conjugate(0, ref a, ref c);
+			Check(failures, "Conjugate not", Out(ref c), vx);
+
+			// Results may be inputs.
+			SM9Lanes<TVector>.Multiply(ref a, ref a, ref a, ref scratch);
+			Check(failures, "Multiply aliased", Out(ref a), results.Square);
+			SM9Lanes<TVector>.FromFp12(in x, ref a);
+			SM9Fp12 lineElement = results.Line;
+			SM9Lanes<TVector>.FromLine(in lineElement.C0.C0, in lineElement.C0.C1, in lineElement.C1.C1, ref b);
+			SM9Lanes<TVector>.MultiplyByLine(ref a, ref b, ref a, ref scratch);
+			Check(failures, "MultiplyByLine aliased", Out(ref a), results.ByLine);
+			SM9Lanes<TVector>.FromFp12(in x, ref a);
+			SM9Lanes<TVector>.CyclotomicSquare(ref a, ref a, ref scratch);
+			Check(failures, "CyclotomicSquare aliased", Out(ref a), results.Cyclotomic);
+			SM9Lanes<TVector>.FromFp12(in x, ref a);
+			SM9Lanes<TVector>.Frobenius(ref a, ref a, ref scratch);
+			Check(failures, "Frobenius aliased", Out(ref a), results.Frobenius);
+			SM9Lanes<TVector>.FromFp12(in x, ref a);
+			SM9Lanes<TVector>.Conjugate(ulong.MaxValue, ref a, ref a);
+			Check(failures, "Conjugate aliased", Out(ref a), results.Conjugate);
+		}
+
+		return failures;
+	}
+
+	private static SM9Fp12 Out(ref SM9Fp12Lanes value)
+	{
+		SM9Lanes<TVector>.ToFp12(ref value, out SM9Fp12 result);
+		return result;
+	}
+
+	private static List<string> CheckCyclotomicFormulas(List<SM9Fp12> values)
+	{
+		List<string> failures = [];
+		SM9LaneScratch scratch = default;
+		SM9Fp12Lanes a = default;
+		SM9Fp12Lanes c = default;
+
+		foreach (SM9Fp12 x in values)
+		{
+			Fp12Value expected = CyclotomicFormula(ValueOf(x));
+			SM9Lanes<TVector>.FromFp12(in x, ref a);
+			SM9Lanes<TVector>.CyclotomicSquare(ref a, ref c, ref scratch);
+			SM9Lanes<TVector>.ToFp12(ref c, out SM9Fp12 square);
+			Check(failures, "CyclotomicSquare formula", square, expected);
+			SM9Lanes<TVector>.CyclotomicSquare(ref a, ref a, ref scratch);
+			SM9Lanes<TVector>.ToFp12(ref a, out square);
+			Check(failures, "CyclotomicSquare aliased", square, expected);
+		}
+
+		return failures;
+	}
+
+	private static List<string> CheckCyclotomicSquares()
+	{
+		List<string> failures = [];
+		SM9LaneScratch scratch = default;
+		SM9Fp12Lanes a = default;
+		SM9Fp12Lanes c = default;
+
+		foreach ((SM9Fp12 element, Fp12Value expected) in CyclotomicElements.Value)
+		{
+			SM9Lanes<TVector>.FromFp12(in element, ref a);
+			SM9Lanes<TVector>.CyclotomicSquare(ref a, ref c, ref scratch);
+			SM9Lanes<TVector>.ToFp12(ref c, out SM9Fp12 square);
+			Check(failures, "CyclotomicSquare", square, expected);
+		}
+
+		return failures;
+	}
+}
+
+// Only vectors spanning a full row take the doubling step in lanes.
+[GenerateGenericTest(typeof(SM9VectorAvx512))]
+internal sealed class SM9DoublingLanesTest<TVector> where TVector : unmanaged, ISM9Vector<TVector>
+{
+	[Before(Test)]
+	public void CheckSupport()
+	{
+		Skip.Unless(TVector.IsSupported, $"{typeof(TVector).Name} is not supported here.");
 	}
 
 	// The first two steps of the Miller loop double Q and 2Q.
 	// The lane steps must leave T as 4Q and give the lines of SM9MillerLoop.Precompute at P.
 	[Test]
-	[MethodDataSource(typeof(SM9LanesCase), nameof(SM9LanesCase.Rows))]
-	public async Task DoublingStepsMatchTheScalarLines(SM9LanesCase vector)
+	public async Task DoublingStepsMatchTheScalarLines()
 	{
-		SkipUnlessSupported(vector);
-
 		List<string> failures = [];
 
 		foreach ((SM9AffinePoint<SM9Fp> p, SM9AffinePoint<SM9Fp2> q, G2Value expected) in DoublingCases.Value)
 		{
-			failures.AddRange(vector.Accept(new DoublingSteps(p, q, expected)));
+			CheckDoublingSteps(in p, in q, expected, failures);
 		}
 
 		await Assert.That(failures).IsEmpty();
@@ -153,11 +276,8 @@ public class SM9LanesTest
 	// The doubling step is an identity of the polynomials of its inputs, so coordinates of extreme raw values, which need not lie on the twist, take its lazy reductions to their bounds.
 	// So does its line, l0 unreduced, in a product with an extreme element.
 	[Test]
-	[MethodDataSource(typeof(SM9LanesCase), nameof(SM9LanesCase.Rows))]
-	public async Task DoublingStepsHoldAtTheExtremes(SM9LanesCase vector)
+	public async Task DoublingStepsHoldAtTheExtremes()
 	{
-		SkipUnlessSupported(vector);
-
 		Random random = new(7);
 		SM9Fp largest = Raw(ReducedBound - 1);
 		SM9Fp ones = Raw((ReducedBound - 1 >> 208 << 208) - 1);
@@ -173,11 +293,98 @@ public class SM9LanesTest
 
 			SM9Point<SM9Fp2> t = new() { X = new SM9Fp2 { A0 = Pick(), A1 = Pick() }, Y = new SM9Fp2 { A0 = Pick(), A1 = Pick() }, Z = new SM9Fp2 { A0 = Pick(), A1 = Pick() } };
 			SM9Fp12 f = Pattern(_ => Pick());
-			failures.AddRange(vector.Accept(new ExtremeDoubling(t, Pick(), Pick(), f)));
+			CheckExtremeDoubling(in t, Pick(), Pick(), in f, failures);
 		}
 
 		await Assert.That(failures).IsEmpty();
 	}
+
+	private static void CheckDoublingSteps(in SM9AffinePoint<SM9Fp> p, in SM9AffinePoint<SM9Fp2> q, G2Value expected, List<string> failures)
+	{
+		SM9Fp.Negate(in p.X, out SM9Fp negatedX);
+		SM9LaneScratch scratch = default;
+		SM9Fp12Lanes point = default;
+		SM9Fp12Lanes factors = default;
+		SM9Fp12Lanes line = default;
+		SM9Point<SM9Fp2> t = new() { X = q.X, Y = q.Y, Z = SM9Fp2.One };
+		SM9Point<SM9Fp2> scalar = t;
+		SM9Lanes<TVector>.FromPoint(in t, ref point);
+		SM9Lanes<TVector>.FromFactors(in negatedX, in p.Y, ref factors);
+
+		for (int k = 0; k < 2; ++k)
+		{
+			SM9Lanes<TVector>.DoublingStep(ref point, ref factors, ref line, ref scratch);
+			SM9MillerLoop.DoublingStep(ref scalar, out SM9Line expectedLine);
+
+			// l0 may be up to 4.0001p with limbs above 2^26, which MultiplyByLine takes but SM9Fp cannot hold, so the line is reduced first.
+			SM9Lanes<TVector>.WeakReduce(ref line);
+			SM9Lanes<TVector>.ToFp12(ref line, out SM9Fp12 actual);
+			SM9Fp2.MultiplyByFp(in expectedLine.L2, in negatedX, out SM9Fp2 l2);
+			SM9Fp2.MultiplyByFp(in expectedLine.L3, in p.Y, out SM9Fp2 l3);
+			Fp12Value reference = new([ValueOf(expectedLine.L0), Fp2Value.Zero, ValueOf(l2), ValueOf(l3), Fp2Value.Zero, Fp2Value.Zero]);
+
+			if (!IsReduced(actual) || ValueOf(actual) != reference)
+			{
+				failures.Add($"line {k} gave {ValueOf(actual)}, expected {reference}");
+			}
+		}
+
+		SM9Lanes<TVector>.ToPoint(ref point, out t);
+
+		if (!IsReduced(t.X) || !IsReduced(t.Y) || !IsReduced(t.Z) || ValueOf(t) != expected)
+		{
+			failures.Add($"4Q gave {ValueOf(t)}, expected {expected}");
+		}
+	}
+
+	// The formulas of SM9MillerLoop's doubling step: with A = XY, B = Y², C = Z², E = 3b'·C, F = 3E and H = 2YZ, 2T = (2A(B − F) : (B + F)² − 12E² : 4BH) and the line (B − E, 3X²·(−xP), H·yP).
+	private static void CheckExtremeDoubling(in SM9Point<SM9Fp2> t, SM9Fp negatedX, SM9Fp y, in SM9Fp12 f, List<string> failures)
+	{
+		Fp2Value x0 = ValueOf(t.X);
+		Fp2Value y0 = ValueOf(t.Y);
+		Fp2Value z0 = ValueOf(t.Z);
+		Fp2Value a = x0 * y0;
+		Fp2Value b = y0 * y0;
+		Fp2Value e = z0 * z0 * TwistB * 3;
+		Fp2Value h = y0 * z0 * 2;
+		Fp2Value expectedX = a * (b - e * 3) * 2;
+		Fp2Value expectedY = (b + e * 3) * (b + e * 3) - e * e * 12;
+		Fp2Value expectedZ = b * h * 4;
+		Fp12Value line = new([b - e, Fp2Value.Zero, x0 * x0 * 3 * ValueOf(negatedX), h * ValueOf(y), Fp2Value.Zero, Fp2Value.Zero]);
+		SM9LaneScratch scratch = default;
+		SM9Fp12Lanes point = default;
+		SM9Fp12Lanes factors = default;
+		SM9Fp12Lanes lanes = default;
+		SM9Fp12Lanes element = default;
+		SM9Lanes<TVector>.FromPoint(in t, ref point);
+		SM9Lanes<TVector>.FromFactors(in negatedX, in y, ref factors);
+		SM9Lanes<TVector>.DoublingStep(ref point, ref factors, ref lanes, ref scratch);
+		SM9Lanes<TVector>.FromFp12(in f, ref element);
+		SM9Lanes<TVector>.MultiplyByLine(ref element, ref lanes, ref element, ref scratch);
+		SM9Lanes<TVector>.ToFp12(ref element, out SM9Fp12 product);
+		Check(failures, "MultiplyByLine of the doubling line", product, ValueOf(f) * line);
+		SM9Lanes<TVector>.WeakReduce(ref lanes);
+		SM9Lanes<TVector>.ToFp12(ref lanes, out SM9Fp12 actual);
+		Check(failures, "doubling line", actual, line);
+		SM9Lanes<TVector>.ToPoint(ref point, out SM9Point<SM9Fp2> doubled);
+
+		if (!IsReduced(doubled.X) || !IsReduced(doubled.Y) || !IsReduced(doubled.Z) || ValueOf(doubled.X) != expectedX || ValueOf(doubled.Y) != expectedY || ValueOf(doubled.Z) != expectedZ)
+		{
+			failures.Add($"2T of ({x0}, {y0}, {z0})");
+		}
+	}
+}
+
+// Compute the reference results once across all the vector types.
+internal static class SM9LanesReference
+{
+	internal static readonly Lazy<OperationCases> ReferenceOperations = new(ComputeReferenceOperations);
+
+	internal static readonly Lazy<OperationCases> ExtremeOperations = new(ComputeExtremeOperations);
+
+	internal static readonly Lazy<(SM9Fp12 Element, Fp12Value Square)[]> CyclotomicElements = new(ComputeCyclotomicElements);
+
+	internal static readonly Lazy<(SM9AffinePoint<SM9Fp> P, SM9AffinePoint<SM9Fp2> Q, G2Value Expected)[]> DoublingCases = new(ComputeDoublingCases);
 
 	private static OperationCases ComputeReferenceOperations()
 	{
@@ -231,7 +438,7 @@ public class SM9LanesTest
 	}
 
 	// The twelve coefficients of Fp in the order C0.C0.A0, C0.C0.A1, C0.C1.A0, … C1.C2.A1.
-	private static SM9Fp12 Pattern(Func<int, SM9Fp> coefficient)
+	internal static SM9Fp12 Pattern(Func<int, SM9Fp> coefficient)
 	{
 		SM9Fp12 value = default;
 		Span<SM9Fp> limbs = MemoryMarshal.Cast<SM9Fp12, SM9Fp>(new Span<SM9Fp12>(ref value));
@@ -245,7 +452,7 @@ public class SM9LanesTest
 	}
 
 	// (3c² − 2c̄) + (3V·a² + 2b̄)·w + (3b² − 2ā)·w² over Fp4 = Fp2[V], V = w³, which holds as an identity of the coefficients for any input.
-	private static Fp12Value CyclotomicFormula(Fp12Value f)
+	internal static Fp12Value CyclotomicFormula(Fp12Value f)
 	{
 		(Fp2Value c0, Fp2Value c1) = (f.C[0], f.C[3]);
 		(Fp2Value b0, Fp2Value b1) = (f.C[1], f.C[4]);
@@ -261,7 +468,7 @@ public class SM9LanesTest
 		}
 	}
 
-	private static void Check(List<string> failures, string operation, in SM9Fp12 actual, Fp12Value expected)
+	internal static void Check(List<string> failures, string operation, in SM9Fp12 actual, Fp12Value expected)
 	{
 		if (!IsReduced(actual) || ValueOf(actual) != expected)
 		{
@@ -270,7 +477,7 @@ public class SM9LanesTest
 	}
 
 	// The reference results for each element x and each pair (x, y), with a random line for the aliased product of each x.
-	private sealed class OperationCases
+	internal sealed class OperationCases
 	{
 		internal readonly record struct PairProducts(Fp12Value Product, Fp12Value ByLine, Fp12Value ByNormalizedLine, Fp12Value LinePair, Fp12Value ByLinePair);
 
@@ -301,240 +508,6 @@ public class SM9LanesTest
 		{
 			Fp12Value line = new([RandomFp2(random), Fp2Value.Zero, RandomFp2(random), RandomFp2(random), Fp2Value.Zero, Fp2Value.Zero]);
 			return new ElementResults(vx, vx * vx, CyclotomicFormula(vx), vx.Pow(P), vx.Pow(P * P), vx.Pow(P * P * P), new Fp12Value(vx.C.Select(static (coefficient, i) => i % 2 is 0 ? coefficient : -coefficient).ToArray()), Element(line), vx * line);
-		}
-	}
-
-	private sealed class Operations(OperationCases cases) : ISM9LanesVisitor<List<string>>
-	{
-		public List<string> Visit<TVector>() where TVector : unmanaged, ISM9Vector<TVector>
-		{
-			List<string> failures = [];
-			SM9LaneScratch scratch = default;
-			SM9Fp12Lanes a = default;
-			SM9Fp12Lanes b = default;
-			SM9Fp12Lanes c = default;
-			ulong[] batch = new ulong[SM9Lanes<TVector>.LineBatchLength];
-			ulong[] otherBatch = new ulong[SM9Lanes<TVector>.LineBatchLength];
-			ulong[] pairs = new ulong[SM9Lanes<TVector>.PairBatchLength];
-
-			for (int i = 0; i < cases.Values.Count; ++i)
-			{
-				SM9Fp12 x = cases.Values[i];
-				OperationCases.ElementResults results = cases.Elements[i];
-				Fp12Value vx = results.Value;
-				SM9Lanes<TVector>.FromFp12(in x, ref a);
-				SM9Lanes<TVector>.ToFp12(ref a, out SM9Fp12 back);
-
-				if (!LimbsOf(back.C0.C0.A0).SequenceEqual(LimbsOf(x.C0.C0.A0)) || ValueOf(back) != vx)
-				{
-					failures.Add($"Round trip {vx}");
-				}
-
-				for (int j = 0; j < cases.Values.Count; ++j)
-				{
-					SM9Fp12 y = cases.Values[j];
-					OperationCases.PairProducts products = cases.Pairs[i][j];
-					SM9Lanes<TVector>.FromFp12(in x, ref a);
-					SM9Lanes<TVector>.FromFp12(in y, ref b);
-					SM9Lanes<TVector>.Multiply(ref a, ref b, ref c, ref scratch);
-					Check(failures, "Multiply", Out<TVector>(ref c), products.Product);
-					SM9Lanes<TVector>.FromLine(in y.C0.C0, in y.C0.C1, in y.C1.C1, ref b);
-					SM9Lanes<TVector>.MultiplyByLine(ref a, ref b, ref c, ref scratch);
-					Check(failures, "MultiplyByLine", Out<TVector>(ref c), products.ByLine);
-					// A line of a batch with α = β = 1, so l0 = A and l2 = B, in the last lane of the batch.
-					SM9PrecomputedLine[] lines = new SM9PrecomputedLine[SM9Lanes<TVector>.BatchLines];
-					lines[^1] = new SM9PrecomputedLine { A = y.C0.C0, B = y.C0.C1 };
-					SM9Lanes<TVector>.SplitFactors(in SM9Fp.One, in SM9Fp.One, ref batch[0]);
-					SM9Lanes<TVector>.EvaluateLines(lines, ref batch[0], ref scratch);
-					SM9Lanes<TVector>.MultiplyByNormalizedLine(ref a, ref batch[0], lines.Length - 1, ref c, ref scratch);
-					Check(failures, "MultiplyByNormalizedLine", Out<TVector>(ref c), products.ByNormalizedLine);
-					// The product of that line and another, l0′ = A′ and l2′ = B′ from the coefficients of w and w⁵ of y, in the last lane of the batches.
-					SM9PrecomputedLine[] otherLines = new SM9PrecomputedLine[SM9Lanes<TVector>.BatchLines];
-					otherLines[^1] = new SM9PrecomputedLine { A = y.C1.C0, B = y.C1.C2 };
-					SM9Lanes<TVector>.SplitFactors(in SM9Fp.One, in SM9Fp.One, ref otherBatch[0]);
-					SM9Lanes<TVector>.EvaluateLines(otherLines, ref otherBatch[0], ref scratch);
-					SM9Lanes<TVector>.EvaluateLinePairs(ref batch[0], ref otherBatch[0], ref pairs[0], ref scratch);
-					SM9Lanes<TVector>.FromLinePair(ref pairs[0], lines.Length - 1, ref c);
-					Check(failures, "FromLinePair", Out<TVector>(ref c), products.LinePair);
-					SM9Lanes<TVector>.MultiplyByLinePair(ref a, ref pairs[0], lines.Length - 1, ref c, ref scratch);
-					Check(failures, "MultiplyByLinePair", Out<TVector>(ref c), products.ByLinePair);
-				}
-
-				SM9Lanes<TVector>.FromFp12(in x, ref a);
-				SM9Lanes<TVector>.Square(ref a, ref c, ref scratch);
-				Check(failures, "Square", Out<TVector>(ref c), results.Square);
-				SM9Lanes<TVector>.CyclotomicSquare(ref a, ref c, ref scratch);
-				Check(failures, "CyclotomicSquare formula", Out<TVector>(ref c), results.Cyclotomic);
-				SM9Lanes<TVector>.Frobenius(ref a, ref c, ref scratch);
-				Check(failures, "Frobenius", Out<TVector>(ref c), results.Frobenius);
-				SM9Lanes<TVector>.FrobeniusSquared(ref a, ref c, ref scratch);
-				Check(failures, "FrobeniusSquared", Out<TVector>(ref c), results.FrobeniusSquared);
-				SM9Lanes<TVector>.FrobeniusCubed(ref a, ref c, ref scratch);
-				Check(failures, "FrobeniusCubed", Out<TVector>(ref c), results.FrobeniusCubed);
-				SM9Lanes<TVector>.Conjugate(ulong.MaxValue, ref a, ref c);
-				Check(failures, "Conjugate", Out<TVector>(ref c), results.Conjugate);
-				SM9Lanes<TVector>.Conjugate(0, ref a, ref c);
-				Check(failures, "Conjugate not", Out<TVector>(ref c), vx);
-
-				// Results may be inputs.
-				SM9Lanes<TVector>.Multiply(ref a, ref a, ref a, ref scratch);
-				Check(failures, "Multiply aliased", Out<TVector>(ref a), results.Square);
-				SM9Lanes<TVector>.FromFp12(in x, ref a);
-				SM9Fp12 lineElement = results.Line;
-				SM9Lanes<TVector>.FromLine(in lineElement.C0.C0, in lineElement.C0.C1, in lineElement.C1.C1, ref b);
-				SM9Lanes<TVector>.MultiplyByLine(ref a, ref b, ref a, ref scratch);
-				Check(failures, "MultiplyByLine aliased", Out<TVector>(ref a), results.ByLine);
-				SM9Lanes<TVector>.FromFp12(in x, ref a);
-				SM9Lanes<TVector>.CyclotomicSquare(ref a, ref a, ref scratch);
-				Check(failures, "CyclotomicSquare aliased", Out<TVector>(ref a), results.Cyclotomic);
-				SM9Lanes<TVector>.FromFp12(in x, ref a);
-				SM9Lanes<TVector>.Frobenius(ref a, ref a, ref scratch);
-				Check(failures, "Frobenius aliased", Out<TVector>(ref a), results.Frobenius);
-				SM9Lanes<TVector>.FromFp12(in x, ref a);
-				SM9Lanes<TVector>.Conjugate(ulong.MaxValue, ref a, ref a);
-				Check(failures, "Conjugate aliased", Out<TVector>(ref a), results.Conjugate);
-			}
-
-			return failures;
-		}
-
-		private static SM9Fp12 Out<TVector>(ref SM9Fp12Lanes value) where TVector : unmanaged, ISM9Vector<TVector>
-		{
-			SM9Lanes<TVector>.ToFp12(ref value, out SM9Fp12 result);
-			return result;
-		}
-	}
-
-	private sealed class DoublingSteps(SM9AffinePoint<SM9Fp> p, SM9AffinePoint<SM9Fp2> q, G2Value expected) : ISM9LanesVisitor<List<string>>
-	{
-		public List<string> Visit<TVector>() where TVector : unmanaged, ISM9Vector<TVector>
-		{
-			List<string> failures = [];
-			SM9Fp.Negate(in p.X, out SM9Fp negatedX);
-			SM9LaneScratch scratch = default;
-			SM9Fp12Lanes point = default;
-			SM9Fp12Lanes factors = default;
-			SM9Fp12Lanes line = default;
-			SM9Point<SM9Fp2> t = new() { X = q.X, Y = q.Y, Z = SM9Fp2.One };
-			SM9Point<SM9Fp2> scalar = t;
-			SM9Lanes<TVector>.FromPoint(in t, ref point);
-			SM9Lanes<TVector>.FromFactors(in negatedX, in p.Y, ref factors);
-
-			for (int k = 0; k < 2; ++k)
-			{
-				SM9Lanes<TVector>.DoublingStep(ref point, ref factors, ref line, ref scratch);
-				SM9MillerLoop.DoublingStep(ref scalar, out SM9Line expectedLine);
-
-				// l0 may be up to 4.0001p with limbs above 2^26, which MultiplyByLine takes but SM9Fp cannot hold, so the line is reduced first.
-				SM9Lanes<TVector>.WeakReduce(ref line);
-				SM9Lanes<TVector>.ToFp12(ref line, out SM9Fp12 actual);
-				SM9Fp2.MultiplyByFp(in expectedLine.L2, in negatedX, out SM9Fp2 l2);
-				SM9Fp2.MultiplyByFp(in expectedLine.L3, in p.Y, out SM9Fp2 l3);
-				Fp12Value reference = new([ValueOf(expectedLine.L0), Fp2Value.Zero, ValueOf(l2), ValueOf(l3), Fp2Value.Zero, Fp2Value.Zero]);
-
-				if (!IsReduced(actual) || ValueOf(actual) != reference)
-				{
-					failures.Add($"line {k} gave {ValueOf(actual)}, expected {reference}");
-				}
-			}
-
-			SM9Lanes<TVector>.ToPoint(ref point, out t);
-
-			if (!IsReduced(t.X) || !IsReduced(t.Y) || !IsReduced(t.Z) || ValueOf(t) != expected)
-			{
-				failures.Add($"4Q gave {ValueOf(t)}, expected {expected}");
-			}
-
-			return failures;
-		}
-	}
-
-	// The formulas of SM9MillerLoop's doubling step: with A = XY, B = Y², C = Z², E = 3b'·C, F = 3E and H = 2YZ, 2T = (2A(B − F) : (B + F)² − 12E² : 4BH) and the line (B − E, 3X²·(−xP), H·yP).
-	private sealed class ExtremeDoubling(SM9Point<SM9Fp2> t, SM9Fp negatedX, SM9Fp y, SM9Fp12 f) : ISM9LanesVisitor<List<string>>
-	{
-		public List<string> Visit<TVector>() where TVector : unmanaged, ISM9Vector<TVector>
-		{
-			List<string> failures = [];
-			Fp2Value x0 = ValueOf(t.X);
-			Fp2Value y0 = ValueOf(t.Y);
-			Fp2Value z0 = ValueOf(t.Z);
-			Fp2Value a = x0 * y0;
-			Fp2Value b = y0 * y0;
-			Fp2Value e = z0 * z0 * TwistB * 3;
-			Fp2Value h = y0 * z0 * 2;
-			Fp2Value expectedX = a * (b - e * 3) * 2;
-			Fp2Value expectedY = (b + e * 3) * (b + e * 3) - e * e * 12;
-			Fp2Value expectedZ = b * h * 4;
-			Fp12Value line = new([b - e, Fp2Value.Zero, x0 * x0 * 3 * ValueOf(negatedX), h * ValueOf(y), Fp2Value.Zero, Fp2Value.Zero]);
-			SM9LaneScratch scratch = default;
-			SM9Fp12Lanes point = default;
-			SM9Fp12Lanes factors = default;
-			SM9Fp12Lanes lanes = default;
-			SM9Fp12Lanes element = default;
-			SM9Lanes<TVector>.FromPoint(in t, ref point);
-			SM9Lanes<TVector>.FromFactors(in negatedX, in y, ref factors);
-			SM9Lanes<TVector>.DoublingStep(ref point, ref factors, ref lanes, ref scratch);
-			SM9Lanes<TVector>.FromFp12(in f, ref element);
-			SM9Lanes<TVector>.MultiplyByLine(ref element, ref lanes, ref element, ref scratch);
-			SM9Lanes<TVector>.ToFp12(ref element, out SM9Fp12 product);
-			Check(failures, "MultiplyByLine of the doubling line", product, ValueOf(f) * line);
-			SM9Lanes<TVector>.WeakReduce(ref lanes);
-			SM9Lanes<TVector>.ToFp12(ref lanes, out SM9Fp12 actual);
-			Check(failures, "doubling line", actual, line);
-			SM9Lanes<TVector>.ToPoint(ref point, out SM9Point<SM9Fp2> doubled);
-
-			if (!IsReduced(doubled.X) || !IsReduced(doubled.Y) || !IsReduced(doubled.Z) || ValueOf(doubled.X) != expectedX || ValueOf(doubled.Y) != expectedY || ValueOf(doubled.Z) != expectedZ)
-			{
-				failures.Add($"2T of ({x0}, {y0}, {z0})");
-			}
-
-			return failures;
-		}
-	}
-
-	private sealed class CyclotomicFormulas(List<SM9Fp12> values) : ISM9LanesVisitor<List<string>>
-	{
-		public List<string> Visit<TVector>() where TVector : unmanaged, ISM9Vector<TVector>
-		{
-			List<string> failures = [];
-			SM9LaneScratch scratch = default;
-			SM9Fp12Lanes a = default;
-			SM9Fp12Lanes c = default;
-
-			foreach (SM9Fp12 x in values)
-			{
-				Fp12Value expected = CyclotomicFormula(ValueOf(x));
-				SM9Lanes<TVector>.FromFp12(in x, ref a);
-				SM9Lanes<TVector>.CyclotomicSquare(ref a, ref c, ref scratch);
-				SM9Lanes<TVector>.ToFp12(ref c, out SM9Fp12 square);
-				Check(failures, "CyclotomicSquare formula", square, expected);
-				SM9Lanes<TVector>.CyclotomicSquare(ref a, ref a, ref scratch);
-				SM9Lanes<TVector>.ToFp12(ref a, out square);
-				Check(failures, "CyclotomicSquare aliased", square, expected);
-			}
-
-			return failures;
-		}
-	}
-
-	private sealed class CyclotomicSquares((SM9Fp12 Element, Fp12Value Square)[] values) : ISM9LanesVisitor<List<string>>
-	{
-		public List<string> Visit<TVector>() where TVector : unmanaged, ISM9Vector<TVector>
-		{
-			List<string> failures = [];
-			SM9LaneScratch scratch = default;
-			SM9Fp12Lanes a = default;
-			SM9Fp12Lanes c = default;
-
-			foreach ((SM9Fp12 element, Fp12Value expected) in values)
-			{
-				SM9Lanes<TVector>.FromFp12(in element, ref a);
-				SM9Lanes<TVector>.CyclotomicSquare(ref a, ref c, ref scratch);
-				SM9Lanes<TVector>.ToFp12(ref c, out SM9Fp12 square);
-				Check(failures, "CyclotomicSquare", square, expected);
-			}
-
-			return failures;
 		}
 	}
 }

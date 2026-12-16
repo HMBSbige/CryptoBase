@@ -121,7 +121,7 @@ public class SM2AnnexTest
 		{
 			await Assert.That(written).IsEqualTo(expected.Length);
 			await Assert.That(ciphertext).IsEquivalentTo(expected, CollectionOrdering.Matching);
-			await Assert.That(der.AsSpan(0, derWritten).ToArray()).IsEquivalentTo(expectedDer, CollectionOrdering.Matching);
+			await Assert.That(der.AsMemory(0, derWritten)).IsEquivalentTo(expectedDer, CollectionOrdering.Matching);
 			await Assert.That(expectedDer).IsEquivalentTo(DerCiphertext(Integer("04EBFC71 8E8D1798 62043226 8E77FEB6 415E2EDE 0E073C0F 4F640ECD 2E149A73"), Integer("E858F9D8 1E5430A5 7B36DAAB 8F950A3C 64E6EE6A 63094D99 283AFF76 7E124DF0"), Hex("59983C18 F809E262 923C53AE C295D303 83B54E39 D609D160 AFCB1908 D0BD8766"), Hex("21886CA9 89CA9C7D 58087307 CA93092D 651EFA")), CollectionOrdering.Matching);
 			await Assert.That(Decrypt(decryptor, expected)).IsEquivalentTo(message, CollectionOrdering.Matching);
 			await Assert.That(DecryptDer(decryptor, expectedDer)).IsEquivalentTo(message, CollectionOrdering.Matching);

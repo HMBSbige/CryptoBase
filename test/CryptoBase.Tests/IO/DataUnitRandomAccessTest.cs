@@ -362,23 +362,23 @@ public class DataUnitRandomAccessTest
 			await writer.WriteAsync(plaintext, 0);
 		}
 
-		Task<byte[]>[] readers = new Task<byte[]>[4];
+		byte[] actual = new byte[plaintext.Length];
+		Task[] readers = new Task[4];
+		int partLength = actual.Length / readers.Length;
 
 		for (int i = 0; i < readers.Length; ++i)
 		{
-			int start = i * plaintext.Length / readers.Length;
+			int start = i * partLength;
 			readers[i] = Task.Run(async () =>
 			{
 				using DataUnitRandomAccess<XtsMode<AesCipher>> reader = DataUnitRandomAccess.Create(handle, XtsMode<AesCipher>.Create(Key), unit, leaveOpen: true);
-				byte[] buffer = new byte[plaintext.Length / readers.Length];
-				await Assert.That(await reader.ReadAsync(buffer, start)).IsEqualTo(buffer.Length);
-				return buffer;
+				await Assert.That(await reader.ReadAsync(actual.AsMemory(start, partLength), start)).IsEqualTo(partLength);
 			});
 		}
 
-		byte[][] parts = await Task.WhenAll(readers);
+		await Task.WhenAll(readers);
 
-		await AssertBytesEqual(parts.SelectMany(static part => part).ToArray(), plaintext);
+		await AssertBytesEqual(actual, plaintext);
 		await Assert.That(handle.IsClosed).IsFalse();
 	}
 

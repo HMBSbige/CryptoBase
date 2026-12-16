@@ -9,10 +9,8 @@ internal static class ECGeneratorTable<TCurve, TField, TOrder>
 	where TOrder : unmanaged, IMontgomeryModulus
 {
 	// Pinned, so that the boundary stays where Start finds it.
-	// ReSharper disable once StaticMemberInGenericType
 	private static readonly ulong[] Storage = BuildGenerator();
 
-	// ReSharper disable once StaticMemberInGenericType
 	private static readonly int Start = AlignedScratch.AlignedStart(Storage);
 
 	internal static int WindowCount => ECGroup<TCurve, TField, TOrder>.DigitCount(TCurve.GeneratorWindowWidth);

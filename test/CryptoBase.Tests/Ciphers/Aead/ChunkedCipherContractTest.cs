@@ -60,8 +60,8 @@ public class ChunkedCipherContractTest<T> where T : class, IChunkedCipher<T>
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(firstHeader).IsNotEquivalentTo(secondHeader);
-			await Assert.That(firstCiphertext).IsNotEquivalentTo(secondCiphertext);
+			await Assert.That(firstHeader).IsNotEquivalentTo(secondHeader, CollectionOrdering.Matching);
+			await Assert.That(firstCiphertext).IsNotEquivalentTo(secondCiphertext, CollectionOrdering.Matching);
 			await Assert.That(secondDecryptor.TryDecryptChunk(0, firstCiphertext, new byte[plaintext.Length])).IsFalse();
 		}
 	}
@@ -144,9 +144,9 @@ public class ChunkedCipherContractTest<T> where T : class, IChunkedCipher<T>
 		byte[] buffer = new byte[expected.Length + 1];
 		plaintext.CopyTo(buffer, 0);
 		encryptor.EncryptChunk(5, buffer.AsSpan(0, plaintext.Length), buffer);
-		await Assert.That(buffer.AsSpan(0, expected.Length).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		await Assert.That(buffer.AsMemory(0, expected.Length)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		await Assert.That(decryptor.TryDecryptChunk(5, buffer.AsSpan(0, expected.Length), buffer)).IsTrue();
-		await Assert.That(buffer.AsSpan(0, plaintext.Length).ToArray()).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+		await Assert.That(buffer.AsMemory(0, plaintext.Length)).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 
 		using (Assert.Multiple())
 		{

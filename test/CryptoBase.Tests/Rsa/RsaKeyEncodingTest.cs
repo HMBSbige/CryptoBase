@@ -15,11 +15,8 @@ internal sealed class RsaKeyEncodingTest
 	private static readonly byte[] Null = [0x05, 0x00];
 
 	[Test]
-	[Arguments(512)]
-	[Arguments(2048)]
-	[Arguments(3072)]
-	[Arguments(4096)]
-	public async Task KeyFormatsRoundTrip(int bits)
+	[MatrixDataSource]
+	public async Task KeyFormatsRoundTrip([Matrix(512, 2048, 3072, 4096)] int bits)
 	{
 		RSAParameters parameters = PrivateParameters(bits);
 		byte[] rsaPrivateKey = RsaPrivateKey(parameters);
@@ -344,7 +341,7 @@ internal sealed class RsaKeyEncodingTest
 		{
 			foreach (ISignatureKey key in (ISignatureKey[])[publicKey, privateKey, dispatchedPublicKey, dispatchedPrivateKey])
 			{
-				await Assert.That(key.GetType()).IsEqualTo(typeof(RsaKey)).Because(@case);
+				await Assert.That(key).IsTypeOf<RsaKey>().Because(@case);
 				await Assert.That(Algorithms.Where(key.Supports)).IsEquivalentTo(allowed, CollectionOrdering.Matching).Because(@case);
 				await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching).Because(@case);
 			}

@@ -5,7 +5,6 @@ using CryptoBase.Kems.MLKem;
 using CryptoBase.KeyAgreements.Ecdh;
 using CryptoBase.Tests.EllipticCurves;
 using CryptoBase.Tests.Kems.MLKem;
-using CryptoBase.Tests.KeyAgreements.Ecdh;
 using System.Security.Cryptography;
 using static CryptoBase.Tests.Kems.Hybrid.ECMLKemTestUtils;
 using static CryptoBase.Tests.Kems.KemTestUtils;
@@ -21,22 +20,28 @@ public class ECMLKemBclTest<T, TEcdh, TMLKem> where T : class, IKem<T> where TEc
 {
 	private const int Iterations = 8;
 
+	private readonly CurveCase _curve = CurveOf<TEcdh>();
+
+	[Before(Test)]
+	public void CheckSupport()
+	{
+		Skip.Unless(BclMLKem.IsSupported, "The platform does not support ML-KEM.");
+		SkipUnlessSupported(_curve);
+	}
+
 	[Test]
 	public async Task DecapsulatesWhatThePlatformEncapsulates()
 	{
-		CurveCase curve = CurveOf<TEcdh>();
-		SkipUnlessSupported(curve);
-
 		for (int i = 0; i < Iterations; ++i)
 		{
 			using T kem = T.GenerateKey();
 			using T fromDecapsulationKey = T.ImportDecapsulationKey(ExportDecapsulationKey(kem));
 			(byte[] publicKey, byte[] mlKemEncapsulationKey) = Split(ExportEncapsulationKey(kem), TEcdh.PublicKeyLength);
-			using ECDiffieHellman peer = ECDiffieHellman.Create(new ECParameters { Curve = BclCurve(curve), Q = Decode(curve, publicKey) });
-			using ECDiffieHellman ephemeral = ECDiffieHellman.Create(BclCurve(curve));
+			using ECDiffieHellman peer = ECDiffieHellman.Create(new ECParameters { Curve = BclCurve(_curve), Q = Decode(_curve, publicKey) });
+			using ECDiffieHellman ephemeral = ECDiffieHellman.Create(BclCurve(_curve));
 			using BclMLKem mlKem = BclMLKem.ImportEncapsulationKey(MLKemTestUtils.BclAlgorithm<TMLKem>(), mlKemEncapsulationKey);
 			mlKem.Encapsulate(out byte[] mlKemCiphertext, out byte[] mlKemSecret);
-			byte[] ciphertext = Concat(Encode(curve, ephemeral.ExportParameters(false).Q), mlKemCiphertext);
+			byte[] ciphertext = Concat(Encode(_curve, ephemeral.ExportParameters(false).Q), mlKemCiphertext);
 			byte[] expected = Concat(ephemeral.DeriveRawSecretAgreement(peer.PublicKey), mlKemSecret);
 
 			using (Assert.Multiple())
@@ -50,17 +55,14 @@ public class ECMLKemBclTest<T, TEcdh, TMLKem> where T : class, IKem<T> where TEc
 	[Test]
 	public async Task ThePlatformDecapsulatesWhatTheKeyEncapsulates()
 	{
-		CurveCase curve = CurveOf<TEcdh>();
-		SkipUnlessSupported(curve);
-
 		for (int i = 0; i < Iterations; ++i)
 		{
-			using ECDiffieHellman staticKey = ECDiffieHellman.Create(BclCurve(curve));
+			using ECDiffieHellman staticKey = ECDiffieHellman.Create(BclCurve(_curve));
 			using BclMLKem mlKem = BclMLKem.GenerateKey(MLKemTestUtils.BclAlgorithm<TMLKem>());
-			using T kem = T.ImportEncapsulationKey(Concat(Encode(curve, staticKey.ExportParameters(false).Q), mlKem.ExportEncapsulationKey()));
+			using T kem = T.ImportEncapsulationKey(Concat(Encode(_curve, staticKey.ExportParameters(false).Q), mlKem.ExportEncapsulationKey()));
 			(byte[] ciphertext, byte[] sharedSecret) = Encapsulate(kem);
 			(byte[] ephemeralPublicKey, byte[] mlKemCiphertext) = Split(ciphertext, TEcdh.PublicKeyLength);
-			using ECDiffieHellman ephemeral = ECDiffieHellman.Create(new ECParameters { Curve = BclCurve(curve), Q = Decode(curve, ephemeralPublicKey) });
+			using ECDiffieHellman ephemeral = ECDiffieHellman.Create(new ECParameters { Curve = BclCurve(_curve), Q = Decode(_curve, ephemeralPublicKey) });
 
 			await Assert.That(sharedSecret).IsEquivalentTo(Concat(staticKey.DeriveRawSecretAgreement(ephemeral.PublicKey), mlKem.Decapsulate(mlKemCiphertext)), CollectionOrdering.Matching);
 		}
@@ -69,16 +71,13 @@ public class ECMLKemBclTest<T, TEcdh, TMLKem> where T : class, IKem<T> where TEc
 	[Test]
 	public async Task ImportsKeysOfPlatformKeys()
 	{
-		CurveCase curve = CurveOf<TEcdh>();
-		SkipUnlessSupported(curve);
-
 		for (int i = 0; i < Iterations; ++i)
 		{
-			using ECDiffieHellman ecdh = ECDiffieHellman.Create(BclCurve(curve));
+			using ECDiffieHellman ecdh = ECDiffieHellman.Create(BclCurve(_curve));
 			using BclMLKem mlKem = BclMLKem.GenerateKey(MLKemTestUtils.BclAlgorithm<TMLKem>());
 			ECParameters parameters = ecdh.ExportParameters(true);
-			byte[] privateKey = Normalize(parameters.D, curve.ScalarLength);
-			byte[] encapsulationKey = Concat(Encode(curve, parameters.Q), mlKem.ExportEncapsulationKey());
+			byte[] privateKey = Normalize(parameters.D, _curve.ScalarLength);
+			byte[] encapsulationKey = Concat(Encode(_curve, parameters.Q), mlKem.ExportEncapsulationKey());
 			byte[] decapsulationKey = Concat(privateKey, mlKem.ExportDecapsulationKey());
 			using T fromSeed = T.ImportPrivateSeed(Concat(privateKey, mlKem.ExportPrivateSeed()));
 			using T fromDecapsulationKey = T.ImportDecapsulationKey(decapsulationKey);
@@ -90,12 +89,5 @@ public class ECMLKemBclTest<T, TEcdh, TMLKem> where T : class, IKem<T> where TEc
 				await Assert.That(ExportEncapsulationKey(fromDecapsulationKey)).IsEquivalentTo(encapsulationKey, CollectionOrdering.Matching);
 			}
 		}
-	}
-
-	private static void SkipUnlessSupported(CurveCase curve)
-	{
-		Skip.Unless(BclMLKem.IsSupported, "The platform does not support ML-KEM.");
-
-		EcdhTestUtils.SkipUnlessSupported(curve);
 	}
 }

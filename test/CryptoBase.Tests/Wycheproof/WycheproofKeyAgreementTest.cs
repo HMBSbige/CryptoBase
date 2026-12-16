@@ -2,87 +2,28 @@ using CryptoBase.Abstractions.KeyAgreements;
 using CryptoBase.KeyAgreements.Ecdh;
 using CryptoBase.KeyAgreements.Xdh;
 using CryptoBase.Tests.EllipticCurves;
+using static CryptoBase.Tests.KeyAgreements.Ecdh.EcdhTestUtils;
 using static CryptoBase.Tests.KeyAgreements.KeyAgreementTestUtils;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Wycheproof;
 
-public class WycheproofKeyAgreementTest
+[GenerateGenericTest(typeof(X25519))]
+[GenerateGenericTest(typeof(X448))]
+internal sealed class WycheproofXdhTest<T> where T : class, IKeyAgreement<T>
 {
-	[Test]
-	[WycheproofVectors<EcdhEcpointTestVector>("ecdh_secp256r1_ecpoint_test.json")]
-	public Task EcdhP256(EcdhEcpointTestVector vector)
-	{
-		return VerifyEcdh<EcdhP256>(vector);
-	}
+	private static string Curve => typeof(T) == typeof(X25519) ? "x25519" : "x448";
 
-	[Test]
-	[WycheproofVectors<EcdhEcpointTestVector>("ecdh_secp384r1_ecpoint_test.json")]
-	public Task EcdhP384(EcdhEcpointTestVector vector)
-	{
-		return VerifyEcdh<EcdhP384>(vector);
-	}
+	public static IEnumerable<XdhTestVector> RawVectors => WycheproofVectors.Load<XdhTestVector>($"{Curve}_test.json");
 
-	[Test]
-	[WycheproofVectors<EcdhEcpointTestVector>("ecdh_secp521r1_ecpoint_test.json")]
-	public Task EcdhP521(EcdhEcpointTestVector vector)
-	{
-		return VerifyEcdh<EcdhP521>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<EcdhTestVector>("ecdh_secp256r1_test.json")]
-	public Task EcdhP256Der(EcdhTestVector vector)
-	{
-		return VerifyEcdhDer<EcdhP256>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<EcdhTestVector>("ecdh_secp384r1_test.json")]
-	public Task EcdhP384Der(EcdhTestVector vector)
-	{
-		return VerifyEcdhDer<EcdhP384>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<EcdhTestVector>("ecdh_secp521r1_test.json")]
-	public Task EcdhP521Der(EcdhTestVector vector)
-	{
-		return VerifyEcdhDer<EcdhP521>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<XdhTestVector>("x25519_test.json")]
-	public Task X25519(XdhTestVector vector)
-	{
-		return VerifyXdh<X25519>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<XdhTestVector>("x448_test.json")]
-	public Task X448(XdhTestVector vector)
-	{
-		return VerifyXdh<X448>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<XdhTestVector>("x25519_asn_test.json")]
-	public Task X25519Der(XdhTestVector vector)
-	{
-		return VerifyXdhDer<X25519>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<XdhTestVector>("x448_asn_test.json")]
-	public Task X448Der(XdhTestVector vector)
-	{
-		return VerifyXdhDer<X448>(vector);
-	}
+	public static IEnumerable<XdhTestVector> DerVectors => WycheproofVectors.Load<XdhTestVector>($"{Curve}_asn_test.json");
 
 	// Every vector, valid or acceptable, gives its shared secret, twist points and non-canonical u-coordinates included.
 	// The ZeroSharedSecret ones are the exception: their all-zero secret must give false.
 	// The invalid ones, only in X448, have public keys of the wrong length.
-	private static async Task VerifyXdh<T>(XdhTestVector vector) where T : class, IKeyAgreement<T>
+	[Test]
+	[MethodDataSource(nameof(RawVectors))]
+	public async Task Raw(XdhTestVector vector)
 	{
 		using T key = T.ImportPrivateKey(vector.Private);
 		(bool result, byte[] output) = TryDeriveSharedSecret(key, vector.Public);
@@ -110,10 +51,12 @@ public class WycheproofKeyAgreementTest
 		}
 	}
 
-	// The vectors of VerifyXdh with the public key as a SubjectPublicKeyInfo and the private key as a version 1 PrivateKeyInfo, which export back unchanged.
+	// The raw vectors with the public key as a SubjectPublicKeyInfo and the private key as a version 1 PrivateKeyInfo, which export back unchanged.
 	// One invalid vector holds the private key without its CurvePrivateKey; the others hold a public key of another curve or of the wrong length.
 	// A public key whose shared secret is all zeros, a point of small order, does not import.
-	private static async Task VerifyXdhDer<T>(XdhTestVector vector) where T : class, IKeyAgreement<T>
+	[Test]
+	[MethodDataSource(nameof(DerVectors))]
+	public async Task Der(XdhTestVector vector)
 	{
 		if (vector.Flags.Contains("MissingOctetString"))
 		{
@@ -142,10 +85,22 @@ public class WycheproofKeyAgreementTest
 			await Assert.That(subjectPublicKeyInfo).IsEquivalentTo(vector.Public, CollectionOrdering.Matching);
 		}
 	}
+}
 
-	// The vectors of VerifyEcdh with the peer public key as a SubjectPublicKeyInfo, which exports back unchanged.
+[GenerateGenericTest(typeof(EcdhP256))]
+[GenerateGenericTest(typeof(EcdhP384))]
+[GenerateGenericTest(typeof(EcdhP521))]
+internal sealed class WycheproofEcdhTest<T> where T : class, IKeyAgreement<T>
+{
+	public static IEnumerable<EcdhEcpointTestVector> RawVectors => WycheproofVectors.Load<EcdhEcpointTestVector>($"ecdh_{CurveOf<T>().Name}_ecpoint_test.json");
+
+	public static IEnumerable<EcdhTestVector> DerVectors => WycheproofVectors.Load<EcdhTestVector>($"ecdh_{CurveOf<T>().Name}_test.json");
+
+	// The raw vectors with the peer public key as a SubjectPublicKeyInfo, which exports back unchanged.
 	// Only the valid ones import: the others have another curve, explicit parameters, a compressed point, a point off the curve, or an encoding that is not DER.
-	private static async Task VerifyEcdhDer<T>(EcdhTestVector vector) where T : class, IKeyAgreement<T>
+	[Test]
+	[MethodDataSource(nameof(DerVectors))]
+	public async Task Der(EcdhTestVector vector)
 	{
 		using T key = T.ImportPrivateKey(CurveCase.EncodeInteger(ModulusCase.Decode(vector.Private), T.PrivateKeyLength));
 
@@ -167,7 +122,9 @@ public class WycheproofKeyAgreementTest
 	// The private keys, all in [1, n − 1], come in various lengths.
 	// The one acceptable vector has a compressed point, which is rejected like the invalid ones.
 	// ImportPublicKey takes exactly the public keys that TryDeriveSharedSecret takes.
-	private static async Task VerifyEcdh<T>(EcdhEcpointTestVector vector) where T : class, IKeyAgreement<T>
+	[Test]
+	[MethodDataSource(nameof(RawVectors))]
+	public async Task Raw(EcdhEcpointTestVector vector)
 	{
 		using T key = T.ImportPrivateKey(CurveCase.EncodeInteger(ModulusCase.Decode(vector.Private), T.PrivateKeyLength));
 		(bool result, byte[] output) = TryDeriveSharedSecret(key, vector.Public);

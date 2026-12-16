@@ -71,9 +71,9 @@ public class KemContractTest<T> where T : class, IKem<T>
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(ExportPrivateSeed(first)).IsNotEquivalentTo(ExportPrivateSeed(second));
-			await Assert.That(firstCiphertext).IsNotEquivalentTo(secondCiphertext);
-			await Assert.That(firstSecret).IsNotEquivalentTo(secondSecret);
+			await Assert.That(ExportPrivateSeed(first)).IsNotEquivalentTo(ExportPrivateSeed(second), CollectionOrdering.Matching);
+			await Assert.That(firstCiphertext).IsNotEquivalentTo(secondCiphertext, CollectionOrdering.Matching);
+			await Assert.That(firstSecret).IsNotEquivalentTo(secondSecret, CollectionOrdering.Matching);
 		}
 	}
 
@@ -267,21 +267,20 @@ public class KemContractTest<T> where T : class, IKem<T>
 			}
 		}
 
-		List<int> mismatches = [];
-
-		foreach (int offset in offsets)
+		using (Assert.Multiple())
 		{
-			byte[] buffer = new byte[2 * secretLength + ciphertextLength];
-			ciphertext.CopyTo(buffer, secretLength);
-			bool result = kem.TryDecapsulate(buffer.AsSpan(secretLength, ciphertextLength), buffer.AsSpan(secretLength + offset, secretLength));
-
-			if (!result || !buffer.AsSpan(secretLength + offset, secretLength).SequenceEqual(sharedSecret))
+			foreach (int offset in offsets)
 			{
-				mismatches.Add(offset);
+				byte[] buffer = new byte[2 * secretLength + ciphertextLength];
+				ciphertext.CopyTo(buffer, secretLength);
+				Memory<byte> output = buffer.AsMemory(secretLength + offset, secretLength);
+				bool result = kem.TryDecapsulate(buffer.AsSpan(secretLength, ciphertextLength), output.Span);
+				string reason = $"offset {offset}";
+
+				await Assert.That(result).IsTrue().Because(reason);
+				await Assert.That(output).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching).Because(reason);
 			}
 		}
-
-		await Assert.That(mismatches).IsEmpty();
 	}
 
 	[Test]

@@ -132,7 +132,7 @@ public class ShakeCavpTest
 		// Appends the input and reads the output in pieces of up to three blocks, which start and end at arbitrary offsets within blocks.
 		using Xof<T> xof = Xof<T>.Create();
 		uint state = (uint)message.Length;
-		int maximumPieceLength = 3 * XofContractTest.BlockLength<Xof<T>>();
+		int maximumPieceLength = 3 * ShakeTest<T>.Rate;
 
 		for (int offset = 0; offset < message.Length;)
 		{
@@ -195,7 +195,7 @@ public class ShakeCavpTest
 			{
 				await Assert.That(record.GetInt32("COUNT")).IsEqualTo(checkpoint);
 				await Assert.That(record.GetInt32("Outputlen")).IsEqualTo(checkpointLength * 8);
-				await Assert.That(output.AsSpan(0, checkpointLength).ToArray()).IsEquivalentTo(record.GetBytes("Output"), CollectionOrdering.Matching);
+				await Assert.That(output.AsMemory(0, checkpointLength)).IsEquivalentTo(record.GetBytes("Output"), CollectionOrdering.Matching);
 			}
 		}
 	}

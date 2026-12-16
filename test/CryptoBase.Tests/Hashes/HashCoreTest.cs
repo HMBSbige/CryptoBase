@@ -30,27 +30,29 @@ namespace CryptoBase.Tests.Hashes;
 [GenerateGenericTest(typeof(Sha3_256Core))]
 [GenerateGenericTest(typeof(Sha3_384Core))]
 [GenerateGenericTest(typeof(Sha3_512Core))]
-public class HashCoreTest<T> where T : unmanaged, IHashCore<T>
+public partial class HashCoreTest<T> where T : unmanaged, IHmacHashCore<T>
 {
-	private static readonly (int BlockSize, IEnumerable<int> BoundaryLengths, Func<byte[], byte[]> Oracle) Case = typeof(T).Name switch
+	private sealed record HashCase(int BlockSize, IEnumerable<int> BoundaryLengths, Func<byte[], byte[]> Oracle, Func<ReadOnlySpan<byte>, byte[]> Hash, Func<ReadOnlySpan<byte>, ReadOnlySpan<byte>, byte[]> Mac);
+
+	private static readonly HashCase Case = default(T) switch
 	{
-		nameof(MD5Core) => PlatformCase(64, BclMD5.HashData),
-		nameof(Sha1Core) => PlatformCase(64, SHA1.HashData),
-		nameof(Sha224Core) => KnownCase(64, Sha224Test.BoundaryVectors),
-		nameof(Sha256Core) => PlatformCase(64, SHA256.HashData),
-		nameof(Sha384Core) => PlatformCase(128, SHA384.HashData),
-		nameof(Sha512Core) => PlatformCase(128, SHA512.HashData),
-		nameof(SM3Core) => KnownCase(64, SM3Test.BoundaryVectors),
-		nameof(Blake2b256Core) => KnownCase(128, Blake2b256Test.BoundaryVectors),
-		nameof(Blake2b512Core) => KnownCase(128, Blake2b512Test.BoundaryVectors),
-		nameof(Sha3_224Core) => Sha3Case(28),
-		nameof(Sha3_256Core) => Sha3Case(32),
-		nameof(Sha3_384Core) => Sha3Case(48),
-		nameof(Sha3_512Core) => Sha3Case(64),
+		MD5Core => PlatformCase(64, BclMD5.HashData, HMACMD5.HashData),
+		Sha1Core => PlatformCase(64, SHA1.HashData, HMACSHA1.HashData),
+		Sha224Core => KnownCase(64, Sha224Test.BoundaryVectors),
+		Sha256Core => PlatformCase(64, SHA256.HashData, HMACSHA256.HashData),
+		Sha384Core => PlatformCase(128, SHA384.HashData, HMACSHA384.HashData),
+		Sha512Core => PlatformCase(128, SHA512.HashData, HMACSHA512.HashData),
+		SM3Core => KnownCase(64, SM3Test.BoundaryVectors),
+		Blake2b256Core => KnownCase(128, Blake2b256Test.BoundaryVectors),
+		Blake2b512Core => KnownCase(128, Blake2b512Test.BoundaryVectors),
+		Sha3_224Core => Sha3Case(28),
+		Sha3_256Core => Sha3Case(32, SHA3_256.IsSupported ? SHA3_256.HashData : null, HMACSHA3_256.IsSupported ? HMACSHA3_256.HashData : null),
+		Sha3_384Core => Sha3Case(48, SHA3_384.IsSupported ? SHA3_384.HashData : null, HMACSHA3_384.IsSupported ? HMACSHA3_384.HashData : null),
+		Sha3_512Core => Sha3Case(64, SHA3_512.IsSupported ? SHA3_512.HashData : null, HMACSHA3_512.IsSupported ? HMACSHA3_512.HashData : null),
 		_ => throw new NotSupportedException(typeof(T).Name)
 	};
 
-	public static IEnumerable<int> BoundaryLengths => Case.BoundaryLengths;
+	public static IEnumerable<int> BlockBoundaryLengths => Case.BoundaryLengths;
 
 	public static IEnumerable<(int, int, int)> IncrementalBatchCases => HashIncrementalBatchCases(Case.BlockSize);
 
@@ -61,7 +63,7 @@ public class HashCoreTest<T> where T : unmanaged, IHashCore<T>
 	}
 
 	[Test]
-	[MethodDataSource(nameof(BoundaryLengths))]
+	[MethodDataSource(nameof(BlockBoundaryLengths))]
 	public Task BlockBoundaries(int length)
 	{
 		return VerifyBoundary<T>(length, Case.Oracle);
@@ -81,22 +83,22 @@ public class HashCoreTest<T> where T : unmanaged, IHashCore<T>
 		return VerifyInputIsUnchanged<T>(length, offset);
 	}
 
-	private static (int, IEnumerable<int>, Func<byte[], byte[]>) PlatformCase(int blockSize, Func<byte[], byte[]> oracle)
+	private static HashCase PlatformCase(int blockSize, Func<ReadOnlySpan<byte>, byte[]> hash, Func<ReadOnlySpan<byte>, ReadOnlySpan<byte>, byte[]> mac)
 	{
-		return (blockSize, BlockAndPaddingLengths(blockSize), oracle);
+		return new(blockSize, BlockAndPaddingLengths(blockSize), source => hash(source), hash, mac);
 	}
 
 	// The vectors also cover the lengths of IncrementalBatchCases.
-	private static (int, IEnumerable<int>, Func<byte[], byte[]>) KnownCase(int blockSize, IEnumerable<(int Length, string ExpectedHex)> vectors)
+	private static HashCase KnownCase(int blockSize, IEnumerable<(int Length, string ExpectedHex)> vectors)
 	{
 		(int Length, string ExpectedHex)[] known = [.. vectors];
-		return (blockSize, known.Select(static vector => vector.Length), source => GetKnownDigest(source, known));
+		return new(blockSize, known.Select(static vector => vector.Length), source => GetKnownDigest(source, known), HashFinalBlockTest.HashIncrementally<HashAlgorithm<T>>, MacIncrementally);
 	}
 
-	private static (int, IEnumerable<int>, Func<byte[], byte[]>) Sha3Case(int hashLength)
+	private static HashCase Sha3Case(int hashLength, Func<ReadOnlySpan<byte>, byte[]>? hash = null, Func<ReadOnlySpan<byte>, ReadOnlySpan<byte>, byte[]>? mac = null)
 	{
 		int rate = KeccakReference.Sha3Rate(hashLength);
-		return (rate, RateBlockAndPaddingLengths(rate), source => Sha3TestUtils.Hash(hashLength, source));
+		return new(rate, RateBlockAndPaddingLengths(rate), source => Sha3TestUtils.Hash(hashLength, source), hash ?? HashFinalBlockTest.HashIncrementally<HashAlgorithm<T>>, mac ?? MacIncrementally);
 	}
 }
 
@@ -111,7 +113,7 @@ public class HashCoreTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(written).IsEqualTo(SumHashCore.HashLength);
-			await Assert.That(destination).IsEquivalentTo((byte[])[9, 2, 0]);
+			await Assert.That(destination).IsEquivalentTo((byte[])[9, 2, 0], CollectionOrdering.Matching);
 		}
 	}
 

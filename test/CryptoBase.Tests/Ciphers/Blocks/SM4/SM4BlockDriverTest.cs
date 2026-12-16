@@ -9,33 +9,24 @@ namespace CryptoBase.Tests.Ciphers.Blocks.SM4;
 public class SM4BlockDriverTest
 {
 	[Test]
-	[Arguments(4)]
-	[Arguments(8)]
-	[Arguments(16)]
-	[Arguments(32)]
-	[Arguments(64)]
-	public async Task UsesFullBatchesAndTheSmallestTailWidth(int maximum)
+	[GenerateGenericTest(typeof(int))]
+	[GenerateGenericTest(typeof(long))]
+	[GenerateGenericTest(typeof(Int128))]
+	[GenerateGenericTest(typeof(Vector256<byte>))]
+	[GenerateGenericTest(typeof(Vector512<byte>))]
+	public async Task UsesFullBatchesAndTheSmallestTailWidth<TWidth>() where TWidth : unmanaged
 	{
-		Func<int, bool, bool> verify = maximum switch
-		{
-			4 => Verify<Kernel<int>>,
-			8 => Verify<Kernel<long>>,
-			16 => Verify<Kernel<Int128>>,
-			32 => Verify<Kernel<Vector256<byte>>>,
-			64 => Verify<Kernel<Vector512<byte>>>,
-			_ => throw new ArgumentOutOfRangeException(nameof(maximum))
-		};
 		List<string> failures = [];
 
 		for (int blocks = 0; blocks <= 130; ++blocks)
 		{
-			if (!verify(blocks, false))
+			if (!Verify<Kernel<TWidth>>(blocks, false))
 			{
 				failures.Add($"{blocks} blocks");
 			}
 		}
 
-		if (!verify(1, true))
+		if (!Verify<Kernel<TWidth>>(1, true))
 		{
 			failures.Add("one block as a single block");
 		}

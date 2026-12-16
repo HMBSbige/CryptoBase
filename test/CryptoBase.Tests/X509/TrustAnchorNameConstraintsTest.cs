@@ -1,5 +1,4 @@
 using CryptoBase.Signatures;
-using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.X509;
 using static CryptoBase.Tests.TestUtils;
 using static CryptoBase.Tests.X509.TestPki;
@@ -210,8 +209,8 @@ public class TrustAnchorNameConstraintsTest
 	public async Task ChecksTheDirectoryNamesAgainstTheSubtrees(string @case, byte[]? permitted, byte[]? excluded, byte[] subject, byte[]? alternativeName, CertificateValidationError? error)
 	{
 		using Authority root = Authority.CreateRoot(more: [NameConstraints(permitted is null ? null : [DirectoryName(permitted)], excluded is null ? null : [DirectoryName(excluded)])]);
-		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		Certificate leaf = root.Issue(new Template { Subject = subject, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = [SubjectAlternativeNames(true, [.. alternativeName is null ? [DnsName("example.com")] : (byte[][])[DnsName("example.com"), DirectoryName(alternativeName)]]), AuthorityKeyIdentifier(root.KeyIdentifier)] });
+		byte[][] names = alternativeName is null ? [DnsName("example.com")] : [DnsName("example.com"), DirectoryName(alternativeName)];
+		Certificate leaf = root.Issue(new Template { Subject = subject, SubjectPublicKeyInfo = LeafPublicKey, Extensions = [SubjectAlternativeNames(true, names), AuthorityKeyIdentifier(root.KeyIdentifier)] });
 
 		CertificateValidationResult result = await Validate([root.Certificate], [leaf], hostName: "example.com");
 
@@ -243,8 +242,8 @@ public class TrustAnchorNameConstraintsTest
 		yield return static () => ("excluded, different ideographs", null, Organization("北京"), Organization("上海"), null, null);
 		yield return static () => ("excluded, an unstable character and another end", null, Organization("Evil Corp"), Organization("Müller GmbH"), null, null);
 		yield return static () => ("excluded, the same ideographs", null, Organization("北京"), Organization("北京"), CertificateValidationError.NotValidForUsage, certain);
-		yield return static () => ("excluded, another type of attribute", null, Organization("É"), Sequence(Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x0C, "é"u8.ToArray())))), null, null);
-		yield return static () => ("excluded, a longer subtree", null, Sequence(Tlv(0x31, Sequence(Oid("2.5.4.10"), Tlv(0x0C, "É"u8.ToArray()))), Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x13, [(byte)'x'])))), Organization("é"), null, null);
+		yield return static () => ("excluded, another type of attribute", null, Organization("É"), CommonName(Utf8StringTag, "é"), null, null);
+		yield return static () => ("excluded, a longer subtree", null, Dn(Rdn(Attribute("2.5.4.10", Utf8StringTag, "É")), Rdn(Attribute(CommonNameType, PrintableStringTag, "x"))), Organization("é"), null, null);
 
 		// A permitted subtree stays exact, as a comparison that fails only leaves the name outside it.
 		yield return static () => ("permitted, another case outside ASCII", Organization("É"), null, Organization("é"), CertificateValidationError.NotValidForUsage, notPermitted);
@@ -261,33 +260,14 @@ public class TrustAnchorNameConstraintsTest
 	// RFC 5280, Sec. 7.1, asks for all of RFC 4518, and the comparison leaves out its case folding and normalization: a name that it could not compare exactly must not escape an excluded subtree.
 	[Test]
 	[MethodDataSource(nameof(UnstableNameCases))]
-	public async Task FailsClosedForExcludedDirectoryNamesThatCannotBeComparedExactly(string @case, byte[]? permitted, byte[]? excluded, byte[] subject, CertificateValidationError? error, string? message)
+	public Task FailsClosedForExcludedDirectoryNamesThatCannotBeComparedExactly(string @case, byte[]? permitted, byte[]? excluded, byte[] subject, CertificateValidationError? error, string? message)
 	{
-		using Authority root = Authority.CreateRoot(more: [NameConstraints(permitted is null ? null : [DirectoryName(permitted)], excluded is null ? null : [DirectoryName(excluded)])]);
-		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		Certificate leaf = root.Issue(new Template { Subject = subject, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = [SubjectAlternativeNames("example.com"), AuthorityKeyIdentifier(root.KeyIdentifier)] });
-
-		CertificateValidationResult result = await Validate([root.Certificate], [leaf], hostName: "example.com");
-
-		if (error is { } expected)
-		{
-			using (Assert.Multiple())
-			{
-				await AssertInvalid(result, [expected], CertificatePathEnd.TrustAnchor, @case, [leaf, root.Certificate]);
-				await Assert.That(result.Message).Contains(message ?? "").Because(@case);
-			}
-		}
-		else
-		{
-			await AssertValid(result, leaf, root.Certificate);
-		}
+		return AssertDirectoryNameSubtree(@case, permitted, excluded, subject, error, message);
 	}
 
 	public static IEnumerable<Func<(string Case, byte[]? Permitted, byte[]? Excluded, byte[] Subject, CertificateValidationError? Error, string? Message)>> DomainComponentCases()
 	{
 		const byte ia5String = 0x16;
-		const byte utf8String = 0x0C;
-		const byte printableString = 0x13;
 		const string notPermitted = "do not permit";
 		const string certain = "which the name constraints of";
 		const string ignored = "differs from the subtree only in characters that the preparation of RFC 4518 ignores";
@@ -295,16 +275,16 @@ public class TrustAnchorNameConstraintsTest
 		yield return static () => ("permitted, the same label", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "com"), null, null);
 		yield return static () => ("permitted, another case", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "COM"), null, null);
 		yield return static () => ("permitted, a space at the end", DomainComponent(ia5String, "com"), null, DomainComponent(ia5String, "com "), CertificateValidationError.NotValidForUsage, notPermitted);
-		yield return static () => ("permitted, a space at the end in UTF8String", DomainComponent(ia5String, "com"), null, DomainComponent(utf8String, "com "), CertificateValidationError.NotValidForUsage, notPermitted);
-		yield return static () => ("permitted, a space among the attributes of a relative name", Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(CommonNameType, printableString, "x"))), null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(CommonNameType, printableString, "x"))), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("permitted, a space at the end in UTF8String", DomainComponent(ia5String, "com"), null, DomainComponent(Utf8StringTag, "com "), CertificateValidationError.NotValidForUsage, notPermitted);
+		yield return static () => ("permitted, a space among the attributes of a relative name", Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(CommonNameType, PrintableStringTag, "x"))), null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(CommonNameType, PrintableStringTag, "x"))), CertificateValidationError.NotValidForUsage, notPermitted);
 		yield return static () => ("excluded, the same label", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "com"), CertificateValidationError.NotValidForUsage, certain);
-		yield return static () => ("excluded, another case in UTF8String", null, DomainComponent(ia5String, "com"), DomainComponent(utf8String, "COM"), CertificateValidationError.NotValidForUsage, certain);
+		yield return static () => ("excluded, another case in UTF8String", null, DomainComponent(ia5String, "com"), DomainComponent(Utf8StringTag, "COM"), CertificateValidationError.NotValidForUsage, certain);
 
 		// LDAP compares the type by caseIgnoreIA5Match (RFC 4519), which ignores insignificant spaces (RFC 4517, Sec. 4.2.7), so that a label that differs only in what RFC 4518 removes must not escape an excluded subtree.
 		yield return static () => ("excluded, a space at the end", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "com "), CertificateValidationError.NotValidForUsage, ignored);
 		yield return static () => ("excluded, a control code", null, DomainComponent(ia5String, "com"), DomainComponent(ia5String, "c\u0001om"), CertificateValidationError.NotValidForUsage, ignored);
-		yield return static () => ("excluded, a space among the attributes of a relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(CommonNameType, printableString, "x"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(CommonNameType, printableString, "x"))), CertificateValidationError.NotValidForUsage, ignored);
-		yield return static () => ("excluded, a space beside a domain component outside ASCII", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(DomainComponentType, ia5String, "x"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(DomainComponentType, utf8String, "É"))), CertificateValidationError.NotValidForUsage, ignored);
+		yield return static () => ("excluded, a space among the attributes of a relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(CommonNameType, PrintableStringTag, "x"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(CommonNameType, PrintableStringTag, "x"))), CertificateValidationError.NotValidForUsage, ignored);
+		yield return static () => ("excluded, a space beside a domain component outside ASCII", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com"), Attribute(DomainComponentType, ia5String, "x"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com "), Attribute(DomainComponentType, Utf8StringTag, "É"))), CertificateValidationError.NotValidForUsage, ignored);
 		yield return static () => ("excluded, a space in the last relative name", null, Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "example"))), Dn(Rdn(Attribute(DomainComponentType, ia5String, "com")), Rdn(Attribute(DomainComponentType, ia5String, "example "))), CertificateValidationError.NotValidForUsage, ignored);
 
 		// Labels that differ in other characters stay outside the subtree.
@@ -326,8 +306,7 @@ public class TrustAnchorNameConstraintsTest
 	private static async Task AssertDirectoryNameSubtree(string @case, byte[]? permitted, byte[]? excluded, byte[] subject, CertificateValidationError? error, string? message)
 	{
 		using Authority root = Authority.CreateRoot(more: [NameConstraints(permitted is null ? null : [DirectoryName(permitted)], excluded is null ? null : [DirectoryName(excluded)])]);
-		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		Certificate leaf = root.Issue(new Template { Subject = subject, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = [SubjectAlternativeNames("example.com"), AuthorityKeyIdentifier(root.KeyIdentifier)] });
+		Certificate leaf = root.Issue(LeafTemplate(AuthorityKeyIdentifier(root.KeyIdentifier)) with { Subject = subject });
 
 		CertificateValidationResult result = await Validate([root.Certificate], [leaf], hostName: "example.com");
 
@@ -350,10 +329,9 @@ public class TrustAnchorNameConstraintsTest
 	public async Task ANameWithAnObjectIdentifierBeyondTheLimitsOfTheBclDoesNotDecode()
 	{
 		using Authority attacker = Authority.CreateRoot("CN=Attacker", more: [NameConstraints([DnsName("example.com")])]);
-		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		byte[] subject = Sequence(Tlv(0x31, Sequence(Tlv(0x06, [.. Enumerable.Repeat((byte)0x2A, 64)]), Tlv(0x13, [(byte)'x']))), Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x13, [(byte)'L']))));
+		byte[] subject = Sequence(Tlv(0x31, Sequence(Tlv(0x06, [.. Enumerable.Repeat((byte)0x2A, 64)]), Tlv(0x13, [(byte)'x']))), Rdn(Attribute(CommonNameType, PrintableStringTag, "L")));
 
-		await Assert.That(() => attacker.Issue(new Template { Subject = subject, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key) })).Throws<ArgumentException>();
+		await Assert.That(() => attacker.Issue(new Template { Subject = subject, SubjectPublicKeyInfo = LeafPublicKey })).Throws<ArgumentException>();
 	}
 
 	// emailAddress is recognized by its identifier alone, after an identifier as long as AsnDecoder reads, and not by one that begins alike.
@@ -361,14 +339,13 @@ public class TrustAnchorNameConstraintsTest
 	public async Task FindsTheEmailAddressesOfTheSubjectByTheirIdentifier()
 	{
 		using Authority root = Authority.CreateRoot(more: [NameConstraints([Rfc822Name("example.com")])]);
-		using EcdsaP256 key = EcdsaP256.GenerateKey();
 		byte[] longIdentifier = Tlv(0x31, Sequence(Tlv(0x06, [.. Enumerable.Repeat((byte)0x2A, 63)]), Tlv(0x13, [(byte)'x'])));
-		byte[] outside = Sequence(longIdentifier, Tlv(0x31, Sequence(Oid("1.2.840.113549.1.9.1"), Tlv(0x16, "user@other.test"u8.ToArray()))));
-		byte[] inside = Sequence(longIdentifier, Tlv(0x31, Sequence(Oid("1.2.840.113549.1.9.1"), Tlv(0x16, "user@example.com"u8.ToArray()))));
-		byte[] notAnAddress = Sequence(longIdentifier, Tlv(0x31, Sequence(Oid("1.2.840.113549.1.9.10"), Tlv(0x16, "user@other.test"u8.ToArray()))));
-		Certificate outsideLeaf = root.Issue(new Template { Subject = outside, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key) });
-		Certificate insideLeaf = root.Issue(new Template { Subject = inside, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key) });
-		Certificate otherLeaf = root.Issue(new Template { Subject = notAnAddress, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key) });
+		byte[] outside = Dn(longIdentifier, Rdn(Attribute(EmailAddressType, 0x16, "user@other.test")));
+		byte[] inside = Dn(longIdentifier, Rdn(Attribute(EmailAddressType, 0x16, "user@example.com")));
+		byte[] notAnAddress = Dn(longIdentifier, Rdn(Attribute("1.2.840.113549.1.9.10", 0x16, "user@other.test")));
+		Certificate outsideLeaf = root.Issue(new Template { Subject = outside, SubjectPublicKeyInfo = LeafPublicKey });
+		Certificate insideLeaf = root.Issue(new Template { Subject = inside, SubjectPublicKeyInfo = LeafPublicKey });
+		Certificate otherLeaf = root.Issue(new Template { Subject = notAnAddress, SubjectPublicKeyInfo = LeafPublicKey });
 
 		using (Assert.Multiple())
 		{
@@ -392,8 +369,7 @@ public class TrustAnchorNameConstraintsTest
 		Certificate leafOfRollover = rollover.IssueLeaf("O=Example");
 		Certificate leafOfOutside = outsideIntermediate.IssueLeaf("O=Example");
 		Certificate plain = nonCritical.IssueLeaf("CN=Outside");
-		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		Certificate selfIssuedLeaf = critical.Issue(new Template { Subject = critical.Name, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = [SubjectAlternativeNames("example.com")] });
+		Certificate selfIssuedLeaf = critical.Issue(LeafTemplate() with { Subject = critical.Name });
 
 		using (Assert.Multiple())
 		{
@@ -424,15 +400,13 @@ public class TrustAnchorNameConstraintsTest
 	[Test]
 	public async Task StopsBeforeTooManyDirectoryNameComparisons()
 	{
-		byte[] relativeName = Tlv(0x31, Sequence(Oid("2.5.4.3"), Tlv(0x13, [(byte)'a'])));
+		byte[] relativeName = Rdn(Attribute(CommonNameType, PrintableStringTag, "a"));
 		byte[] under = Sequence([.. Enumerable.Repeat(relativeName, 1000)]);
 		byte[] over = Sequence([.. Enumerable.Repeat(relativeName, 1100)]);
 		using Authority underRoot = Authority.CreateRoot("CN=Under", more: [NameConstraints([DirectoryName(under)])]);
 		using Authority overRoot = Authority.CreateRoot("CN=Over", more: [NameConstraints([DirectoryName(over)])]);
-		using EcdsaP256 underKey = EcdsaP256.GenerateKey();
-		using EcdsaP256 overKey = EcdsaP256.GenerateKey();
-		Certificate underLeaf = underRoot.Issue(new Template { Subject = under, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(underKey), Extensions = [SubjectAlternativeNames("example.com")] });
-		Certificate overLeaf = overRoot.Issue(new Template { Subject = over, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(overKey), Extensions = [SubjectAlternativeNames("example.com")] });
+		Certificate underLeaf = underRoot.Issue(LeafTemplate() with { Subject = under });
+		Certificate overLeaf = overRoot.Issue(LeafTemplate() with { Subject = over });
 
 		using (Assert.Multiple())
 		{
@@ -504,8 +478,6 @@ public class TrustAnchorNameConstraintsTest
 	public static IEnumerable<Func<(string Case, byte[]? Permitted, byte[]? Excluded, byte[] Subject, CertificateValidationError? Error, string? Message)>> CaseIgnoreCases()
 	{
 		const byte ia5String = 0x16;
-		const byte utf8String = 0x0C;
-		const byte printableString = 0x13;
 		const string notPermitted = "do not permit";
 		const string certain = "which the name constraints of";
 		const string ignored = "differs from the subtree only in characters that the preparation of RFC 4518 ignores";
@@ -519,7 +491,7 @@ public class TrustAnchorNameConstraintsTest
 
 			byte[] WithCommonName(string value)
 			{
-				return Dn(Rdn(Attribute(type, ia5String, value), Attribute(CommonNameType, printableString, "x")));
+				return Dn(Rdn(Attribute(type, ia5String, value), Attribute(CommonNameType, PrintableStringTag, "x")));
 			}
 
 			yield return () => ($"{label}, permitted, the same value", Value(ia5String, "a@example.com"), null, Value(ia5String, "a@example.com"), null, null);
@@ -527,7 +499,7 @@ public class TrustAnchorNameConstraintsTest
 			yield return () => ($"{label}, permitted, a space at the end", Value(ia5String, "a@example.com"), null, Value(ia5String, "a@example.com "), CertificateValidationError.NotValidForUsage, notPermitted);
 			yield return () => ($"{label}, permitted, a space among the attributes of a relative name", WithCommonName("a@example.com"), null, WithCommonName("a@example.com "), CertificateValidationError.NotValidForUsage, notPermitted);
 			yield return () => ($"{label}, excluded, the same value", null, Value(ia5String, "a@example.com"), Value(ia5String, "a@example.com"), CertificateValidationError.NotValidForUsage, certain);
-			yield return () => ($"{label}, excluded, another case in UTF8String", null, Value(ia5String, "a@example.com"), Value(utf8String, "A@EXAMPLE.COM"), CertificateValidationError.NotValidForUsage, certain);
+			yield return () => ($"{label}, excluded, another case in UTF8String", null, Value(ia5String, "a@example.com"), Value(Utf8StringTag, "A@EXAMPLE.COM"), CertificateValidationError.NotValidForUsage, certain);
 
 			// A relying party that supports only caseIgnoreMatch, as RFC 5280, Sec. 7.1, allows, prepares the values by RFC 4518, so that one that differs only in what it removes must not escape an excluded subtree.
 			yield return () => ($"{label}, excluded, a space at the end", null, Value(ia5String, "a@example.com"), Value(ia5String, "a@example.com "), CertificateValidationError.NotValidForUsage, ignored);
@@ -552,7 +524,7 @@ public class TrustAnchorNameConstraintsTest
 
 	private static byte[] Organization(string value)
 	{
-		return Sequence(Tlv(0x31, Sequence(Oid("2.5.4.10"), Tlv(0x0C, System.Text.Encoding.UTF8.GetBytes(value)))));
+		return Dn(Rdn(Attribute("2.5.4.10", Utf8StringTag, value)));
 	}
 
 	private static byte[] DomainComponent(byte tag, string value)

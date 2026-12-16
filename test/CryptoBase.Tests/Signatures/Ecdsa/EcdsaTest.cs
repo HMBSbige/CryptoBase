@@ -140,9 +140,9 @@ internal sealed class EcdsaTest<T> where T : class, IEcdsa<T>
 
 				await Assert.That(Sign(key, algorithm, message, [])).IsEquivalentTo(deterministic, CollectionOrdering.Matching);
 				await Assert.That(Sign(key, algorithm, message, additionalData)).IsEquivalentTo(hedged, CollectionOrdering.Matching);
-				await Assert.That(hedged).IsNotEquivalentTo(deterministic);
-				await Assert.That(Sign(key, algorithm, message, Flip(additionalData, 31))).IsNotEquivalentTo(hedged);
-				await Assert.That(randomized).IsNotEquivalentTo(deterministic);
+				await Assert.That(hedged).IsNotEquivalentTo(deterministic, CollectionOrdering.Matching);
+				await Assert.That(Sign(key, algorithm, message, Flip(additionalData, 31))).IsNotEquivalentTo(hedged, CollectionOrdering.Matching);
+				await Assert.That(randomized).IsNotEquivalentTo(deterministic, CollectionOrdering.Matching);
 				await Assert.That(key.Verify(algorithm, message, deterministic)).IsTrue();
 				await Assert.That(key.Verify(algorithm, message, hedged)).IsTrue();
 				await Assert.That(key.Verify(algorithm, message, randomized)).IsTrue();
@@ -547,7 +547,7 @@ internal sealed class EcdsaTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(contents.Length).IsBetween(0x80, 0xFF);
-			await Assert.That(signature.AsSpan(0, 3).ToArray()).IsEquivalentTo((byte[])[0x30, 0x81, (byte)contents.Length], CollectionOrdering.Matching);
+			await Assert.That(signature.AsMemory(0, 3)).IsEquivalentTo((byte[])[0x30, 0x81, (byte)contents.Length], CollectionOrdering.Matching);
 			await Assert.That(key.Verify(SignatureAlgorithm.EcdsaSha512, message, signature)).IsTrue();
 			await Assert.That(key.Verify(SignatureAlgorithm.EcdsaSha512, message, [0x30, 0x82, 0, (byte)contents.Length, .. contents])).IsFalse();
 			await Assert.That(key.Verify(SignatureAlgorithm.EcdsaSha512, message, [0x30, 0x83, 0, 0, (byte)contents.Length, .. contents])).IsFalse();

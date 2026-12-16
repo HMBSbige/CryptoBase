@@ -103,12 +103,8 @@ public class HotpTest
 	}
 
 	[Test]
-	[Arguments("")]
-	[Arguments("75522")]
-	[Arguments("7552240")]
-	[Arguments("755225")]
-	[Arguments("75522\0")]
-	public async Task VerifyRejectsOtherCodes(string code)
+	[MatrixDataSource]
+	public async Task VerifyRejectsOtherCodes([Matrix("", "75522", "7552240", "755225", "75522\0")] string code)
 	{
 		using Hotp<Sha1Core> hotp = Hotp<Sha1Core>.Create(Rfc4226Secret, OtpCodeFormat.Decimal(6));
 
@@ -168,11 +164,8 @@ public class HotpTest
 	}
 
 	[Test]
-	[Arguments(int.MinValue)]
-	[Arguments(0)]
-	[Arguments(5)]
-	[Arguments(10)]
-	public async Task DecimalRejectsOtherDigitCounts(int digits)
+	[MatrixDataSource]
+	public async Task DecimalRejectsOtherDigitCounts([Matrix(int.MinValue, 0, 5, 10)] int digits)
 	{
 		await Assert.That(() => OtpCodeFormat.Decimal(digits)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("digits");
 	}

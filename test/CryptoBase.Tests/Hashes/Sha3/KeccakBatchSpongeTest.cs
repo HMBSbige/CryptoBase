@@ -4,7 +4,7 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Hashes.Sha3;
 
-public class KeccakBatchSpongeTest
+internal sealed class KeccakBatchSpongeTest
 {
 	// Stream counts below, at and past each kernel width, so that groups end both full and partial.
 	private static readonly int[] StreamCounts = [1, 2, 3, 4, 5, 7, 8, 9, 30];
@@ -14,85 +14,38 @@ public class KeccakBatchSpongeTest
 
 	private static readonly int[] PrefixLengths = [KeccakBatchSponge<KeccakRate168>.ShortPrefixLength, KeccakBatchSponge<KeccakRate168>.LongPrefixLength];
 
-	public static IEnumerable<int> Rates => [72, 104, 136, 144, 168];
-
-	// Each forces one kernel for every group.
-	public static IEnumerable<int> Lanes => [1, 2, 4, 8];
-
-	// As Lanes, and zero to let ResetWithGuests choose.
-	public static IEnumerable<int> SeededLanes => [0, 1, 2, 4, 8];
-
 	[Test]
 	public async Task ScheduleCoversEveryStream()
 	{
-		TestContext.Current?.Output.WriteLine($"Widest kernel: {KeccakP1600KernelCase.For(KeccakP1600Batch.MaxLanes)}");
+		TestContext context = TestContext.GetRequiredCurrent();
+		context.Output.WriteLine($"Widest kernel: {KeccakP1600KernelCase.For(KeccakP1600Batch.MaxLanes)}");
 
 		for (int streams = 1; streams <= 64; ++streams)
 		{
-			List<string> groups = [];
+			List<string>? groups = ChosenStreamCounts.Contains(streams) ? [] : null;
 
 			for (int remaining = streams; remaining > 0;)
 			{
 				int lanes = KeccakP1600Batch.ChooseLanes(remaining);
-				await Assert.That(KeccakP1600KernelCase.For(lanes).IsSupported).IsTrue().Because($"{lanes} lanes for {remaining} of {streams} streams");
+				KeccakP1600KernelCase kernel = KeccakP1600KernelCase.For(lanes);
+				await Assert.That(kernel.IsSupported).IsTrue().Because($"{lanes} lanes for {remaining} of {streams} streams");
 
 				int count = Math.Min(remaining, lanes);
-				groups.Add($"{KeccakP1600KernelCase.For(lanes)}[{count}]");
+				groups?.Add($"{kernel}[{count}]");
 				remaining -= count;
 			}
 
-			if (ChosenStreamCounts.Contains(streams))
+			if (groups is not null)
 			{
-				TestContext.Current?.Output.WriteLine($"{streams} streams: {string.Join(" + ", groups)}");
+				context.Output.WriteLine($"{streams} streams: {string.Join(" + ", groups)}");
 			}
 		}
-	}
-
-	// The vector paths store whole words of every stream four or eight at a time, so outputs that end at an inaccessible page must squeeze without faulting;
-	// the last stream of the last group reaches the page.
-	[Test]
-	[CombinedDataSources]
-	public Task SqueezeStaysWithinOutputs([MethodDataSource(nameof(Rates))] int rate, [MethodDataSource(nameof(Lanes))] int lanes)
-	{
-		GuardPageBuffer.SkipUnlessSupported();
-		SkipUnlessSupported(KeccakP1600KernelCase.For(lanes));
-
-		return rate switch
-		{
-			72 => VerifyBeforeGuardPages<KeccakRate72>(lanes),
-			104 => VerifyBeforeGuardPages<KeccakRate104>(lanes),
-			136 => VerifyBeforeGuardPages<KeccakRate136>(lanes),
-			144 => VerifyBeforeGuardPages<KeccakRate144>(lanes),
-			168 => VerifyBeforeGuardPages<KeccakRate168>(lanes),
-			_ => throw new ArgumentOutOfRangeException(nameof(rate))
-		};
-	}
-
-	// Zero lanes lets ResetWithGuests choose.
-	[Test]
-	[CombinedDataSources]
-	public Task SeededResetMatchesIndependentSponges([MethodDataSource(nameof(Rates))] int rate, [MethodDataSource(nameof(SeededLanes))] int lanes)
-	{
-		if (lanes is not 0)
-		{
-			SkipUnlessSupported(KeccakP1600KernelCase.For(lanes));
-		}
-
-		return rate switch
-		{
-			72 => VerifySeeded<KeccakRate72>(KeccakReference.Sha3DomainSeparator, lanes),
-			104 => VerifySeeded<KeccakRate104>(KeccakReference.Sha3DomainSeparator, lanes),
-			136 => VerifySeeded<KeccakRate136>(KeccakReference.ShakeDomainSeparator, lanes),
-			144 => VerifySeeded<KeccakRate144>(KeccakReference.Sha3DomainSeparator, lanes),
-			168 => VerifySeeded<KeccakRate168>(KeccakReference.ShakeDomainSeparator, lanes),
-			_ => throw new ArgumentOutOfRangeException(nameof(rate))
-		};
 	}
 
 	// The prefix and the suffixes may end at an inaccessible page.
 	[Test]
-	[MethodDataSource(nameof(Lanes))]
-	public async Task SeededResetStaysWithinPrefixAndSuffixes(int lanes)
+	[MatrixDataSource]
+	public async Task SeededResetStaysWithinPrefixAndSuffixes([Matrix(1, 2, 4, 8)] int lanes)
 	{
 		GuardPageBuffer.SkipUnlessSupported();
 		SkipUnlessSupported(KeccakP1600KernelCase.For(lanes));
@@ -130,10 +83,22 @@ public class KeccakBatchSpongeTest
 		}
 	}
 
+	// The vector paths store whole words of every stream four or eight at a time, so outputs that end at an inaccessible page must squeeze without faulting;
+	// the last stream of the last group reaches the page.
 	// The seeds of ML-KEM and ML-DSA, squeezed for whole and partial word tiles.
 	// Groups of the forced kernel width leave a partial group where it does not divide the streams.
-	private static async Task VerifyBeforeGuardPages<TRate>(int lanes) where TRate : IKeccakRate
+	[Test]
+	[GenerateGenericTest(typeof(KeccakRate72))]
+	[GenerateGenericTest(typeof(KeccakRate104))]
+	[GenerateGenericTest(typeof(KeccakRate136))]
+	[GenerateGenericTest(typeof(KeccakRate144))]
+	[GenerateGenericTest(typeof(KeccakRate168))]
+	[MatrixDataSource]
+	public async Task SqueezeStaysWithinOutputs<TRate>([Matrix(1, 2, 4, 8)] int lanes) where TRate : IKeccakRate
 	{
+		GuardPageBuffer.SkipUnlessSupported();
+		SkipUnlessSupported(KeccakP1600KernelCase.For(lanes));
+
 		int rate = TRate.RateInBytes;
 		(int Streams, int PrefixLength, int SuffixLength, int OutputLength)[] cases = [(8, 32, 2, 3 * rate), (8, 64, 2, 2 * rate + 32), (8, 32, 1, 32), (8, 64, 2, 33), (4, 64, 2, rate + 33)];
 
@@ -173,9 +138,23 @@ public class KeccakBatchSpongeTest
 	}
 
 	// Each group squeezes in lockstep across block boundaries and from mid-block, then hands every stream to a sponge of its own to squeeze more.
-	private static async Task VerifySeeded<TRate>(byte domainSeparator, int lanes) where TRate : IKeccakRate
+	// Zero lanes lets ResetWithGuests choose.
+	[Test]
+	[GenerateGenericTest(typeof(KeccakRate72))]
+	[GenerateGenericTest(typeof(KeccakRate104))]
+	[GenerateGenericTest(typeof(KeccakRate136))]
+	[GenerateGenericTest(typeof(KeccakRate144))]
+	[GenerateGenericTest(typeof(KeccakRate168))]
+	[MatrixDataSource]
+	public async Task SeededResetMatchesIndependentSponges<TRate>([Matrix(0, 1, 2, 4, 8)] int lanes) where TRate : IKeccakRate
 	{
+		if (lanes is not 0)
+		{
+			SkipUnlessSupported(KeccakP1600KernelCase.For(lanes));
+		}
+
 		int rate = TRate.RateInBytes;
+		byte domainSeparator = rate is 136 or 168 ? KeccakReference.ShakeDomainSeparator : KeccakReference.Sha3DomainSeparator;
 		int[] squeezeLengths = [3 * rate, 7, rate + 1];
 		int extractedLength = rate + 5;
 		int outputLength = squeezeLengths.Sum() + extractedLength;

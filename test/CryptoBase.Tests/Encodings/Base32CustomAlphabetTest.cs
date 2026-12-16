@@ -30,18 +30,10 @@ public class Base32CustomAlphabetTest
 		OperationStatus decodeCharStatus = encoding.DecodeFromChars(encodedChars, decodedChars, out int decodeCharsConsumed, out int charsDecoded);
 		OperationStatus decodeUtf8Status = encoding.DecodeFromUtf8(encodedUtf8, decodedUtf8, out int decodeBytesConsumed, out int bytesDecoded);
 
-		await Assert.That(encodeCharStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(encodeUtf8Status).IsEqualTo(OperationStatus.Done);
-		await Assert.That(decodeCharStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(decodeUtf8Status).IsEqualTo(OperationStatus.Done);
-		await Assert.That(encodeCharsConsumed).IsEqualTo(source.Length);
-		await Assert.That(encodeBytesConsumed).IsEqualTo(source.Length);
-		await Assert.That(charsWritten).IsEqualTo(expected.Length);
-		await Assert.That(bytesWritten).IsEqualTo(expected.Length);
-		await Assert.That(decodeCharsConsumed).IsEqualTo(expected.Length);
-		await Assert.That(decodeBytesConsumed).IsEqualTo(expected.Length);
-		await Assert.That(charsDecoded).IsEqualTo(source.Length);
-		await Assert.That(bytesDecoded).IsEqualTo(source.Length);
+		await Assert.That((encodeCharStatus, encodeCharsConsumed, charsWritten)).IsEqualTo((OperationStatus.Done, source.Length, expected.Length));
+		await Assert.That((encodeUtf8Status, encodeBytesConsumed, bytesWritten)).IsEqualTo((OperationStatus.Done, source.Length, expected.Length));
+		await Assert.That((decodeCharStatus, decodeCharsConsumed, charsDecoded)).IsEqualTo((OperationStatus.Done, expected.Length, source.Length));
+		await Assert.That((decodeUtf8Status, decodeBytesConsumed, bytesDecoded)).IsEqualTo((OperationStatus.Done, expected.Length, source.Length));
 		await Assert.That(encodedChars).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		await Assert.That(encodedUtf8).IsEquivalentTo(expectedUtf8, CollectionOrdering.Matching);
 		await Assert.That(decodedChars).IsEquivalentTo(source, CollectionOrdering.Matching);
@@ -131,7 +123,7 @@ public class Base32CustomAlphabetTest
 
 	[Test]
 	[MatrixDataSource]
-	public async Task CustomAlphabetUtf8DecodeReportsInvalidData([Matrix((byte)'!', (byte)0x80, (byte)0xff)] byte invalidSymbol, [Matrix(15, 16, 63, 64, 127, 128, 255, 327)] int invalidOffset)
+	public async Task CustomAlphabetUtf8DecodeReportsInvalidData([Matrix<byte>((byte)'!', 0x80, 0xff)] byte invalidSymbol, [Matrix(15, 16, 63, 64, 127, 128, 255, 327)] int invalidOffset)
 	{
 		const string alphabet = LowercaseAlphabet;
 		const int sourceLength = 205;

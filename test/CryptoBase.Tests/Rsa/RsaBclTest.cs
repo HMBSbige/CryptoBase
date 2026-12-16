@@ -11,8 +11,8 @@ namespace CryptoBase.Tests.Rsa;
 internal sealed class RsaBclTest
 {
 	[Test]
-	[MatrixDataSource]
-	public async Task SignaturesInteroperate([Matrix(2048, 3072, 4096)] int bits, [Matrix(SignatureAlgorithm.RsaPkcs1Sha256, SignatureAlgorithm.RsaPkcs1Sha384, SignatureAlgorithm.RsaPkcs1Sha512, SignatureAlgorithm.RsaPssSha256, SignatureAlgorithm.RsaPssSha384, SignatureAlgorithm.RsaPssSha512)] SignatureAlgorithm algorithm)
+	[CombinedDataSources]
+	public async Task SignaturesInteroperate([Arguments(2048, 3072, 4096)] int bits, [MethodDataSource(typeof(RsaTestUtils), nameof(Algorithms))] SignatureAlgorithm algorithm)
 	{
 		using RsaKey key = ImportKey(bits);
 		using RSA bcl = CreateBclKey(bits);
@@ -73,10 +73,8 @@ internal sealed class RsaBclTest
 
 	// Each import of the platform's encodings exports them byte for byte, and the platform's import of ours exports ours.
 	[Test]
-	[Arguments(2048)]
-	[Arguments(3072)]
-	[Arguments(4096)]
-	public async Task KeyFormatsMatch(int bits)
+	[MatrixDataSource]
+	public async Task KeyFormatsMatch([Matrix(2048, 3072, 4096)] int bits)
 	{
 		using RSA bcl = CreateBclKey(bits);
 		byte[] rsaPublicKey = bcl.ExportRSAPublicKey();

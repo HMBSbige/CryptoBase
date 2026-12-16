@@ -9,19 +9,15 @@ public class Blake3HashAlgorithmTest
 {
 	private const int OutputLength = 2 * 64 + 33;
 
-	public static IEnumerable<int> TreeLengths => [0, 1, 1024, 1025, 2048, 2049, 3072, 3073, 4096, 4097, 5121, 8192, 8193, 16385, 31751, 65536, 65537, 132097];
-
 	private static readonly int[] PieceLengths = [1, 63, 64, 65, 1023, 1024, 1025, 2047, 2048, 3000, 4096, 5000, 16384];
 
 	private static readonly int[] HeadLengths = [1, 1023, 1024, 1025, 2048, 3072, 5000];
 
-	public static IEnumerable<ulong> OutputPositions => [0, 1, 63, 64, 65, 1000, (1UL << 38) - 130, 1UL << 38, ulong.MaxValue - 4000];
-
 	private static readonly int[] OutputLengths = [0, 1, 63, 64, 65, 33 * 64 + 7];
 
 	[Test]
-	[CombinedDataSources]
-	public async Task IncrementalMatchesReference([MethodDataSource(nameof(TreeLengths))] int length, [MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))] Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task IncrementalMatchesReference([Matrix(0, 1, 1024, 1025, 2048, 2049, 3072, 3073, 4096, 4097, 5121, 8192, 8193, 16385, 31751, 65536, 65537, 132097)] int length, [Matrix] Blake3Mode mode)
 	{
 		byte[] source = CreateDeterministicSource(length);
 		byte[] expected = Blake3TestUtils.ReferenceHash(mode, source, OutputLength);
@@ -53,8 +49,8 @@ public class Blake3HashAlgorithmTest
 	}
 
 	[Test]
-	[CombinedDataSources]
-	public async Task ExtendedOutputMatchesReference([Arguments(0, 65, 1025, 4097)] int inputLength, [MethodDataSource(nameof(OutputPositions))] ulong position)
+	[MatrixDataSource]
+	public async Task ExtendedOutputMatchesReference([Matrix(0, 65, 1025, 4097)] int inputLength, [Matrix<ulong>(0, 1, 63, 64, 65, 1000, (1UL << 38) - 130, 1UL << 38, ulong.MaxValue - 4000)] ulong position)
 	{
 		byte[] source = CreateDeterministicSource(inputLength);
 
@@ -120,8 +116,8 @@ public class Blake3HashAlgorithmTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))]
-	public async Task LifecycleContract(Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task LifecycleContract([Matrix] Blake3Mode mode)
 	{
 		byte[] source = CreateDeterministicSource(3000);
 		byte[] expected = Blake3TestUtils.ReferenceHash(mode, source, Blake3HashAlgorithm.HashLength);
@@ -245,8 +241,8 @@ public class Blake3HashAlgorithmTest
 	}
 
 	[Test]
-	[CombinedDataSources]
-	public async Task ResetErasesAllButTheKeyInSecretModes([Arguments(Blake3Mode.KeyedHash, Blake3Mode.DeriveKey)] Blake3Mode mode, [Arguments(false, true)] bool getHashAndReset, [Arguments(false, true)] bool readLast)
+	[MatrixDataSource]
+	public async Task ResetErasesAllButTheKeyInSecretModes([Matrix(Blake3Mode.KeyedHash, Blake3Mode.DeriveKey)] Blake3Mode mode, [Matrix] bool getHashAndReset, [Matrix] bool readLast)
 	{
 		const int length = 21300;
 		byte[] source = CreateDeterministicSource(length);
@@ -346,10 +342,8 @@ public class Blake3HashAlgorithmTest
 	}
 
 	[Test]
-	[Arguments(1U)]
-	[Arguments(2U)]
-	[Arguments(3U)]
-	public async Task ReadsAtRandomBetweenAppendsMatchReference(uint seed)
+	[MatrixDataSource]
+	public async Task ReadsAtRandomBetweenAppendsMatchReference([Matrix(1U, 2U, 3U)] uint seed)
 	{
 		byte[] source = CreateDeterministicSource(200_000);
 		List<(int, bool)> pieces = [];
@@ -371,8 +365,8 @@ public class Blake3HashAlgorithmTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))]
-	public async Task StateAfterReadsSupportsTheLifecycle(Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task StateAfterReadsSupportsTheLifecycle([Matrix] Blake3Mode mode)
 	{
 		const int headLength = 4 * 1024 + 500;
 		const int pieceLength = 1000;
@@ -445,12 +439,8 @@ public class Blake3HashAlgorithmTest
 	}
 
 	[Test]
-	[Arguments(0)]
-	[Arguments(1)]
-	[Arguments(1024)]
-	[Arguments(1025)]
-	[Arguments(5000)]
-	public async Task DeriveKeyAcceptsContextsOfAnyLength(int contextLength)
+	[MatrixDataSource]
+	public async Task DeriveKeyAcceptsContextsOfAnyLength([Matrix(0, 1, 1024, 1025, 5000)] int contextLength)
 	{
 		byte[] context = CreateDeterministicSource(contextLength);
 		byte[] keyMaterial = CreateDeterministicSource(2000);
@@ -469,8 +459,8 @@ public class Blake3HashAlgorithmTest
 	}
 
 	[Test]
-	[CombinedDataSources]
-	public async Task HashDataSupportsOverlappingSourceAndDestination([Arguments(1, 1025, 132097)] int length, [Arguments(1, -1)] int maxDegreeOfParallelism)
+	[MatrixDataSource]
+	public async Task HashDataSupportsOverlappingSourceAndDestination([Matrix(1, 1025, 132097)] int length, [Matrix(1, -1)] int maxDegreeOfParallelism)
 	{
 		byte[] source = CreateDeterministicSource(length);
 

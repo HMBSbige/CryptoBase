@@ -188,17 +188,13 @@ internal static class SM9TestUtils
 		return key.TryDecapsulate(encapsulation, sharedKey) ? sharedKey : null;
 	}
 
-	// Whether the import of a user private key rejects it with the ArgumentException for privateKey, as for a key of another ID, master key or hid.
-	public static bool ImportThrows(Func<IDisposable> import)
+	public static IEnumerable<(byte Hid, BigInteger MasterKey)> OtherHidCases(int seed)
 	{
-		try
+		Random random = new(seed);
+
+		foreach (byte hid in (byte[])[0x00, 0x02, 0x05, 0x80, 0xFF])
 		{
-			using IDisposable _ = import();
-			return false;
-		}
-		catch (ArgumentException e) when (e.ParamName is "privateKey")
-		{
-			return true;
+			yield return (hid, RandomScalar(random));
 		}
 	}
 

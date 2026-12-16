@@ -64,19 +64,19 @@ public class ThreadPoolHelperBudgetTest
 	[Test]
 	public async Task QueueStopsAtTheCapacityUntilHelpersStart()
 	{
-		List<IThreadPoolWorkItem> queue = [];
-		ThreadPoolHelperBudget budget = new(2, queue.Add);
+		Queue<IThreadPoolWorkItem> queue = new();
+		ThreadPoolHelperBudget budget = new(2, queue.Enqueue);
 		TestHelper first = new(budget);
 		TestHelper second = new(budget);
 
 		int firstQueued = first.Queue(5);
 		int secondQueuedWhileFull = second.Queue(1);
 		int heldWhileFull = budget.Queued;
-		Start(queue, 1);
+		queue.Dequeue().Execute();
 		int secondQueuedAfterStart = second.Queue(3);
 		int heldAfterStart = budget.Queued;
 		int waiting = queue.Count;
-		Start(queue, waiting);
+		StartAll(queue);
 
 		using (Assert.Multiple())
 		{
@@ -91,12 +91,10 @@ public class ThreadPoolHelperBudgetTest
 	}
 
 	[Test]
-	[Arguments(QueueFailure.BeforeQueuing)]
-	[Arguments(QueueFailure.AfterQueuing)]
-	[Arguments(QueueFailure.AfterStarting)]
-	public async Task FailedQueuingReturnsEveryShareOnce(QueueFailure failure)
+	[MatrixDataSource]
+	public async Task FailedQueuingReturnsEveryShareOnce([Matrix] QueueFailure failure)
 	{
-		List<IThreadPoolWorkItem> queue = [];
+		Queue<IThreadPoolWorkItem> queue = new();
 		int attempts = 0;
 		ThreadPoolHelperBudget budget = new
 		(
@@ -104,7 +102,7 @@ public class ThreadPoolHelperBudgetTest
 			{
 				if (attempts++ is not 1)
 				{
-					queue.Add(helper);
+					queue.Enqueue(helper);
 					return;
 				}
 
@@ -112,7 +110,7 @@ public class ThreadPoolHelperBudgetTest
 				{
 					case QueueFailure.AfterQueuing:
 					{
-						queue.Add(helper);
+						queue.Enqueue(helper);
 						break;
 					}
 					case QueueFailure.AfterStarting:
@@ -130,7 +128,7 @@ public class ThreadPoolHelperBudgetTest
 		await Assert.That(() => helper.Queue(4)).ThrowsExactly<InvalidOperationException>();
 		int held = budget.Queued;
 		int waiting = queue.Count;
-		Start(queue, waiting);
+		StartAll(queue);
 
 		using (Assert.Multiple())
 		{
@@ -139,12 +137,10 @@ public class ThreadPoolHelperBudgetTest
 		}
 	}
 
-	private static void Start(List<IThreadPoolWorkItem> queue, int count)
+	private static void StartAll(Queue<IThreadPoolWorkItem> queue)
 	{
-		for (int i = 0; i < count; ++i)
+		while (queue.TryDequeue(out IThreadPoolWorkItem? helper))
 		{
-			IThreadPoolWorkItem helper = queue[0];
-			queue.RemoveAt(0);
 			helper.Execute();
 		}
 	}

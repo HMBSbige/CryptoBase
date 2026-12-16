@@ -93,7 +93,7 @@ public class Argon2PasswordHasherTest
 			changed.Add($"${fields[1]}${fields[2]}${fields[3]}${fields[4]}${ToBase64(changedHash)}");
 		}
 
-		await Assert.That(changed.Where(static encoded => Argon2PasswordHasher.Verify("password"u8, encoded))).IsEmpty();
+		await Assert.That(changed).DoesNotContain(static encoded => Argon2PasswordHasher.Verify("password"u8, encoded));
 	}
 
 	[Test]
@@ -113,10 +113,8 @@ public class Argon2PasswordHasherTest
 	}
 
 	[Test]
-	[Arguments(Argon2Type.Argon2d)]
-	[Arguments(Argon2Type.Argon2i)]
-	[Arguments(Argon2Type.Argon2id)]
-	public async Task HashRoundTrips(Argon2Type type)
+	[MatrixDataSource]
+	public async Task HashRoundTrips([Matrix] Argon2Type type)
 	{
 		Argon2Parameters parameters = new(64, 2, 2);
 		byte[] password = CreateDeterministicSource(20);
@@ -143,7 +141,7 @@ public class Argon2PasswordHasherTest
 
 	[Test]
 	[MatrixDataSource]
-	public async Task HashEncodesTheSaltAndTheDerivedKey([Matrix(Argon2Type.Argon2d, Argon2Type.Argon2i, Argon2Type.Argon2id)] Argon2Type type, [Matrix(8, 9, 10, 300)] int saltLength, [Matrix(4, 5, 6, 64, 300)] int hashLength)
+	public async Task HashEncodesTheSaltAndTheDerivedKey([Matrix] Argon2Type type, [Matrix(8, 9, 10, 300)] int saltLength, [Matrix(4, 5, 6, 64, 300)] int hashLength)
 	{
 		Argon2Parameters parameters = new(16, 1, 1);
 		byte[] password = CreateDeterministicSource(9);

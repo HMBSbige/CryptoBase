@@ -38,10 +38,8 @@ public class Sha3PermutationTest
 
 	// Random states checked against the reference cover PermuteScalar too, even where Permute takes the AVX-512 path.
 	[Test]
-	[Arguments(1)]
-	[Arguments(2)]
-	[Arguments(3)]
-	public async Task PermuteMatchesReference(int seed)
+	[MatrixDataSource]
+	public async Task PermuteMatchesReference([MatrixRange<int>(1, 3)] int seed)
 	{
 		InlineArray25<ulong> state = Sha3TestUtils.RandomState(seed);
 		InlineArray25<ulong> scalarState = state;

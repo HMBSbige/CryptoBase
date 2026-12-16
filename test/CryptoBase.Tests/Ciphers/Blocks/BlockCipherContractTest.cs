@@ -30,9 +30,8 @@ public class BlockCipherContractTest<T> where T : IBlockCipher<T>
 	}
 
 	[Test]
-	[Arguments(false)]
-	[Arguments(true)]
-	public async Task InvalidBuffersDoNotWrite(bool decrypt)
+	[MatrixDataSource]
+	public async Task InvalidBuffersDoNotWrite([Matrix] bool decrypt)
 	{
 		using T cipher = T.Create(CreateDeterministicSource(16));
 		byte[] source = CreateDeterministicSource(64);

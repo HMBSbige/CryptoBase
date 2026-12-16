@@ -9,140 +9,85 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.Wycheproof;
 
-public class WycheproofEcdsaTest
+[GenerateGenericTest(typeof(EcdsaP256))]
+[GenerateGenericTest(typeof(EcdsaP384))]
+[GenerateGenericTest(typeof(EcdsaP521))]
+internal sealed class WycheproofEcdsaTest<T> where T : class, IEcdsa<T>
 {
-	private static readonly string[] KeyEncodingFlags =
-	[
-		"InvalidAsn", "UnnamedCurve", "CompressedPoint", "CompressedPublic", "UnusedParam", "ModifiedCofactor", "ModifiedCurveParameter",
-		"ModifiedGenerator", "NoCofactor", "WrongOrder"
-	];
-
-	// Each file's acceptable SubjectPublicKeyInfo vectors carry these flags and are all rejected.
-	// A file with any other set fails, so that its vectors are decided anew.
-	private static readonly Dictionary<string, string[]> AcceptableFlags = new()
+	public static IEnumerable<EcdsaVerifyTestVector> DerVectors()
 	{
-		["ecdh_secp256r1_test.json"] = KeyEncodingFlags,
-		["ecdh_secp384r1_test.json"] = KeyEncodingFlags,
-		["ecdh_secp521r1_test.json"] = KeyEncodingFlags,
-	};
-
-	private static readonly Dictionary<string, string[]> DerFiles = new()
-	{
-		["secp256r1"] = ["ecdsa_secp256r1_sha256_test.json", "ecdsa_secp256r1_sha512_test.json"],
-		["secp384r1"] = ["ecdsa_secp384r1_sha256_test.json", "ecdsa_secp384r1_sha384_test.json", "ecdsa_secp384r1_sha512_test.json"],
-		["secp521r1"] = ["ecdsa_secp521r1_sha512_test.json"],
-	};
-
-	[Test]
-	[WycheproofVectors<EcdsaVerifyTestGroup, EcdsaVerifyTestVector>("ecdsa_secp256r1_sha256_test.json")]
-	[WycheproofVectors<EcdsaVerifyTestGroup, EcdsaVerifyTestVector>("ecdsa_secp256r1_sha512_test.json")]
-	public Task DerVerificationP256(EcdsaVerifyTestVector vector)
-	{
-		return VerifyVerification<EcdsaP256>(vector);
+		string curve = CurveOf<T>().Name;
+		int[] hashes = curve switch
+		{
+			"secp256r1" => [256, 512],
+			"secp384r1" => [256, 384, 512],
+			"secp521r1" => [512],
+			_ => throw new NotSupportedException(curve)
+		};
+		return hashes.SelectMany(hash => WycheproofVectors.Load<EcdsaVerifyTestGroup, EcdsaVerifyTestVector>($"ecdsa_{curve}_sha{hash}_test.json"));
 	}
 
-	[Test]
-	[WycheproofVectors<EcdsaVerifyTestGroup, EcdsaVerifyTestVector>("ecdsa_secp384r1_sha256_test.json")]
-	[WycheproofVectors<EcdsaVerifyTestGroup, EcdsaVerifyTestVector>("ecdsa_secp384r1_sha384_test.json")]
-	[WycheproofVectors<EcdsaVerifyTestGroup, EcdsaVerifyTestVector>("ecdsa_secp384r1_sha512_test.json")]
-	public Task DerVerificationP384(EcdsaVerifyTestVector vector)
-	{
-		return VerifyVerification<EcdsaP384>(vector);
-	}
+	public static IEnumerable<EcdhTestVector> PublicKeyVectors => WycheproofVectors.Load<EcdhTestVector>($"ecdh_{CurveOf<T>().Name}_test.json");
 
 	[Test]
-	[WycheproofVectors<EcdsaVerifyTestGroup, EcdsaVerifyTestVector>("ecdsa_secp521r1_sha512_test.json")]
-	public Task DerVerificationP521(EcdsaVerifyTestVector vector)
+	public async Task AcceptableSubjectPublicKeyInfoFlagsArePinned()
 	{
-		return VerifyVerification<EcdsaP521>(vector);
-	}
+		// Each file's acceptable SubjectPublicKeyInfo vectors carry these flags and are all rejected.
+		// A file with any other set fails, so that its vectors are decided anew.
+		string[] keyEncodingFlags =
+		[
+			"InvalidAsn", "UnnamedCurve", "CompressedPoint", "CompressedPublic", "UnusedParam", "ModifiedCofactor", "ModifiedCurveParameter",
+			"ModifiedGenerator", "NoCofactor", "WrongOrder"
+		];
+		IEnumerable<string> flags = PublicKeyVectors.Where(static vector => vector.Result is WycheproofResult.Acceptable).SelectMany(static vector => vector.Flags);
 
-	[Test]
-	[WycheproofVectors<EcdhTestVector>("ecdh_secp256r1_test.json")]
-	public Task SubjectPublicKeyInfoP256(EcdhTestVector vector)
-	{
-		return VerifySubjectPublicKeyInfo<EcdsaP256>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<EcdhTestVector>("ecdh_secp384r1_test.json")]
-	public Task SubjectPublicKeyInfoP384(EcdhTestVector vector)
-	{
-		return VerifySubjectPublicKeyInfo<EcdsaP384>(vector);
-	}
-
-	[Test]
-	[WycheproofVectors<EcdhTestVector>("ecdh_secp521r1_test.json")]
-	public Task SubjectPublicKeyInfoP521(EcdhTestVector vector)
-	{
-		return VerifySubjectPublicKeyInfo<EcdsaP521>(vector);
-	}
-
-	[Test]
-	[Arguments("ecdh_secp256r1_test.json")]
-	[Arguments("ecdh_secp384r1_test.json")]
-	[Arguments("ecdh_secp521r1_test.json")]
-	public async Task AcceptableSubjectPublicKeyInfoFlagsArePinned(string fileName)
-	{
-		IEnumerable<string> flags = WycheproofVectors.Load<EcdhTestVector>(fileName).Where(static vector => vector.Result is WycheproofResult.Acceptable).SelectMany(static vector => vector.Flags);
-
-		await Assert.That(flags.Distinct()).IsEquivalentTo(AcceptableFlags[fileName]);
+		await Assert.That(flags.Distinct()).IsEquivalentTo(keyEncodingFlags);
 	}
 
 	// The valid vectors with x(R) = r + n, which verification accepts only by comparing x(R) with r + n as well as with r.
 	[Test]
-	[Arguments("secp256r1")]
-	[Arguments("secp384r1")]
-	[Arguments("secp521r1")]
-	public async Task VectorsWithXAboveTheOrderVerify(string curveName)
+	public async Task VectorsWithXAboveTheOrderVerify()
 	{
-		CurveCase curve = CurveCase.Named(curveName);
+		CurveCase curve = CurveOf<T>();
 		ECReference reference = curve.Reference;
 		BigInteger n = curve.Order;
-		List<(string FileName, EcdsaVerifyTestVector Vector, BigInteger R, BigInteger W)> candidates = [];
+		List<(EcdsaVerifyTestVector Vector, BigInteger R, BigInteger W)> candidates = [];
 
-		foreach (string fileName in DerFiles[curve.Name])
+		foreach (EcdsaVerifyTestVector vector in DerVectors().Where(static vector => vector.Result is WycheproofResult.Valid))
 		{
-			foreach (EcdsaVerifyTestVector vector in WycheproofVectors.Load<EcdsaVerifyTestGroup, EcdsaVerifyTestVector>(fileName).Where(static vector => vector.Result is WycheproofResult.Valid))
-			{
-				AsnReader signature = new AsnReader(vector.Sig, AsnEncodingRules.DER).ReadSequence();
-				BigInteger r = signature.ReadInteger();
-				BigInteger s = signature.ReadInteger();
+			AsnReader signature = new AsnReader(vector.Sig, AsnEncodingRules.DER).ReadSequence();
+			BigInteger r = signature.ReadInteger();
+			BigInteger s = signature.ReadInteger();
 
-				if (r + n < reference.P)
-				{
-					candidates.Add((fileName, vector, r, BigInteger.ModPow(s, n - 2, n)));
-				}
+			if (r + n < reference.P)
+			{
+				candidates.Add((vector, r, BigInteger.ModPow(s, n - 2, n)));
 			}
 		}
 
 		// u1·G + u2·Q for all the candidates at once.
 		BigInteger[] u1 = [.. candidates.Select(c => new BigInteger(TruncatedHash(Hash(AlgorithmOf(c.Vector), c.Vector.Msg), curve), isUnsigned: true, isBigEndian: true) * c.W % n)];
 		CurvePoint?[] points = reference.Add(reference.Multiply(reference.Generator, u1), reference.Multiply([.. candidates.Select(c => curve.DecodePoint(c.Vector.PublicKey))], [.. candidates.Select(c => c.R * c.W % n)]));
-		List<string> found = [];
+		bool found = false;
 
 		using (Assert.Multiple())
 		{
-			foreach ((string fileName, EcdsaVerifyTestVector vector, _, _) in candidates.Where((candidate, i) => points[i]?.X == candidate.R + n))
+			foreach ((EcdsaVerifyTestVector vector, _, _) in candidates.Where((candidate, i) => points[i]?.X == candidate.R + n))
 			{
-				bool verified = curveName switch
-				{
-					"secp256r1" => VerifyDer<EcdsaP256>(vector),
-					"secp384r1" => VerifyDer<EcdsaP384>(vector),
-					_ => VerifyDer<EcdsaP521>(vector)
-				};
-
-				found.Add($"{fileName}, {vector}");
-				await Assert.That(verified).IsTrue().Because($"{fileName}, {vector}");
+				found = true;
+				using T key = T.ImportPublicKey(vector.PublicKey);
+				await Assert.That(key.Verify(AlgorithmOf(vector), vector.Msg, vector.Sig)).IsTrue().Because(vector.ToString());
 			}
 
-			await Assert.That(found).IsNotEmpty();
+			await Assert.That(found).IsTrue();
 		}
 	}
 
 	// Every group key is valid, and the files have no acceptable vectors.
 	// The first verification with an instance goes without the table of its public key, and the later ones use it.
-	private static async Task VerifyVerification<T>(EcdsaVerifyTestVector vector) where T : class, IEcdsa<T>
+	[Test]
+	[MethodDataSource(nameof(DerVectors))]
+	public async Task Verification(EcdsaVerifyTestVector vector)
 	{
 		SignatureAlgorithm algorithm = AlgorithmOf(vector);
 		using T key = T.ImportSubjectPublicKeyInfo(vector.PublicKeyDer);
@@ -162,12 +107,6 @@ public class WycheproofEcdsaTest
 		}
 	}
 
-	private static bool VerifyDer<T>(EcdsaVerifyTestVector vector) where T : class, IEcdsa<T>
-	{
-		using T key = T.ImportPublicKey(vector.PublicKey);
-		return key.Verify(AlgorithmOf(vector), vector.Msg, vector.Sig);
-	}
-
 	private static SignatureAlgorithm AlgorithmOf(EcdsaVerifyTestVector vector)
 	{
 		return vector.Sha switch
@@ -179,7 +118,9 @@ public class WycheproofEcdsaTest
 		};
 	}
 
-	private static async Task VerifySubjectPublicKeyInfo<T>(EcdhTestVector vector) where T : class, IEcdsa<T>
+	[Test]
+	[MethodDataSource(nameof(PublicKeyVectors))]
+	public async Task SubjectPublicKeyInfo(EcdhTestVector vector)
 	{
 		if (vector.Result is WycheproofResult.Valid)
 		{

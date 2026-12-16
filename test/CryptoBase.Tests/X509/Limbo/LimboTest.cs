@@ -62,7 +62,6 @@ public class LimboTest
 			Outcome outcome = outcomes[testcase.Id];
 			bool unexpectedSuccess = LimboTolerances.UnexpectedSuccesses.ContainsKey(testcase.Id);
 			bool unexpectedFailure = LimboTolerances.UnexpectedFailures.ContainsKey(testcase.Id);
-			string line = $"{testcase.Id}: expected {testcase.ExpectedResult}, got {outcome.Result}: {outcome.Detail}";
 
 			if (outcome.Result is Skipped)
 			{
@@ -82,13 +81,10 @@ public class LimboTest
 					stale.Add($"{testcase.Id} is tolerated, but conformant.");
 				}
 			}
-			else if (unexpectedSuccess && outcome.Result is Success || unexpectedFailure && outcome.Result is Failure)
-			{
-				tolerated.Add(line);
-			}
 			else
 			{
-				nonconformant.Add(line);
+				bool allowed = unexpectedSuccess && outcome.Result is Success || unexpectedFailure && outcome.Result is Failure;
+				(allowed ? tolerated : nonconformant).Add($"{testcase.Id}: expected {testcase.ExpectedResult}, got {outcome.Result}: {outcome.Detail}");
 			}
 		}
 
@@ -122,7 +118,7 @@ public class LimboTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(tolerated.Where(id => !ids.Contains(id))).IsEmpty();
+			await Assert.That(tolerated).All(ids.Contains);
 			await Assert.That(tolerated).HasDistinctItems();
 			await Assert.That(LimboTolerances.UnexpectedSuccesses.Values.Concat(LimboTolerances.UnexpectedFailures.Values)).All(static reason => reason.Length > 0);
 		}
@@ -133,7 +129,7 @@ public class LimboTest
 	public async Task RsaTestcasesHaveTheSameOutcomesWithPlatformRsaKey()
 	{
 		LimboTestcase[] testcases = [.. LimboTestcases.All.Where(static testcase => !IsDenialOfService(testcase) && HasRsaKey(testcase))];
-		ConcurrentDictionary<string, string> differences = new();
+		ConcurrentBag<string> differences = [];
 
 		await Parallel.ForEachAsync(testcases, async (testcase, _) =>
 		{
@@ -142,7 +138,7 @@ public class LimboTest
 
 			if (core != platform)
 			{
-				differences[testcase.Id] = $"RsaKey: {core.Result}, {core.Detail}; PlatformRsaKey: {platform.Result}, {platform.Detail}";
+				differences.Add($"{testcase.Id}: RsaKey: {core.Result}, {core.Detail}; PlatformRsaKey: {platform.Result}, {platform.Detail}");
 			}
 		});
 
@@ -151,7 +147,7 @@ public class LimboTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(testcases).IsNotEmpty();
-			await Assert.That(differences).IsEmpty().Because(string.Join(Environment.NewLine, differences.Select(static difference => $"{difference.Key}: {difference.Value}")));
+			await Assert.That(differences).IsEmpty().Because(string.Join(Environment.NewLine, differences));
 		}
 
 		static ISignatureKey ImportWithoutRsa(ReadOnlySpan<byte> subjectPublicKeyInfo)
@@ -209,7 +205,7 @@ public class LimboTest
 		};
 
 		// The validator checks only the usage that the validation kind implies, so the testcase may ask for that one alone.
-		if (purpose.Length is 0 || testcase.ExtendedKeyUsage is not ([] or [_]) || testcase.ExtendedKeyUsage is [var only] && only != purpose)
+		if (purpose.Length is 0 || testcase.ExtendedKeyUsage.Length > 1 || testcase.ExtendedKeyUsage is [var only] && only != purpose)
 		{
 			return new Outcome(Skipped, $"The validation kind {testcase.ValidationKind} with the extended key usages [{string.Join(", ", testcase.ExtendedKeyUsage)}] is not supported.");
 		}

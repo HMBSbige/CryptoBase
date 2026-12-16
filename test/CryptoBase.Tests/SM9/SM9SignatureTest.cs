@@ -95,9 +95,9 @@ public class SM9SignatureTest
 		{
 			await Assert.That(same).IsTrue();
 			await Assert.That(SignWith(key, message, [])).IsEquivalentTo(first, CollectionOrdering.Matching);
-			await Assert.That(SignWith(key, message, [1])).IsNotEquivalentTo(first);
-			await Assert.That(SignWith(key, "messagE"u8.ToArray(), [])).IsNotEquivalentTo(first);
-			await Assert.That(Sign(key, message)).IsNotEquivalentTo(Sign(key, message));
+			await Assert.That(SignWith(key, message, [1])).IsNotEquivalentTo(first, CollectionOrdering.Matching);
+			await Assert.That(SignWith(key, "messagE"u8.ToArray(), [])).IsNotEquivalentTo(first, CollectionOrdering.Matching);
+			await Assert.That(Sign(key, message)).IsNotEquivalentTo(Sign(key, message), CollectionOrdering.Matching);
 			await Assert.That(master.Verify(message, first, "Alice"u8)).IsTrue();
 		}
 	}
@@ -252,38 +252,34 @@ public class SM9SignatureTest
 	// For any hid, the keys are those of GM/T 0044.2, Sec. 5.3, and import with that hid, and the master key and its public key with that hid verify their signatures, h ‖ S and in DER.
 	// With another hid, verification fails and the import throws.
 	[Test]
-	public async Task OtherHidsSignAndVerify()
+	[MethodDataSource(typeof(SM9TestUtils), nameof(OtherHidCases), Arguments = [7])]
+	public async Task OtherHidsSignAndVerify(byte hid, BigInteger ks)
 	{
-		Random random = new(7);
 		byte[] id = "Alice"u8.ToArray();
 		byte[] message = "message"u8.ToArray();
-		List<string> failures = [];
+		using SM9SignatureMasterKey master = SM9SignatureMasterKey.ImportPrivateKey(Encode(ks), hid);
+		byte[] publicKey = ExportPublicKey(master);
+		using SM9SignatureMasterKey verifier = SM9SignatureMasterKey.ImportPublicKey(publicKey, hid);
+		using SM9SignatureMasterKey other = SM9SignatureMasterKey.ImportPublicKey(publicKey, (byte)(hid ^ 1));
+		using SM9SignatureKey key = master.ExtractKey(id);
+		byte[] privateKey = ExportPrivateKey(key);
+		BigInteger h1 = ReferenceHash(0x01, [.. id, hid]);
+		using SM9SignatureKey imported = SM9SignatureKey.ImportPrivateKey(privateKey, publicKey, id, hid);
+		byte[] signature = Sign(imported, message);
+		byte[] der = SignDer(key, message);
 
-		foreach (byte hid in (byte[])[0x00, 0x02, 0x05, 0x80, 0xFF])
+		using (Assert.Multiple())
 		{
-			BigInteger ks = RandomScalar(random);
-			using SM9SignatureMasterKey master = SM9SignatureMasterKey.ImportPrivateKey(Encode(ks), hid);
-			byte[] publicKey = ExportPublicKey(master);
-			using SM9SignatureMasterKey verifier = SM9SignatureMasterKey.ImportPublicKey(publicKey, hid);
-			using SM9SignatureMasterKey other = SM9SignatureMasterKey.ImportPublicKey(publicKey, (byte)(hid ^ 1));
-			using SM9SignatureKey key = master.ExtractKey(id);
-			byte[] privateKey = ExportPrivateKey(key);
-			BigInteger h1 = ReferenceHash(0x01, [.. id, hid]);
-			using SM9SignatureKey imported = SM9SignatureKey.ImportPrivateKey(privateKey, publicKey, id, hid);
-			byte[] signature = Sign(imported, message);
-			byte[] der = SignDer(key, message);
-
-			if (!privateKey.AsSpan().SequenceEqual(EncodePoint(Multiply(P1, ks * ECReference.Inverse((h1 + ks) % N, N) % N)!))
-				|| master.Hid != hid || verifier.Hid != hid
-				|| !master.Verify(message, signature, id) || !verifier.Verify(message, signature, id) || !verifier.VerifyDer(message, der, id)
-				|| other.Verify(message, signature, id) || other.VerifyDer(message, der, id)
-				|| !ImportThrows(() => SM9SignatureKey.ImportPrivateKey(privateKey, publicKey, id, (byte)(hid ^ 1))))
-			{
-				failures.Add($"hid {hid:X2}");
-			}
+			await Assert.That(privateKey).IsEquivalentTo(EncodePoint(Multiply(P1, ks * ECReference.Inverse((h1 + ks) % N, N) % N)!), CollectionOrdering.Matching);
+			await Assert.That(master.Hid).IsEqualTo(hid);
+			await Assert.That(verifier.Hid).IsEqualTo(hid);
+			await Assert.That(master.Verify(message, signature, id)).IsTrue();
+			await Assert.That(verifier.Verify(message, signature, id)).IsTrue();
+			await Assert.That(verifier.VerifyDer(message, der, id)).IsTrue();
+			await Assert.That(other.Verify(message, signature, id)).IsFalse();
+			await Assert.That(other.VerifyDer(message, der, id)).IsFalse();
+			await Assert.That(() => SM9SignatureKey.ImportPrivateKey(privateKey, publicKey, id, (byte)(hid ^ 1)).Dispose()).Throws<ArgumentException>().WithParameterName("privateKey");
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// The default hid is 0x01 and leaves the master public key unchanged.
@@ -308,7 +304,7 @@ public class SM9SignatureTest
 			await Assert.That(verifier.Hid).IsEqualTo((byte)0x01);
 			await Assert.That(other.Hid).IsEqualTo((byte)0x05);
 			await Assert.That(ExportPublicKey(other)).IsEquivalentTo(ExportPublicKey(master), CollectionOrdering.Matching);
-			await Assert.That(ExportPrivateKey(otherKey)).IsNotEquivalentTo(ExportPrivateKey(key));
+			await Assert.That(ExportPrivateKey(otherKey)).IsNotEquivalentTo(ExportPrivateKey(key), CollectionOrdering.Matching);
 			await Assert.That(verifier.Verify(message, Sign(key, message), "Alice"u8)).IsTrue();
 			await Assert.That(verifier.Verify(message, Sign(otherKey, message), "Alice"u8)).IsFalse();
 			await Assert.That(other.Verify(message, Sign(otherKey, message), "Alice"u8)).IsTrue();
@@ -364,20 +360,19 @@ public class SM9SignatureTest
 		SM9SignatureKey key = master.ExtractKey("Alice"u8);
 		SM9G1FixedBase privateKey = PrivateKeyOf(key);
 
-		while (TableOf(privateKey) is null)
+		for (int i = 0; i < SM9G1FixedBase.TableThreshold; ++i)
 		{
 			_ = Sign(key, [1]);
 		}
 
-		SM9BaseTable<SM9Fp> table = TableOf(privateKey)!;
-		bool filled = !table.Entries.ToArray().All(static entry => IsZero(in entry));
+		SM9BaseTable<SM9Fp> table = await Assert.That(TableOf(privateKey)).IsNotNull();
+		await Assert.That(table.Entries.ToArray()).Contains(static entry => !IsZero(in entry));
 		key.Dispose();
 		key.Dispose();
 		SM9AffinePoint<SM9Fp> stored = privateKey.Point;
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(filled).IsTrue();
 			await Assert.That(IsZero(in stored)).IsTrue();
 			await Assert.That(table.Entries.ToArray()).All(static entry => IsZero(in entry));
 			await Assert.That(TableOf(privateKey)).IsNull();

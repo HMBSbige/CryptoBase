@@ -18,7 +18,6 @@ internal abstract class ECFieldTest<TCurve, TField, TOrder>(int limbBits, ulong 
 {
 	private protected const int RandomCount = 32;
 
-	// ReSharper disable once StaticMemberInGenericType
 	private protected static readonly BigInteger P = ModulusCase.FromLimbs(TField.Modulus);
 
 	private static readonly int LimbCount = Unsafe.SizeOf<TField>() / sizeof(ulong);

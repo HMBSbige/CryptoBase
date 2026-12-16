@@ -90,8 +90,8 @@ public class SM9EncryptionTest
 			await Assert.That(Decrypt(otherBob, ciphertext)).IsNull();
 			await Assert.That(Decrypt(bob, Encrypt(master, plaintext, "Bob\0"u8.ToArray()))).IsNull();
 			await Assert.That(Decapsulate(bob, encapsulation, 32)).IsEquivalentTo(sharedKey, CollectionOrdering.Matching);
-			await Assert.That(Decapsulate(carol, encapsulation, 32)).IsNotEquivalentTo(sharedKey);
-			await Assert.That(Decapsulate(otherBob, encapsulation, 32)).IsNotEquivalentTo(sharedKey);
+			await Assert.That(Decapsulate(carol, encapsulation, 32)).IsNotEquivalentTo(sharedKey, CollectionOrdering.Matching);
+			await Assert.That(Decapsulate(otherBob, encapsulation, 32)).IsNotEquivalentTo(sharedKey, CollectionOrdering.Matching);
 		}
 	}
 
@@ -215,7 +215,7 @@ public class SM9EncryptionTest
 			await Assert.That(Decapsulate(key, c, 1)).IsNull();
 			await Assert.That(Decapsulate(key, c, 2)).IsNotNull();
 			await Assert.That(Decrypt(key, ciphertext)).IsNull();
-			await Assert.That(encrypted.AsSpan(0, 64).ToArray()).IsEquivalentTo(expected.AsSpan(1).ToArray(), CollectionOrdering.Matching);
+			await Assert.That(encrypted.AsMemory(0, 64)).IsEquivalentTo(expected.AsSpan(1).ToArray(), CollectionOrdering.Matching);
 			await Assert.That(Decrypt(key, encrypted)).IsEquivalentTo((byte[])[0x5A], CollectionOrdering.Matching);
 		}
 
@@ -250,7 +250,7 @@ public class SM9EncryptionTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(ExportPrivateKey(imported)).IsEquivalentTo(privateKey, CollectionOrdering.Matching);
-			await Assert.That(ExportPrivateKey(exchangeKey)).IsNotEquivalentTo(privateKey);
+			await Assert.That(ExportPrivateKey(exchangeKey)).IsNotEquivalentTo(privateKey, CollectionOrdering.Matching);
 			await Assert.That(Decrypt(imported, Encrypt(master, plaintext, Bob))).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 			await Assert.That(() => SM9EncryptionKey.ImportPrivateKey(privateKey, publicKey, "Carol"u8)).Throws<ArgumentException>().WithParameterName("privateKey");
 			await Assert.That(() => SM9EncryptionKey.ImportPrivateKey(privateKey, ExportPublicKey(other), Bob)).Throws<ArgumentException>().WithParameterName("privateKey");
@@ -266,44 +266,38 @@ public class SM9EncryptionTest
 	// For any hid, the keys are those of GM/T 0044.4, Sec. 5.3, and import with that hid, and a sender of that hid encrypts, as C1 ‖ C3 ‖ C2 and in DER, and encapsulates to them.
 	// A sender of another hid gives ciphertexts that do not decrypt and encapsulations of other keys, and the import with another hid throws.
 	[Test]
-	public async Task OtherHidsEncryptAndDecrypt()
+	[MethodDataSource(typeof(SM9TestUtils), nameof(OtherHidCases), Arguments = [11])]
+	public async Task OtherHidsEncryptAndDecrypt(byte hid, BigInteger ke)
 	{
-		Random random = new(11);
 		byte[] plaintext = "plaintext"u8.ToArray();
-		List<string> failures = [];
+		using SM9EncryptionMasterKey master = SM9EncryptionMasterKey.ImportPrivateKey(Encode(ke), hid);
+		byte[] publicKey = ExportPublicKey(master);
+		using SM9EncryptionMasterKey sender = SM9EncryptionMasterKey.ImportPublicKey(publicKey, hid);
+		using SM9EncryptionMasterKey other = SM9EncryptionMasterKey.ImportPublicKey(publicKey, (byte)(hid ^ 1));
+		using SM9EncryptionKey key = master.ExtractKey(Bob);
+		byte[] privateKey = ExportPrivateKey(key);
+		BigInteger h1 = ReferenceHash(0x01, [.. Bob, hid]);
+		using SM9EncryptionKey imported = SM9EncryptionKey.ImportPrivateKey(privateKey, publicKey, Bob, hid);
+		byte[] encapsulation = new byte[65];
+		byte[] sharedKey = new byte[32];
+		sender.Encapsulate(encapsulation, sharedKey, Bob);
+		byte[] otherEncapsulation = new byte[65];
+		byte[] otherKey = new byte[32];
+		other.Encapsulate(otherEncapsulation, otherKey, Bob);
 
-		foreach (byte hid in (byte[])[0x00, 0x02, 0x05, 0x80, 0xFF])
+		using (Assert.Multiple())
 		{
-			BigInteger ke = RandomScalar(random);
-			using SM9EncryptionMasterKey master = SM9EncryptionMasterKey.ImportPrivateKey(Encode(ke), hid);
-			byte[] publicKey = ExportPublicKey(master);
-			using SM9EncryptionMasterKey sender = SM9EncryptionMasterKey.ImportPublicKey(publicKey, hid);
-			using SM9EncryptionMasterKey other = SM9EncryptionMasterKey.ImportPublicKey(publicKey, (byte)(hid ^ 1));
-			using SM9EncryptionKey key = master.ExtractKey(Bob);
-			byte[] privateKey = ExportPrivateKey(key);
-			BigInteger h1 = ReferenceHash(0x01, [.. Bob, hid]);
-			using SM9EncryptionKey imported = SM9EncryptionKey.ImportPrivateKey(privateKey, publicKey, Bob, hid);
-			byte[] encapsulation = new byte[65];
-			byte[] sharedKey = new byte[32];
-			sender.Encapsulate(encapsulation, sharedKey, Bob);
-			byte[] otherEncapsulation = new byte[65];
-			byte[] otherKey = new byte[32];
-			other.Encapsulate(otherEncapsulation, otherKey, Bob);
-
-			if (!privateKey.AsSpan().SequenceEqual(EncodePoint(Multiply(P2, ke * ECReference.Inverse((h1 + ke) % N, N) % N)!))
-				|| master.Hid != hid || sender.Hid != hid
-				|| Decrypt(key, Encrypt(sender, plaintext, Bob)) is not { } decrypted || !decrypted.AsSpan().SequenceEqual(plaintext)
-				|| DecryptDer(imported, EncryptDer(master, plaintext, Bob)) is not { } fromDer || !fromDer.AsSpan().SequenceEqual(plaintext)
-				|| Decapsulate(imported, encapsulation, 32) is not { } recovered || !recovered.AsSpan().SequenceEqual(sharedKey)
-				|| Decrypt(key, Encrypt(other, plaintext, Bob)) is not null || DecryptDer(key, EncryptDer(other, plaintext, Bob)) is not null
-				|| Decapsulate(key, otherEncapsulation, 32) is { } wrong && wrong.AsSpan().SequenceEqual(otherKey)
-				|| !ImportThrows(() => SM9EncryptionKey.ImportPrivateKey(privateKey, publicKey, Bob, (byte)(hid ^ 1))))
-			{
-				failures.Add($"hid {hid:X2}");
-			}
+			await Assert.That(privateKey).IsEquivalentTo(EncodePoint(Multiply(P2, ke * ECReference.Inverse((h1 + ke) % N, N) % N)!), CollectionOrdering.Matching);
+			await Assert.That(master.Hid).IsEqualTo(hid);
+			await Assert.That(sender.Hid).IsEqualTo(hid);
+			await Assert.That(Decrypt(key, Encrypt(sender, plaintext, Bob))).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+			await Assert.That(DecryptDer(imported, EncryptDer(master, plaintext, Bob))).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+			await Assert.That(Decapsulate(imported, encapsulation, 32)).IsEquivalentTo(sharedKey, CollectionOrdering.Matching);
+			await Assert.That(Decrypt(key, Encrypt(other, plaintext, Bob))).IsNull();
+			await Assert.That(DecryptDer(key, EncryptDer(other, plaintext, Bob))).IsNull();
+			await Assert.That(Decapsulate(key, otherEncapsulation, 32)).IsNotEquivalentTo(otherKey, CollectionOrdering.Matching);
+			await Assert.That(() => SM9EncryptionKey.ImportPrivateKey(privateKey, publicKey, Bob, (byte)(hid ^ 1)).Dispose()).Throws<ArgumentException>().WithParameterName("privateKey");
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// The default hid is 0x03 and leaves the master public key unchanged.
@@ -331,7 +325,7 @@ public class SM9EncryptionTest
 			await Assert.That(sender.Hid).IsEqualTo((byte)0x03);
 			await Assert.That(other.Hid).IsEqualTo((byte)0x05);
 			await Assert.That(ExportPublicKey(other)).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
-			await Assert.That(otherPrivateKey).IsNotEquivalentTo(ExportPrivateKey(key));
+			await Assert.That(otherPrivateKey).IsNotEquivalentTo(ExportPrivateKey(key), CollectionOrdering.Matching);
 			await Assert.That(ExportPrivateKey(exchangeKey)).IsEquivalentTo(ExportPrivateKey(key), CollectionOrdering.Matching);
 			await Assert.That(Decrypt(key, Encrypt(sender, plaintext, Bob))).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 			await Assert.That(Decrypt(otherKey, Encrypt(sender, plaintext, Bob))).IsNull();
@@ -388,11 +382,11 @@ public class SM9EncryptionTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(key.TryDecrypt(ciphertext, ciphertext, out int written)).IsTrue();
-			await Assert.That(ciphertext.AsSpan(0, written).ToArray()).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+			await Assert.That(ciphertext.AsMemory(0, written)).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 			await Assert.That(key.TryDecrypt(shifted.AsSpan(10), shifted.AsSpan(20), out written)).IsTrue();
-			await Assert.That(shifted.AsSpan(20, written).ToArray()).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+			await Assert.That(shifted.AsMemory(20, written)).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 			await Assert.That(key.TryDecapsulate(buffer, buffer.AsSpan(1, 64))).IsTrue();
-			await Assert.That(buffer.AsSpan(1).ToArray()).IsEquivalentTo(sharedKey, CollectionOrdering.Matching);
+			await Assert.That(buffer.AsMemory(1)).IsEquivalentTo(sharedKey, CollectionOrdering.Matching);
 		}
 	}
 

@@ -4,11 +4,6 @@ namespace CryptoBase.Tests.Ciphers.Blocks.SM4;
 
 public class SM4Test
 {
-	public static IEnumerable<int> BlockCounts()
-	{
-		return Enumerable.Range(0, 131);
-	}
-
 	[Test]
 	[Arguments("0123456789ABCDEFFEDCBA9876543210", "0123456789ABCDEFFEDCBA9876543210", "681EDF34D206965E86B3E94F536E4246")]
 	[Arguments("FEDCBA98765432100123456789ABCDEF", "000102030405060708090A0B0C0D0E0F", "F766678F13F01ADEAC1B3EA955ADB594")]
@@ -44,10 +39,8 @@ public class SM4Test
 	}
 
 	[Test]
-	[Arguments(0u)]
-	[Arguments(uint.MaxValue)]
-	[Arguments(0xA55A3CC3u)]
-	public async Task ScalarSboxCoversEveryByteValueInEveryPosition(uint background)
+	[MatrixDataSource]
+	public async Task ScalarSboxCoversEveryByteValueInEveryPosition([Matrix<uint>(0, uint.MaxValue, 0xA55A3CC3)] uint background)
 	{
 		uint[] expected = new uint[1024];
 		uint[] actual = new uint[1024];
@@ -67,8 +60,8 @@ public class SM4Test
 	}
 
 	[Test]
-	[MethodDataSource(nameof(BlockCounts))]
-	public async Task RandomizedBlocksMatchIndependentReference(int blocks)
+	[MatrixDataSource]
+	public async Task RandomizedBlocksMatchIndependentReference([MatrixRange<int>(0, 130)] int blocks)
 	{
 		Random random = new(0x534D3400 + blocks);
 
@@ -109,11 +102,8 @@ public class SM4Test
 	}
 
 	[Test]
-	[Arguments(1)]
-	[Arguments(4)]
-	[Arguments(8)]
-	[Arguments(13)]
-	public async Task EveryFirstRoundSboxInputMatchesIndependentReference(int batchWidth)
+	[MatrixDataSource]
+	public async Task EveryFirstRoundSboxInputMatchesIndependentReference([Matrix(1, 4, 8, 13)] int batchWidth)
 	{
 		byte[] key = Convert.FromHexString("0123456789ABCDEFFEDCBA9876543210");
 		using SM4Cipher crypto = SM4Cipher.Create(key);

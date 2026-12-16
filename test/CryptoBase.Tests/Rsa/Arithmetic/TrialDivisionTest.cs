@@ -11,12 +11,7 @@ public class TrialDivisionTest
 
 	public static IEnumerable<int> Lengths()
 	{
-		yield return 1;
-		yield return 2;
-		yield return 16;
-		yield return 24;
-		yield return 32;
-		yield return 128;
+		return [1, 2, 16, 24, 32, 128];
 	}
 
 	[Test]

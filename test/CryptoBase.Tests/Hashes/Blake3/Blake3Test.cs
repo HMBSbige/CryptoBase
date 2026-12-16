@@ -45,9 +45,6 @@ public class Blake3Test
 		(4194305, "0eae828075680cd4dde0b137b5ba7ec21a20025dcd8c870f7bb5e39789e50746")
 	];
 
-	// Where the last block starts: alone, after other blocks of its chunk, in a chunk hashed after one full chunk, in the lane that joins a row kernel late, and after the lanes of a column kernel, both after other blocks of its chunk and at the start of one.
-	public static IEnumerable<int> LastBlockOffsets => [0, 64, 15 * 64, 1024, 1024 + 12 * 64, 2048, 8 * 1024 + 6 * 64, 9 * 1024];
-
 	[Test]
 	[Arguments("", "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262")]
 	[Arguments("abc", "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85")]
@@ -68,10 +65,11 @@ public class Blake3Test
 		await Blake3TestUtils.VerifyCurrentHash(hasher, Convert.FromHexString(expectedHex));
 	}
 
+	// Where the last block starts: alone, after other blocks of its chunk, in a chunk hashed after one full chunk, in the lane that joins a row kernel late, and after the lanes of a column kernel, both after other blocks of its chunk and at the start of one.
 	// Every length up to a block takes its own path through the padding.
 	[Test]
-	[MethodDataSource(nameof(LastBlockOffsets))]
-	public async Task EveryLastBlockLengthMatchesReference(int lastBlockOffset)
+	[MatrixDataSource]
+	public async Task EveryLastBlockLengthMatchesReference([Matrix(0, 64, 15 * 64, 1024, 1024 + 12 * 64, 2048, 8 * 1024 + 6 * 64, 9 * 1024)] int lastBlockOffset)
 	{
 		byte[] source = CreateDeterministicSource(lastBlockOffset + Blake3Reference.BlockLength);
 
@@ -96,34 +94,27 @@ public class Blake3Test
 	}
 
 	[Test]
-	public async Task PiecewiseAppendsMatchOneShot()
+	[Arguments(new[] { 1024 })]
+	[Arguments(new[] { 1024, 1024 })]
+	[Arguments(new[] { 1024, 1024, 1 })]
+	[Arguments(new[] { 1023, 1, 0, 1024, 2049, 3 })]
+	[Arguments(new[] { 100, 16284, 1, 16383, 16384, 16385, 2 })]
+	[Arguments(new[] { 2048, 1024, 1024 })]
+	[Arguments(new[] { 4096, 4096, 3072, 1024, 5120, 1 })]
+	public async Task PiecewiseAppendsMatchOneShot(int[] pieceLengths)
 	{
-		int[][] sequences =
-		[
-			[1024],
-			[1024, 1024],
-			[1024, 1024, 1],
-			[1023, 1, 0, 1024, 2049, 3],
-			[100, 16284, 1, 16383, 16384, 16385, 2],
-			[2048, 1024, 1024],
-			[4096, 4096, 3072, 1024, 5120, 1]
-		];
+		byte[] source = CreateDeterministicSource(pieceLengths.Sum());
+		using Blake3HashAlgorithm hasher = Blake3HashAlgorithm.Create();
+		int length = 0;
 
-		foreach (int[] pieceLengths in sequences)
+		foreach (int pieceLength in pieceLengths)
 		{
-			byte[] source = CreateDeterministicSource(pieceLengths.Sum());
-			using Blake3HashAlgorithm hasher = Blake3HashAlgorithm.Create();
-			int length = 0;
+			hasher.Append(source.AsSpan(length, pieceLength));
+			length += pieceLength;
 
-			foreach (int pieceLength in pieceLengths)
-			{
-				hasher.Append(source.AsSpan(length, pieceLength));
-				length += pieceLength;
-
-				byte[] actual = new byte[Blake3HashAlgorithm.HashLength];
-				hasher.GetCurrentHash(actual);
-				await Assert.That(actual).IsEquivalentTo(Blake3TestUtils.ReferenceHash(Blake3Mode.Hash, source.AsSpan(0, length), Blake3HashAlgorithm.HashLength), CollectionOrdering.Matching);
-			}
+			byte[] actual = new byte[Blake3HashAlgorithm.HashLength];
+			hasher.GetCurrentHash(actual);
+			await Assert.That(actual).IsEquivalentTo(Blake3TestUtils.ReferenceHash(Blake3Mode.Hash, source.AsSpan(0, length), Blake3HashAlgorithm.HashLength), CollectionOrdering.Matching);
 		}
 	}
 

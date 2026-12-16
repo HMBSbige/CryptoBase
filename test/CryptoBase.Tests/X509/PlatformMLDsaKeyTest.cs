@@ -1,6 +1,7 @@
 #if NET11_0_OR_GREATER
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
+using CryptoBase.Signatures.MLDsa;
 using CryptoBase.Tests.Signatures.MLDsa;
 using CryptoBase.X509;
 using System.Security.Cryptography;
@@ -10,27 +11,23 @@ using BclMLDsa = System.Security.Cryptography.MLDsa;
 
 namespace CryptoBase.Tests.X509;
 
-public class PlatformMLDsaKeyTest
+internal sealed class PlatformMLDsaKeyTest
 {
-	public static IEnumerable<Func<(MLDsaAlgorithm PlatformAlgorithm, SignatureAlgorithm Algorithm)>> Cases()
-	{
-		yield return static () => (MLDsaAlgorithm.MLDsa44, SignatureAlgorithm.MLDsa44);
-		yield return static () => (MLDsaAlgorithm.MLDsa65, SignatureAlgorithm.MLDsa65);
-		yield return static () => (MLDsaAlgorithm.MLDsa87, SignatureAlgorithm.MLDsa87);
-	}
-
 	[Test]
-	[MethodDataSource(nameof(Cases))]
-	public async Task SignsThroughThePlatformAndVerifiesLikeCryptoBase(MLDsaAlgorithm platformAlgorithm, SignatureAlgorithm algorithm)
+	[GenerateGenericTest(typeof(MLDsa44))]
+	[GenerateGenericTest(typeof(MLDsa65))]
+	[GenerateGenericTest(typeof(MLDsa87))]
+	public async Task SignsThroughThePlatformAndVerifiesLikeCryptoBase<T>() where T : class, IMLDsa<T>
 	{
 		MLDsaTestUtils.SkipUnlessSupported();
 
-		BclMLDsa platform = BclMLDsa.GenerateKey(platformAlgorithm);
+		SignatureAlgorithm algorithm = AlgorithmsOf<T>()[0];
+		BclMLDsa platform = BclMLDsa.GenerateKey(MLDsaTestUtils.BclAlgorithm<T>());
 		byte[] subjectPublicKeyInfo = platform.ExportSubjectPublicKeyInfo();
 		using ISignatureKey cryptoBase = SignatureKey.ImportPkcs8PrivateKey(platform.ExportPkcs8PrivateKey());
 		using PlatformMLDsaKey key = new(platform);
 		byte[] message = CreateDeterministicSource(100);
-		int signatureLength = platformAlgorithm.SignatureSizeInBytes;
+		int signatureLength = platform.Algorithm.SignatureSizeInBytes;
 		byte[] signatureOutput = CreateGuardedBuffer(1, signatureLength);
 		int written = key.Sign(algorithm, message, signatureOutput.AsSpan(1));
 		byte[] signature = signatureOutput.AsSpan(1, written).ToArray();
@@ -73,15 +70,7 @@ public class PlatformMLDsaKeyTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => key.HasPrivateKey).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.SubjectPublicKeyInfoLength).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Pkcs8PrivateKeyLength).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Supports(SignatureAlgorithm.MLDsa44)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.GetMaxSignatureLength(SignatureAlgorithm.MLDsa44)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Sign(SignatureAlgorithm.MLDsa44, message, new byte[signature.Length])).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Verify(SignatureAlgorithm.MLDsa44, message, signature)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.ExportSubjectPublicKeyInfo(new byte[5000])).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.ExportPkcs8PrivateKey(new byte[5000])).ThrowsExactly<ObjectDisposedException>();
+			await PlatformKeyTest.AssertDisposed(key, SignatureAlgorithm.MLDsa44, message, signature);
 			await Assert.That(() => platform.SignData(message)).Throws<ObjectDisposedException>();
 		}
 	}

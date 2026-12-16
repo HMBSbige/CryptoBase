@@ -8,74 +8,18 @@ namespace CryptoBase.Tests.Rsa.Arithmetic;
 // Each pair kernel against the single kernel of each modulus, bit for bit.
 // The halves of a pair must come out as the contexts of the moduli compute them, for random values and the ends of [0, 2n).
 // So must exponentiations, which take moduli of up to MaxExponentiationLimbs.
-public class MontgomeryPairTest
+[MethodDataSource(typeof(MontgomeryPairKernelCase), nameof(MontgomeryPairKernelCase.All))]
+public class MontgomeryPairTest(MontgomeryPairKernelCase kernel)
 {
-	[Test]
-	public async Task EveryPairKernelIsListed()
-	{
-		await Assert.That(MontgomeryPairKernelCase.All().Select(static kernel => kernel.KernelType.GetGenericTypeDefinition()).Distinct()).IsEquivalentTo(ImplementationsOf(typeof(IMontgomeryPairKernel)));
-	}
-
-	// A pair where the platform has a pair kernel that holds the digits of both moduli, of one limb count, within the window or limb bounds that MontgomeryKernelDispatch sets for pairs;
-	// the smallest such window, or with AVX2 alone the window of every vector past vector 0 as far as MaxAvx2WindowVectors.
-	// The contexts of the moduli have the digits of the pair kernel, or are those of Create without a pair.
-	[Test]
-	public async Task DispatchPairsWhereItIsFaster()
-	{
-		List<string> failures = [];
-		MontgomeryPairKernelCase[] kernels = [.. MontgomeryPairKernelCase.All().Where(static kernel => kernel.IsSupported)];
-		bool avx2 = !MontgomeryKernelAvx512<Avx512Window>.IsSupported && MontgomeryPairKernelAvx2<Avx2PairWindow>.IsSupported;
-
-		for (int limbs = 1; limbs <= 64; ++limbs)
-		{
-			ulong[] p = ToLimbs((BigInteger.One << 64 * limbs) - 1, limbs);
-			ulong[] q = ToLimbs((BigInteger.One << 64 * limbs - 1) + 1, limbs);
-			ulong[] longer = ToLimbs((BigInteger.One << 64 * limbs + 63) + 1, limbs + 1);
-			using MontgomeryContext single = MontgomeryKernelDispatch.Create(p);
-			using MontgomeryContext longerSingle = MontgomeryKernelDispatch.Create(longer);
-			int vectors = (single.DigitCount + 3) / 4;
-			bool expected = MontgomeryPairKernelAvx512<Avx512PairWindow>.IsSupported && vectors is >= MontgomeryKernelDispatch.MinAvx512PairVectors and <= MontgomeryKernelDispatch.MaxAvx512PairVectors || MontgomeryPairKernelAdvSimd<Radix28>.IsSupported && limbs is >= MontgomeryKernelDispatch.MinAdvSimdPairLimbs and <= MontgomeryKernelDispatch.MaxAdvSimdPairLimbs || avx2 && single.DigitCount >= MontgomeryPairKernelAvx2<Avx2PairWindow>.MinDigitCount;
-
-			using (MontgomeryPairContext? pair = MontgomeryKernelDispatch.CreatePair(p, q, out MontgomeryContext first, out MontgomeryContext second))
-			using (first)
-			using (second)
-			{
-				MontgomeryPairKernelCase? chosen = pair is null ? null : kernels.Single(kernel => kernel.KernelType == pair.GetType().GetGenericArguments()[0]);
-				bool otherWindow = chosen is not null && (chosen.KernelType.GetGenericTypeDefinition() == typeof(MontgomeryPairKernelAvx2<>) ? chosen.WindowVectors != Math.Min(Math.Max((first.DigitCount + 1) / 2, 2) - 1, MontgomeryKernelDispatch.MaxAvx2WindowVectors) : kernels.Any(kernel => kernel.MaxDigitCount >= first.DigitCount && kernel.MaxDigitCount < chosen.MaxDigitCount));
-
-				if (pair is null == expected || chosen is not null && (chosen.MaxDigitCount < first.DigitCount || otherWindow))
-				{
-					failures.Add($"{limbs} limbs: {chosen?.ToString() ?? "no pair"}");
-				}
-
-				using MontgomeryContext expectedSingle = chosen?.CreateSingle(p) ?? MontgomeryKernelDispatch.Create(p);
-
-				if (first.GetType() != expectedSingle.GetType() || second.GetType() != expectedSingle.GetType())
-				{
-					failures.Add($"{limbs} limbs: {first.GetType().Name} and {second.GetType().Name} with {chosen?.ToString() ?? "no pair"}");
-				}
-			}
-
-			using (MontgomeryPairContext? unequal = MontgomeryKernelDispatch.CreatePair(p, longer, out MontgomeryContext first, out MontgomeryContext second))
-			using (first)
-			using (second)
-			{
-				if (unequal is not null || first.GetType() != single.GetType() || second.GetType() != longerSingle.GetType())
-				{
-					failures.Add($"{limbs} and {limbs + 1} limbs: {unequal?.GetType().Name ?? "no pair"} with {first.GetType().Name} and {second.GetType().Name}");
-				}
-			}
-		}
-
-		await Assert.That(failures).IsEmpty();
-	}
-
-	[Test]
-	[MethodDataSource(typeof(MontgomeryPairKernelCase), nameof(MontgomeryPairKernelCase.All))]
-	public async Task ProductsMatchTheSingleKernel(MontgomeryPairKernelCase kernel)
+	[Before(Test)]
+	public void CheckSupport()
 	{
 		SkipUnlessSupported(kernel);
+	}
 
+	[Test]
+	public async Task ProductsMatchTheSingleKernel()
+	{
 		List<string> failures = [];
 		Random random = new(71);
 
@@ -116,11 +60,8 @@ public class MontgomeryPairTest
 
 	// Chains of products and squares, each output feeding the next operation as in an exponentiation.
 	[Test]
-	[MethodDataSource(typeof(MontgomeryPairKernelCase), nameof(MontgomeryPairKernelCase.All))]
-	public async Task ChainsMatchTheSingleKernel(MontgomeryPairKernelCase kernel)
+	public async Task ChainsMatchTheSingleKernel()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 		Random random = new(72);
 
@@ -169,11 +110,8 @@ public class MontgomeryPairTest
 
 	// Exponents of one limb up to the length of the moduli, or past 32 limbs of one and four, the two of a pair different, and some at the ends: zero, one and all ones.
 	[Test]
-	[MethodDataSource(typeof(MontgomeryPairKernelCase), nameof(MontgomeryPairKernelCase.All))]
-	public async Task ExponentiateMatchesTheSingleContexts(MontgomeryPairKernelCase kernel)
+	public async Task ExponentiateMatchesTheSingleContexts()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 		Random random = new(73);
 
@@ -227,11 +165,8 @@ public class MontgomeryPairTest
 
 	// A pair whose contexts take other moduli, which it then takes, exponentiates as a new pair of them would, bit for bit.
 	[Test]
-	[MethodDataSource(typeof(MontgomeryPairKernelCase), nameof(MontgomeryPairKernelCase.All))]
-	public async Task ResetMatchesANewPair(MontgomeryPairKernelCase kernel)
+	public async Task ResetMatchesANewPair()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 		Random random = new(74);
 
@@ -277,11 +212,8 @@ public class MontgomeryPairTest
 
 	// Dispose erases what a pair context holds of its moduli, which may be secret primes: the data and −n⁻¹ mod 2^DigitBits of each.
 	[Test]
-	[MethodDataSource(typeof(MontgomeryPairKernelCase), nameof(MontgomeryPairKernelCase.All))]
-	public async Task DisposeErasesWhatTheModuliGive(MontgomeryPairKernelCase kernel)
+	public async Task DisposeErasesWhatTheModuliGive()
 	{
-		SkipUnlessSupported(kernel);
-
 		List<string> failures = [];
 
 		foreach ((MontgomeryContext first, _, MontgomeryContext second, _) in Pairs(kernel, new Random(73)))
@@ -363,18 +295,5 @@ public class MontgomeryPairTest
 		{
 			failures.Add($"{description}, squares of the left");
 		}
-	}
-
-	private static ulong[] Interleave(ulong[] first, ulong[] second)
-	{
-		ulong[] pair = new ulong[2 * first.Length];
-
-		for (int i = 0; i < first.Length; ++i)
-		{
-			pair[2 * i] = first[i];
-			pair[2 * i + 1] = second[i];
-		}
-
-		return pair;
 	}
 }

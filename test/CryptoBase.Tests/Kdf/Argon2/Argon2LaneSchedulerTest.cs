@@ -14,9 +14,8 @@ public class Argon2LaneSchedulerTest
 	private const int TimeoutMilliseconds = 10_000;
 
 	[Test]
-	[Arguments(false)]
-	[Arguments(true)]
-	public async Task EachPhaseProcessesEveryLaneOnceBeforeTheNextStarts(bool interruptHelpers)
+	[MatrixDataSource]
+	public async Task EachPhaseProcessesEveryLaneOnceBeforeTheNextStarts([Matrix] bool interruptHelpers)
 	{
 		RecordingScheduler scheduler = new(interruptHelpers);
 		scheduler.Run();
@@ -34,9 +33,8 @@ public class Argon2LaneSchedulerTest
 	}
 
 	[Test]
-	[Arguments(false)]
-	[Arguments(true)]
-	public async Task FailureWaitsForHelpersToLeaveTheirLanes(bool interrupt)
+	[MatrixDataSource]
+	public async Task FailureWaitsForHelpersToLeaveTheirLanes([Matrix] bool interrupt)
 	{
 		using FailingScheduler scheduler = new(interrupt);
 		Exception? failure = null;

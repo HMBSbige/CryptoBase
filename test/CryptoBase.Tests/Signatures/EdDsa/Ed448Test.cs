@@ -109,13 +109,20 @@ public class Ed448Test
 				await Assert.That(() => Ed448.ImportPublicKey(encoding)).Throws<ArgumentException>().WithParameterName("source").Because(Convert.ToHexString(encoding));
 				await Assert.That(() => Ed448.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(Ed448AlgorithmIdentifier, encoding))).Throws<ArgumentException>().WithParameterName("source").Because(Convert.ToHexString(encoding));
 			}
+		}
+	}
 
-			foreach (int length in (int[])[0, 56, 58])
-			{
-				await Assert.That(() => Ed448.ImportPublicKey(new byte[length])).Throws<ArgumentException>().WithParameterName("source");
-				await Assert.That(() => Ed448.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(Ed448AlgorithmIdentifier, new byte[length]))).Throws<ArgumentException>().WithParameterName("source");
-				await Assert.That(() => Ed448.ImportPrivateKey(new byte[length])).Throws<ArgumentException>().WithParameterName("source");
-			}
+	[Test]
+	[MatrixDataSource]
+	public async Task KeysOfTheWrongLengthThrow([Matrix(0, 56, 58)] int length)
+	{
+		byte[] source = new byte[length];
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(() => Ed448.ImportPublicKey(source)).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(() => Ed448.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(Ed448AlgorithmIdentifier, source))).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(() => Ed448.ImportPrivateKey(source)).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
 
@@ -198,16 +205,20 @@ public class Ed448Test
 		byte[] message = CreateDeterministicSource(20);
 		using Ed448 key = Ed448.ImportPublicKey(publicKey);
 		byte[][] encodings = [Encode(Identity), EncodeInteger(P + 1, 57), WithSignBit(EncodeInteger(1, 57)), WithLastByte(EncodeInteger(1, 57), 0x01)];
-		bool[] verified = new bool[encodings.Length];
 
-		for (int i = 0; i < encodings.Length; ++i)
+		using (Assert.Multiple())
 		{
-			BigInteger k = Ed448Reference.HashToScalar(EmptyContextDomain, [.. encodings[i], .. publicKey], message);
-			byte[] signature = Ed448Reference.Signature(encodings[i], k * s % L);
-			verified[i] = key.Verify(message, signature) | key.Verify(message, signature) | key.Verify(message, signature);
-		}
+			for (int i = 0; i < encodings.Length; ++i)
+			{
+				BigInteger k = Ed448Reference.HashToScalar(EmptyContextDomain, [.. encodings[i], .. publicKey], message);
+				byte[] signature = Ed448Reference.Signature(encodings[i], k * s % L);
 
-		await Assert.That(verified).IsEquivalentTo([true, false, false, false], CollectionOrdering.Matching);
+				for (int j = 0; j < 3; ++j)
+				{
+					await Assert.That(key.Verify(message, signature)).IsEqualTo(i is 0).Because($"encoding {i}, verification {j}");
+				}
+			}
+		}
 	}
 
 	// S + jL meets the group equation, so only the range check, including the 57th byte, rejects it.
@@ -305,24 +316,18 @@ public class Ed448Test
 		byte[] b = "b"u8.ToArray();
 		(Ed448Variant Variant, byte[] Context)[] cases = [(Ed448Variant.Pure, []), (Ed448Variant.Pure, a), (Ed448Variant.Pure, b), (Ed448Variant.PreHash, []), (Ed448Variant.PreHash, a)];
 		byte[][] signatures = [.. cases.Select(c => Sign(key, c.Variant, message, c.Context))];
-		List<string> wrong = [];
-
-		for (int i = 0; i < cases.Length; ++i)
-		{
-			for (int j = 0; j < cases.Length; ++j)
-			{
-				if (Verify(key, cases[j].Variant, message, signatures[i], cases[j].Context) != (i == j))
-				{
-					wrong.Add($"signature {i} with case {j}");
-				}
-			}
-		}
-
 		byte[] hash = Ed448Reference.Input(Ed448Variant.PreHash, message);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(wrong).IsEmpty();
+			for (int i = 0; i < cases.Length; ++i)
+			{
+				for (int j = 0; j < cases.Length; ++j)
+				{
+					await Assert.That(Verify(key, cases[j].Variant, message, signatures[i], cases[j].Context)).IsEqualTo(i == j).Because($"signature {i} with case {j}");
+				}
+			}
+
 			await Assert.That(signatures.Select(Convert.ToHexString)).HasDistinctItems();
 			await Assert.That(Sign(key, SignatureAlgorithm.Ed448, message)).IsEquivalentTo(signatures[0], CollectionOrdering.Matching);
 			await Assert.That(key.Verify(hash, signatures[3])).IsFalse();
@@ -368,56 +373,46 @@ public class Ed448Test
 	}
 
 	[Test]
-	public async Task SignaturesOfTheWrongLengthFail()
+	[MatrixDataSource]
+	public async Task SignaturesOfTheWrongLengthFail([Matrix(-114, -57, -1, 1, 57)] int delta)
 	{
 		using Ed448 key = Ed448.GenerateKey();
 		byte[] message = CreateDeterministicSource(10);
 		byte[] hash = Ed448Reference.Input(Ed448Variant.PreHash, message);
 		byte[] signature = Sign(key, Ed448Variant.Pure, message, []);
 		byte[] preHashSignature = Sign(key, Ed448Variant.PreHash, message, []);
-		List<string> accepted = [];
 
-		foreach (int delta in (int[])[-114, -57, -1, 1, 57])
+		using (Assert.Multiple())
 		{
-			if (key.Verify(message, Resize(signature, delta)) || key.VerifyPreHash(hash, Resize(preHashSignature, delta)))
-			{
-				accepted.Add($"{delta}");
-			}
+			await Assert.That(key.Verify(message, Resize(signature, delta))).IsFalse();
+			await Assert.That(key.VerifyPreHash(hash, Resize(preHashSignature, delta))).IsFalse();
 		}
-
-		await Assert.That(accepted).IsEmpty();
 	}
 
 	[Test]
-	public async Task InputsMayOverlapTheSignature()
+	[MatrixDataSource]
+	public async Task InputsMayOverlapTheSignature([Matrix(0, 1, 63, 113, 114)] int offset)
 	{
 		using Ed448 key = Ed448.GenerateKey();
 		byte[] message = CreateDeterministicSource(200);
 		byte[] hash = Ed448Reference.Input(Ed448Variant.PreHash, message);
-		byte[] context = "context"u8.ToArray();
-		List<string> failures = [];
+		ReadOnlySpan<byte> context = "context"u8;
+		byte[] buffer = new byte[offset + message.Length];
+		Span<byte> signature = buffer.AsSpan(0, Ed448.SignatureLength);
 
-		foreach (int offset in (int[])[0, 1, 63, 113, 114])
+		message.CopyTo(buffer, offset);
+		key.Sign(buffer.AsSpan(offset, message.Length), signature, context);
+		bool messageVerified = key.Verify(message, signature, context);
+
+		hash.CopyTo(buffer, offset);
+		key.SignPreHash(buffer.AsSpan(offset, hash.Length), signature, context);
+		bool hashVerified = key.VerifyPreHash(hash, signature, context);
+
+		using (Assert.Multiple())
 		{
-			byte[] buffer = new byte[offset + message.Length + Ed448.SignatureLength];
-			message.CopyTo(buffer, offset);
-			key.Sign(buffer.AsSpan(offset, message.Length), buffer.AsSpan(0, Ed448.SignatureLength), context);
-
-			if (!key.Verify(message, buffer.AsSpan(0, Ed448.SignatureLength), context))
-			{
-				failures.Add($"message at {offset}");
-			}
-
-			hash.CopyTo(buffer, offset);
-			key.SignPreHash(buffer.AsSpan(offset, hash.Length), buffer.AsSpan(0, Ed448.SignatureLength), context);
-
-			if (!key.VerifyPreHash(hash, buffer.AsSpan(0, Ed448.SignatureLength), context))
-			{
-				failures.Add($"hash at {offset}");
-			}
+			await Assert.That(messageVerified).IsTrue();
+			await Assert.That(hashVerified).IsTrue();
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// The first verification with an instance goes without the table of its public key and later ones use it, so both must decide alike for keys of every order.

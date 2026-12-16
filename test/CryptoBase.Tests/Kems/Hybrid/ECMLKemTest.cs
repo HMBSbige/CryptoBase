@@ -119,7 +119,7 @@ public class ECMLKemTest<T, TEcdh, TMLKem> where T : class, IKem<T> where TEcdh 
 				using T fromSeed = T.ImportPrivateSeed(Concat(privateKey, mlKemSeed));
 				using T fromDecapsulationKey = T.ImportDecapsulationKey(Concat(privateKey, mlKemDecapsulationKey));
 
-				await Assert.That(ExportEncapsulationKey(fromSeed).AsSpan(0, TEcdh.PublicKeyLength).ToArray()).IsEquivalentTo(curve.EncodePoint(q), CollectionOrdering.Matching);
+				await Assert.That(ExportEncapsulationKey(fromSeed).AsMemory(0, TEcdh.PublicKeyLength)).IsEquivalentTo(curve.EncodePoint(q), CollectionOrdering.Matching);
 				await Assert.That(ExportEncapsulationKey(fromDecapsulationKey)).IsEquivalentTo(ExportEncapsulationKey(fromSeed), CollectionOrdering.Matching);
 			}
 
@@ -187,7 +187,7 @@ public class ECMLKemTest<T, TEcdh, TMLKem> where T : class, IKem<T> where TEcdh 
 			using (Assert.Multiple())
 			{
 				await Assert.That(tamperedEcdhSecret).IsEquivalentTo(ecdhSecret, CollectionOrdering.Matching).Because($"byte {index}");
-				await Assert.That(tamperedMLKemSecret).IsNotEquivalentTo(mlKemSecret).Because($"byte {index}");
+				await Assert.That(tamperedMLKemSecret).IsNotEquivalentTo(mlKemSecret, CollectionOrdering.Matching).Because($"byte {index}");
 				await Assert.That(tamperedMLKemSecret).IsEquivalentTo(Decapsulate(mlKem, tampered.AsSpan(TEcdh.PublicKeyLength)), CollectionOrdering.Matching).Because($"byte {index}");
 			}
 		}
@@ -209,7 +209,7 @@ public class ECMLKemTest<T, TEcdh, TMLKem> where T : class, IKem<T> where TEcdh 
 
 			using (Assert.Multiple())
 			{
-				await Assert.That(altered).IsNotEquivalentTo(ciphertext);
+				await Assert.That(altered).IsNotEquivalentTo(ciphertext, CollectionOrdering.Matching);
 				await Assert.That(Decapsulate(kem, altered)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching);
 			}
 		}

@@ -125,11 +125,8 @@ public class GHashTest
 	}
 
 	[Test]
-	[Arguments(16)]
-	[Arguments(32)]
-	[Arguments(64)]
-	[Arguments(1024)]
-	public async Task SoftwareMaximumCarryMatchesReference(int length)
+	[MatrixDataSource]
+	public async Task SoftwareMaximumCarryMatchesReference([Matrix(16, 32, 64, 1024)] int length)
 	{
 		byte[] key = new byte[GHashAlgorithmCore.BlockSizeInBytes];
 		byte[] source = new byte[length];

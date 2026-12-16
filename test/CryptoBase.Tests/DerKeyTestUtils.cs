@@ -72,15 +72,12 @@ internal static class DerKeyTestUtils
 				continue;
 			}
 
-			IDerKey other = type.PrivateKeyForms[0]();
+			using IDerKey other = type.PrivateKeyForms[0]();
 
-			if (ReadSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(other)).AlgorithmIdentifier.AsSpan().SequenceEqual(algorithm))
+			if (!ReadSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(other)).AlgorithmIdentifier.AsSpan().SequenceEqual(algorithm))
 			{
-				other.Dispose();
-				continue;
+				yield return other;
 			}
-
-			yield return other;
 		}
 	}
 
@@ -116,5 +113,5 @@ internal static class DerKeyTestUtils
 		return T.ImportDecapsulationKey(ExportDecapsulationKey(generated));
 	}
 
-	public sealed record KeyType(Type Type, Func<IDerKey>[] PrivateKeyForms);
+	private sealed record KeyType(Type Type, Func<IDerKey>[] PrivateKeyForms);
 }

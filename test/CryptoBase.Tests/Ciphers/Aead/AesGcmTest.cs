@@ -26,10 +26,8 @@ public class AesGcmTest
 
 	// The fused kernels hash associated data of up to one block together with the final blocks, so 16 is a boundary.
 	[Test]
-	[Arguments(0)]
-	[Arguments(13)]
-	[Arguments(16)]
-	public async Task EveryLengthMatchesBclInPlaceAndRejectsTamperedTags(int associatedDataLength)
+	[MatrixDataSource]
+	public async Task EveryLengthMatchesBclInPlaceAndRejectsTamperedTags([Matrix(0, 13, 16)] int associatedDataLength)
 	{
 		byte[] key = CreateDeterministicSource(16);
 		using GcmMode<AesCipher> gcm = GcmMode<AesCipher>.Create(key);

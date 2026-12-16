@@ -56,7 +56,7 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 			await Assert.That(imported.HasPrivateKey).IsFalse();
 			await Assert.That(ExportSubjectPublicKeyInfo(fromPrivateKey)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
 			await Assert.That(ExportSubjectPublicKeyInfo(imported)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
-			await Assert.That(subjectPublicKeyInfo.AsSpan(subjectPublicKeyInfo.Length - publicKey.Length).ToArray()).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
+			await Assert.That(subjectPublicKeyInfo.AsMemory(subjectPublicKeyInfo.Length - publicKey.Length)).IsEquivalentTo(publicKey, CollectionOrdering.Matching);
 
 			foreach (T key in (T[])[imported, fromSubjectPublicKeyInfo])
 			{
@@ -172,8 +172,8 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(DeriveSharedSecret(alice, ExportPublicKey(carol))).IsNotEquivalentTo(sharedSecret);
-			await Assert.That(DeriveSharedSecret(carol, ExportPublicKey(bob))).IsNotEquivalentTo(sharedSecret);
+			await Assert.That(DeriveSharedSecret(alice, ExportPublicKey(carol))).IsNotEquivalentTo(sharedSecret, CollectionOrdering.Matching);
+			await Assert.That(DeriveSharedSecret(carol, ExportPublicKey(bob))).IsNotEquivalentTo(sharedSecret, CollectionOrdering.Matching);
 		}
 	}
 
@@ -185,8 +185,8 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(ExportPrivateKey(first)).IsNotEquivalentTo(ExportPrivateKey(second));
-			await Assert.That(ExportPublicKey(first)).IsNotEquivalentTo(ExportPublicKey(second));
+			await Assert.That(ExportPrivateKey(first)).IsNotEquivalentTo(ExportPrivateKey(second), CollectionOrdering.Matching);
+			await Assert.That(ExportPublicKey(first)).IsNotEquivalentTo(ExportPublicKey(second), CollectionOrdering.Matching);
 		}
 	}
 
@@ -213,31 +213,25 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 	{
 		using T first = T.GenerateKey();
 		using T second = T.GenerateKey();
+		T[] keys = [first, second];
 		byte[][] invalidPublicKeys = KeyAgreementChecks.Of<T>().InvalidPublicKeys;
-		List<string> failures = [];
 
-		for (int i = 0; i < invalidPublicKeys.Length; ++i)
+		using (Assert.Multiple())
 		{
-			byte[] invalid = invalidPublicKeys[i];
-
-			if (invalid.Length != T.PublicKeyLength)
+			for (int i = 0; i < invalidPublicKeys.Length; ++i)
 			{
-				failures.Add($"invalid public key {i}: has the wrong length");
-				continue;
-			}
+				byte[] invalid = invalidPublicKeys[i];
+				string reason = $"invalid public key {i}";
+				await Assert.That(invalid.Length).IsEqualTo(T.PublicKeyLength).Because(reason);
 
-			foreach (T key in (T[])[first, second])
-			{
-				(bool result, byte[] output) = TryDeriveSharedSecret(key, invalid);
-
-				if (result || output.AsSpan().ContainsAnyExcept(DestinationSentinel))
+				foreach (T key in keys)
 				{
-					failures.Add($"invalid public key {i}: does not return false and leave the output unchanged");
+					(bool result, byte[] output) = TryDeriveSharedSecret(key, invalid);
+					await Assert.That(result).IsFalse().Because(reason);
+					await Assert.That(output).All(static value => value is DestinationSentinel).Because(reason);
 				}
 			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// The public keys that every derivation rejects do not import, alone or in a SubjectPublicKeyInfo, which ends with the public key.
@@ -254,9 +248,10 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 			for (int i = 0; i < invalidPublicKeys.Length; ++i)
 			{
 				byte[] invalid = invalidPublicKeys[i];
-				await Assert.That(invalid.Length).IsEqualTo(T.PublicKeyLength).Because($"invalid public key {i}");
-				await Assert.That(() => T.ImportPublicKey(invalid)).Throws<ArgumentException>().WithParameterName("source").Because($"invalid public key {i}");
-				await Assert.That(() => T.ImportSubjectPublicKeyInfo([.. prefix, .. invalid])).Throws<ArgumentException>().WithParameterName("source").Because($"invalid public key {i}");
+				string reason = $"invalid public key {i}";
+				await Assert.That(invalid.Length).IsEqualTo(T.PublicKeyLength).Because(reason);
+				await Assert.That(() => T.ImportPublicKey(invalid)).Throws<ArgumentException>().WithParameterName("source").Because(reason);
+				await Assert.That(() => T.ImportSubjectPublicKeyInfo([.. prefix, .. invalid])).Throws<ArgumentException>().WithParameterName("source").Because(reason);
 			}
 		}
 	}
@@ -271,8 +266,9 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 			for (int i = 0; i < invalidPrivateKeys.Length; ++i)
 			{
 				byte[] invalid = invalidPrivateKeys[i];
-				await Assert.That(invalid.Length).IsEqualTo(T.PrivateKeyLength).Because($"invalid private key {i}");
-				await Assert.That(() => T.ImportPrivateKey(invalid)).Throws<ArgumentException>().WithParameterName("source").Because($"invalid private key {i}");
+				string reason = $"invalid private key {i}";
+				await Assert.That(invalid.Length).IsEqualTo(T.PrivateKeyLength).Because(reason);
+				await Assert.That(() => T.ImportPrivateKey(invalid)).Throws<ArgumentException>().WithParameterName("source").Because(reason);
 			}
 		}
 	}
@@ -380,7 +376,7 @@ public class KeyAgreementContractTest<T> where T : class, IKeyAgreement<T>
 				peerPublicKey.CopyTo(buffer, keyOffset);
 				bool result = key.TryDeriveSharedSecret(buffer.AsSpan(keyOffset, publicKeyLength), buffer.AsSpan(secretOffset, secretLength));
 				await Assert.That(result).IsTrue().Because($"key at {keyOffset}, secret at {secretOffset}");
-				await Assert.That(buffer.AsSpan(secretOffset, secretLength).ToArray()).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching).Because($"key at {keyOffset}, secret at {secretOffset}");
+				await Assert.That(buffer.AsMemory(secretOffset, secretLength)).IsEquivalentTo(sharedSecret, CollectionOrdering.Matching).Because($"key at {keyOffset}, secret at {secretOffset}");
 			}
 		}
 	}

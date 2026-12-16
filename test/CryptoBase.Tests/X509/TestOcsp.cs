@@ -1,5 +1,7 @@
 using CryptoBase.Abstractions.Signatures;
+using CryptoBase.Signatures;
 using CryptoBase.X509;
+using System.Security.Cryptography;
 using static CryptoBase.Tests.TestUtils;
 using static CryptoBase.Tests.X509.X509TestUtils;
 
@@ -30,9 +32,30 @@ internal static class TestOcsp
 		return OcspResponse.Decode(Convert.FromBase64String(response)) as OcspResponse.Basic ?? throw new InvalidOperationException("The vector is not of the basic type.");
 	}
 
+	public static RevocationResult CheckOcsp(OcspResponse response, Certificate certificate, Certificate issuer, DateTimeOffset time)
+	{
+		using ISignatureKey issuerKey = SignatureKey.ImportSubjectPublicKeyInfo(issuer.PublicKeyInfo.Encoded.Span);
+		return RevocationChecker.CheckOcsp(response, certificate, issuer, issuerKey, SignatureKey.ImportSubjectPublicKeyInfo, time, CertificateAlgorithmPolicy.Default, []);
+	}
+
+	public static TestPki.Template ResponderTemplate(ISignatureKey key)
+	{
+		return new TestPki.Template { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
+	}
+
+	public static Basic DelegatedResponse(byte[] certificateId, Certificate responder)
+	{
+		return new Basic
+		{
+			ResponderId = ResponderByKey(responder),
+			Certificates = [responder.Encoded.ToArray()],
+			Responses = [new SingleEntry { CertificateId = certificateId }.Encode()]
+		};
+	}
+
 	public static byte[] Revoked(DateTimeOffset time, byte? reason = null)
 	{
-		return Tlv(0xA1, [.. Time(time, generalized: true), .. reason is { } value ? Tlv(0xA0, [0x0A, 0x01, value]) : []]);
+		return Tlv(0xA1, Time(time, generalized: true), reason is { } value ? Tlv(0xA0, [0x0A, 0x01, value]) : []);
 	}
 
 	// The fields of a SingleResponse, each a DER TLV; a null field is left out.
@@ -50,13 +73,12 @@ internal static class TestOcsp
 
 		public byte[] Encode()
 		{
-			return Sequence([
+			return Sequence(
 				CertificateId,
 				Status,
 				ThisUpdate,
-				.. NextUpdate is null ? [] : (byte[][])[Tlv(0xA0, NextUpdate)],
-				.. Extensions is null ? [] : (byte[][])[Tlv(0xA1, Sequence(Extensions))]
-			]);
+				NextUpdate is null ? [] : Tlv(0xA0, NextUpdate),
+				Extensions is null ? [] : Tlv(0xA1, Sequence(Extensions)));
 		}
 	}
 
@@ -81,26 +103,25 @@ internal static class TestOcsp
 
 		public byte[] ResponseData()
 		{
-			return Sequence([
-				.. Version is null ? [] : (byte[][])[Tlv(0xA0, Version)],
+			return Sequence(
+				Version is null ? [] : Tlv(0xA0, Version),
 				ResponderId,
 				ProducedAt,
 				Sequence(Responses),
-				.. Extensions is null ? [] : (byte[][])[Tlv(0xA1, Sequence(Extensions))]
-			]);
+				Extensions is null ? [] : Tlv(0xA1, Sequence(Extensions)));
 		}
 
 		public byte[] Encode(ISignatureKey key, SignatureAlgorithm algorithm = CryptoBase.Abstractions.Signatures.SignatureAlgorithm.EcdsaSha256)
 		{
 			byte[] tbs = ResponseData();
 			byte[] signature = Signature ?? Signatures.SignatureTestUtils.Sign(key, algorithm, tbs);
-			byte[] basic = Sequence([tbs, SignatureAlgorithm, Tlv(0x03, [0x00, .. signature]), .. Certificates is null ? [] : (byte[][])[Tlv(0xA0, Sequence(Certificates))]]);
+			byte[] basic = Sequence(tbs, SignatureAlgorithm, Tlv(0x03, [0x00], signature), Certificates is null ? [] : Tlv(0xA0, Sequence(Certificates)));
 			return Successful(BasicOid, basic);
 		}
 
-		public OcspResponse.Basic Decode(ISignatureKey key)
+		public OcspResponse.Basic Decode(ISignatureKey key, SignatureAlgorithm algorithm = CryptoBase.Abstractions.Signatures.SignatureAlgorithm.EcdsaSha256)
 		{
-			return OcspResponse.Decode(Encode(key)) as OcspResponse.Basic ?? throw new InvalidOperationException("The response is not of the basic type.");
+			return OcspResponse.Decode(Encode(key, algorithm)) as OcspResponse.Basic ?? throw new InvalidOperationException("The response is not of the basic type.");
 		}
 	}
 
@@ -121,30 +142,30 @@ internal static class TestOcsp
 
 	public static byte[] ResponderByKey(Certificate certificate)
 	{
-		return ResponderByKey(System.Security.Cryptography.SHA1.HashData(certificate.PublicKeyInfo.PublicKey.Span));
+		return ResponderByKey(SHA1.HashData(certificate.PublicKeyInfo.PublicKey.Span));
 	}
 
 	public static byte[] CertificateIdOf(Certificate certificate, Certificate issuer)
 	{
-		return CertificateIdOf(certificate, certificate.Issuer.ToArray(), issuer.PublicKeyInfo.PublicKey.ToArray());
+		return CertificateIdOf(certificate, certificate.Issuer.Span, issuer.PublicKeyInfo.PublicKey.Span);
 	}
 
 	// A CertID with SHA-1, over the given name and key.
-	public static byte[] CertificateIdOf(Certificate certificate, byte[] issuerName, byte[] issuerKey)
+	public static byte[] CertificateIdOf(Certificate certificate, ReadOnlySpan<byte> issuerName, ReadOnlySpan<byte> issuerKey)
 	{
 		return Sequence(
-			Sequence(Oid("1.3.14.3.2.26"), [0x05, 0x00]),
-			Tlv(0x04, System.Security.Cryptography.SHA1.HashData(issuerName)),
-			Tlv(0x04, System.Security.Cryptography.SHA1.HashData(issuerKey)),
+			Sequence(Oid(Sha1Oid), [0x05, 0x00]),
+			Tlv(0x04, SHA1.HashData(issuerName)),
+			Tlv(0x04, SHA1.HashData(issuerKey)),
 			Tlv(0x02, certificate.SerialNumber.ToArray()));
 	}
 
 	public static byte[] Sha256CertificateIdOf(Certificate certificate, Certificate issuer)
 	{
 		return Sequence(
-			Sequence(Oid("2.16.840.1.101.3.4.2.1"), [0x05, 0x00]),
-			Tlv(0x04, System.Security.Cryptography.SHA256.HashData(certificate.Issuer.Span)),
-			Tlv(0x04, System.Security.Cryptography.SHA256.HashData(issuer.PublicKeyInfo.PublicKey.Span)),
+			Sequence(Oid(Sha256Oid), [0x05, 0x00]),
+			Tlv(0x04, SHA256.HashData(certificate.Issuer.Span)),
+			Tlv(0x04, SHA256.HashData(issuer.PublicKeyInfo.PublicKey.Span)),
 			Tlv(0x02, certificate.SerialNumber.ToArray()));
 	}
 

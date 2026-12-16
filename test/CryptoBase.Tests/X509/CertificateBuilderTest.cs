@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using static CryptoBase.Tests.Signatures.SignatureTestUtils;
 using static CryptoBase.Tests.TestUtils;
+using static CryptoBase.Tests.X509.TestPki;
 using static CryptoBase.Tests.X509.X509TestUtils;
 using RsaKey = CryptoBase.Rsa.RsaKey;
 
@@ -59,15 +60,14 @@ internal sealed class CertificateBuilderTest
 	}
 
 	[Test]
-	[MatrixDataSource]
-	public async Task TheBclAcceptsEcdsaCertificates([Matrix(256, 384, 521)] int curveBits, [Matrix(SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.EcdsaSha384, SignatureAlgorithm.EcdsaSha512)] SignatureAlgorithm algorithm)
+	[GenerateGenericTest(typeof(EcdsaP256))]
+	[GenerateGenericTest(typeof(EcdsaP384))]
+	[GenerateGenericTest(typeof(EcdsaP521))]
+	[MethodDataSource(typeof(EcdsaTestUtils), nameof(EcdsaTestUtils.Algorithms))]
+	public async Task TheBclAcceptsEcdsaCertificates<T>(SignatureAlgorithm algorithm) where T : class, IEcdsa<T>
 	{
-		using ISignatureKey key = EcdsaCurve(curveBits).Type.GenerateKey();
-		CertificateBuilder builder = new(Name("CN=interop.example"));
-		builder.Extensions.Add(new CertificateExtension("2.5.29.19", true, new X509BasicConstraintsExtension(true, false, 0, true).RawData));
-		builder.Extensions.Add(new CertificateExtension("2.5.29.17", false, SubjectAlternativeName("interop.example").RawData));
-
-		Certificate certificate = builder.CreateSelfSigned(key, algorithm, Now.AddDays(-1), Now.AddDays(1));
+		using T key = T.GenerateKey();
+		Certificate certificate = SelfSigned(key, algorithm, "CN=interop.example", BasicConstraints(true), SubjectAlternativeNames("interop.example"));
 		using X509Certificate2 loaded = X509CertificateLoader.LoadCertificate(certificate.Encoded.Span);
 		using ECDsa? publicKey = loaded.GetECDsaPublicKey();
 		(bool built, string status) = BuildTrustingItself(loaded);
@@ -83,28 +83,13 @@ internal sealed class CertificateBuilderTest
 		}
 	}
 
-	public static IEnumerable<Func<(SignatureAlgorithm Algorithm, bool PlatformKey)>> RsaSigningCases()
-	{
-		foreach (bool platformKey in (bool[])[false, true])
-		{
-			foreach (SignatureAlgorithm algorithm in RsaTestUtils.Algorithms)
-			{
-				yield return () => (algorithm, platformKey);
-			}
-		}
-	}
-
 	// A certificate of RsaKey or of PlatformRsaKey loads on the platform, which verifies it, and both public keys verify it; a changed signature verifies with neither.
 	[Test]
-	[MethodDataSource(nameof(RsaSigningCases))]
-	public async Task TheBclAcceptsRsaCertificates(SignatureAlgorithm algorithm, bool platformKey)
+	[CombinedDataSources]
+	public async Task TheBclAcceptsRsaCertificates([MethodDataSource(typeof(RsaTestUtils), nameof(RsaTestUtils.Algorithms))] SignatureAlgorithm algorithm, [Arguments(false, true)] bool platformKey)
 	{
 		using ISignatureKey key = platformKey ? new PlatformRsaKey(RsaTestUtils.CreateBclKey()) : RsaTestUtils.ImportKey();
-		CertificateBuilder builder = new(Name("CN=rsa.example"));
-		builder.Extensions.Add(new CertificateExtension("2.5.29.19", true, new X509BasicConstraintsExtension(true, false, 0, true).RawData));
-		builder.Extensions.Add(new CertificateExtension("2.5.29.17", false, SubjectAlternativeName("rsa.example").RawData));
-
-		Certificate certificate = Certificate.Decode(builder.CreateSelfSigned(key, algorithm, Now.AddDays(-1), Now.AddDays(1)).Encoded.Span);
+		Certificate certificate = Certificate.Decode(SelfSigned(key, algorithm, "CN=rsa.example", BasicConstraints(true), SubjectAlternativeNames("rsa.example")).Encoded.Span);
 		using PlatformRsaKey platformPublicKey = PlatformRsaKey.ImportSubjectPublicKeyInfo(certificate.PublicKeyInfo.Encoded.Span);
 		using RsaKey publicKey = RsaKey.ImportSubjectPublicKeyInfo(certificate.PublicKeyInfo.Encoded.Span);
 		Certificate tampered = Tampered(certificate);
@@ -215,7 +200,7 @@ internal sealed class CertificateBuilderTest
 		Certificate first = builder.CreateSelfSigned(key, SignatureAlgorithm.EcdsaSha256, Now, Now);
 		Certificate second = builder.CreateSelfSigned(key, SignatureAlgorithm.EcdsaSha256, Now, Now);
 
-		await Assert.That(first.SerialNumber.ToArray()).IsNotEquivalentTo(second.SerialNumber.ToArray());
+		await Assert.That(first.SerialNumber.ToArray()).IsNotEquivalentTo(second.SerialNumber.ToArray(), CollectionOrdering.Matching);
 	}
 
 	[Test]
@@ -245,16 +230,12 @@ internal sealed class CertificateBuilderTest
 	public async Task InvalidRequestsThrow()
 	{
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		using EcdsaP256 publicOnly = PublicOnly(key);
+		using EcdsaP256 publicOnly = EcdsaP256.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(key));
 		using ISignatureKey mlDsa = KeyTypes[0].GenerateKey();
 		CertificateBuilder builder = new(Name("CN=Invalid"));
-		CertificateBuilder duplicate = new(Name("CN=Duplicate"));
-		duplicate.Extensions.Add(new CertificateExtension("2.5.29.19", false, [0x30, 0x00]));
-		duplicate.Extensions.Add(new CertificateExtension("2.5.29.19", false, [0x30, 0x00]));
-		CertificateBuilder withNull = new(Name("CN=Null"));
-		withNull.Extensions.Add(null!);
-		CertificateBuilder emptyKeyUsage = new(Name("CN=Key usage"));
-		emptyKeyUsage.Extensions.Add(new CertificateExtension("2.5.29.15", true, [0x03, 0x01, 0x00]));
+		CertificateBuilder duplicate = new(Name("CN=Duplicate")) { Extensions = { BasicConstraints(false, critical: false), BasicConstraints(false, critical: false) } };
+		CertificateBuilder withNull = new(Name("CN=Null")) { Extensions = { null! } };
+		CertificateBuilder emptyKeyUsage = new(Name("CN=Key usage")) { Extensions = { new CertificateExtension("2.5.29.15", true, [0x03, 0x01, 0x00]) } };
 
 		using (Assert.Multiple())
 		{
@@ -303,12 +284,11 @@ internal sealed class CertificateBuilderTest
 		using EcdsaP256 key = EcdsaP256.GenerateKey();
 		CertificateBuilder builder = new(Name("CN=Key usage"));
 		builder.Extensions.Add(new CertificateExtension("2.5.29.15", true, value));
-		CertificateParts parts = new() { AfterSubjectPublicKeyInfo = [Extensions(Extension("2.5.29.15", value))] };
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(() => builder.CreateSelfSigned(key, SignatureAlgorithm.EcdsaSha256, Now, Now)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(Certificate.Decode(parts.Encode()).KeyUsage).IsNotNull();
+			await Assert.That(WithExtensions(Extension("2.5.29.15", value)).KeyUsage).IsNotNull();
 		}
 	}
 
@@ -384,11 +364,6 @@ internal sealed class CertificateBuilderTest
 				await Assert.That(() => new CertificateExtension(oid, false, [])).Throws<ArgumentException>().WithParameterName("oid").Because(oid);
 			}
 		}
-	}
-
-	private static EcdsaP256 PublicOnly(EcdsaP256 key)
-	{
-		return EcdsaP256.ImportSubjectPublicKeyInfo(ExportSubjectPublicKeyInfo(key));
 	}
 
 	// The tags of notBefore and notAfter, in the Validity right after the issuer.

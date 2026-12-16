@@ -12,26 +12,6 @@ public class RsaOperationTest
 {
 	private const ulong F4 = 65537;
 
-	public static IEnumerable<int> PlatformKeySizes()
-	{
-		yield return 2048;
-		yield return 3072;
-		yield return 4096;
-	}
-
-	// Pairs of prime lengths: equal, one or several limbs apart, a prime of a single limb, and p above or below q.
-	// The primes stay short, since BigInteger takes seconds to find primes of thousands of bits.
-	public static IEnumerable<(int P, int Q)> PrimeLengths()
-	{
-		yield return (256, 256);
-		yield return (500, 548);
-		yield return (548, 500);
-		yield return (256, 768);
-		yield return (64, 600);
-		yield return (600, 64);
-		yield return (33, 600);
-	}
-
 	[Test]
 	public async Task PublicCreateRejectsInvalidKeys()
 	{
@@ -125,8 +105,8 @@ public class RsaOperationTest
 	}
 
 	[Test]
-	[MethodDataSource(nameof(PlatformKeySizes))]
-	public async Task ApplyMatchesReferenceForPlatformKeys(int bits)
+	[MatrixDataSource]
+	public async Task ApplyMatchesReferenceForPlatformKeys([Matrix(2048, 3072, 4096)] int bits)
 	{
 		using RSA rsa = RsaTestUtils.CreateBclKey(bits);
 		RSAParameters parameters = rsa.ExportParameters(true);
@@ -135,8 +115,16 @@ public class RsaOperationTest
 		await AssertComponents(key, parameters);
 	}
 
+	// Pairs of prime lengths: equal, one or several limbs apart, a prime of a single limb, and p above or below q.
+	// The primes stay short, since BigInteger takes seconds to find primes of thousands of bits.
 	[Test]
-	[MethodDataSource(nameof(PrimeLengths))]
+	[Arguments(256, 256)]
+	[Arguments(500, 548)]
+	[Arguments(548, 500)]
+	[Arguments(256, 768)]
+	[Arguments(64, 600)]
+	[Arguments(600, 64)]
+	[Arguments(33, 600)]
 	public async Task ApplyMatchesReferenceForUnequalPrimes(int pBits, int qBits)
 	{
 		Random random = new(pBits * 7 + qBits);
@@ -258,22 +246,13 @@ public class RsaOperationTest
 			("d + 1", key with { D = key.D + 1 })
 		];
 
-		List<string> accepted = [];
-
-		foreach ((string rule, TestKey invalid) in broken)
+		using (Assert.Multiple())
 		{
-			try
+			foreach ((string rule, TestKey invalid) in broken)
 			{
-				invalid.Import().Dispose();
-				accepted.Add(rule);
-			}
-			catch (ArgumentException)
-			{
-				// Rejected, as it should be.
+				await Assert.That(() => invalid.Import().Dispose()).Throws<ArgumentException>().Because(rule);
 			}
 		}
-
-		await Assert.That(accepted).IsEmpty();
 	}
 
 	// The instance keeps copies; the buffers of the caller stay as they were, whether the key is accepted or not.
@@ -501,14 +480,14 @@ public class RsaOperationTest
 		ulong[] secrets = Secrets(operation);
 		ulong[] bitLengths = [.. new[] { key.D, key.P, key.Q, key.DP, key.DQ, key.QInv }.Select(static value => (ulong)value.GetBitLength())];
 		// The bit lengths, which a generated key keeps secret until it is exported, lie with the values that Dispose erases.
-		await Assert.That(secrets[^bitLengths.Length..]).IsEquivalentTo(bitLengths, CollectionOrdering.Matching);
+		await Assert.That(secrets.AsMemory(^bitLengths.Length)).IsEquivalentTo(bitLengths, CollectionOrdering.Matching);
 		operation.Dispose();
 		operation.Dispose();
 		byte[] output = new byte[length];
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(Array.TrueForAll(secrets, static value => value is 0)).IsTrue();
+			await Assert.That(secrets).All(static value => value is 0);
 			await Assert.That(() => operation.Apply(new byte[length], output)).Throws<ObjectDisposedException>();
 			await Assert.That(() => operation.GetLength(RsaPrivateComponent.Prime1)).Throws<ObjectDisposedException>();
 			await Assert.That(() => operation.Write(RsaPrivateComponent.Prime1, new byte[64])).Throws<ObjectDisposedException>();
@@ -575,31 +554,18 @@ public class RsaOperationTest
 			await Assert.That(p.GetBitLength()).IsEqualTo(bits / 2);
 			await Assert.That(q.GetBitLength()).IsEqualTo(bits / 2);
 			await Assert.That(p * p > BigInteger.One << bits - 1 && q * q > BigInteger.One << bits - 1).IsTrue();
-			await Assert.That(BigInteger.Abs(p - q) > BigInteger.One << bits / 2 - 100).IsTrue();
+			await Assert.That(BigInteger.Abs(p - q)).IsGreaterThan(BigInteger.One << bits / 2 - 100);
 			await Assert.That(IsProbablePrime(p, random)).IsTrue();
 			await Assert.That(IsProbablePrime(q, random)).IsTrue();
 			await Assert.That(BigInteger.GreatestCommonDivisor(p - 1, e).IsOne && BigInteger.GreatestCommonDivisor(q - 1, e).IsOne).IsTrue();
-			await Assert.That(d > BigInteger.One << bits / 2 && d < lambda).IsTrue();
-			await Assert.That((e * d % lambda).IsOne).IsTrue();
+			await Assert.That(d).IsGreaterThan(BigInteger.One << bits / 2).And.IsLessThan(lambda);
+			await Assert.That(e * d % lambda).IsEqualTo(BigInteger.One);
 			await Assert.That(dP).IsEqualTo(d % (p - 1));
 			await Assert.That(dQ).IsEqualTo(d % (q - 1));
 			await Assert.That(q * qInv % p).IsEqualTo(BigInteger.One);
 		}
 
 		await AssertApplyMatches(key, n, d, random);
-	}
-
-	[Test]
-	public async Task RoundsFollowTableB1()
-	{
-		using (Assert.Multiple())
-		{
-			await Assert.That(CryptoBase.Rsa.Arithmetic.ProbablePrime.GetRounds(1024)).IsEqualTo(5);
-			await Assert.That(CryptoBase.Rsa.Arithmetic.ProbablePrime.GetRounds(1028)).IsEqualTo(5);
-			await Assert.That(CryptoBase.Rsa.Arithmetic.ProbablePrime.GetRounds(1536)).IsEqualTo(4);
-			await Assert.That(CryptoBase.Rsa.Arithmetic.ProbablePrime.GetRounds(2048)).IsEqualTo(4);
-			await Assert.That(CryptoBase.Rsa.Arithmetic.ProbablePrime.GetRounds(8192)).IsEqualTo(4);
-		}
 	}
 
 	private static async Task AssertApplyMatches(RsaPrivateOperation key, BigInteger n, BigInteger d, Random random)
@@ -698,12 +664,7 @@ public class RsaOperationTest
 			return new TestKey(p * q, e, d, p, q, dP, dQ, ModInverse(q, p));
 		}
 
-		internal RsaPrivateOperation Import()
-		{
-			return Import(0);
-		}
-
-		internal RsaPrivateOperation Import(int leadingZeros)
+		internal RsaPrivateOperation Import(int leadingZeros = 0)
 		{
 			RsaPublicOperation publicKey = RsaPublicOperation.Create(Encode(N, leadingZeros), Encode(E, leadingZeros));
 			return RsaPrivateOperation.Create(publicKey, Encode(D, leadingZeros), Encode(P, leadingZeros), Encode(Q, leadingZeros), Encode(DP, leadingZeros), Encode(DQ, leadingZeros), Encode(QInv, leadingZeros));

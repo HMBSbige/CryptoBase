@@ -23,13 +23,8 @@ internal sealed class SignatureKeyTest
 	private const string P256Oid = "1.2.840.10045.3.1.7";
 	private const string SM2CurveOid = "1.2.156.10197.1.301";
 
-	public static IEnumerable<Func<KeyType>> KeyTypeCases()
-	{
-		return KeyTypes.Select(static type => (Func<KeyType>)(() => type));
-	}
-
 	[Test]
-	[MethodDataSource(nameof(KeyTypeCases))]
+	[MethodDataSource(typeof(SignatureTestUtils), nameof(SignatureTestUtils.KeyTypes))]
 	public async Task ImportsAsTheTypeOfTheAlgorithm(KeyType type)
 	{
 		using ISignatureKey generated = type.GenerateKey();
@@ -60,11 +55,12 @@ internal sealed class SignatureKeyTest
 	}
 
 	[Test]
-	[MatrixDataSource]
-	public async Task ImportsBclKeys([Matrix(256, 384, 521)] int curveBits)
+	[GenerateGenericTest(typeof(EcdsaP256))]
+	[GenerateGenericTest(typeof(EcdsaP384))]
+	[GenerateGenericTest(typeof(EcdsaP521))]
+	public async Task ImportsBclKeys<T>() where T : class, IEcdsa<T>
 	{
-		(KeyType type, ECCurve curve) = EcdsaCurve(curveBits);
-		using ECDsa key = ECDsa.Create(curve);
+		using ECDsa key = ECDsa.Create(EcdsaCurve<T>());
 
 		using ISignatureKey publicKey = SignatureKey.ImportSubjectPublicKeyInfo(key.ExportSubjectPublicKeyInfo());
 		using ISignatureKey privateKey = SignatureKey.ImportPkcs8PrivateKey(key.ExportPkcs8PrivateKey());
@@ -73,8 +69,8 @@ internal sealed class SignatureKeyTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(publicKey.GetType()).IsEqualTo(type.Type);
-			await Assert.That(privateKey.GetType()).IsEqualTo(type.Type);
+			await Assert.That(publicKey.GetType()).IsEqualTo(typeof(T));
+			await Assert.That(privateKey.GetType()).IsEqualTo(typeof(T));
 			await Assert.That(publicKey.Verify(SignatureAlgorithm.EcdsaSha256, message, signature)).IsTrue();
 		}
 	}
@@ -86,41 +82,32 @@ internal sealed class SignatureKeyTest
 		using RSA platform = RsaTestUtils.CreateBclKey();
 		byte[] subjectPublicKeyInfo = platform.ExportSubjectPublicKeyInfo();
 		byte[] pkcs8 = platform.ExportPkcs8PrivateKey();
-		(string Case, ISignatureKey Key, bool HasPrivateKey)[] keys =
-		[
-			("SubjectPublicKeyInfo", SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo), false),
-			("PKCS #8", SignatureKey.ImportPkcs8PrivateKey(pkcs8), true),
-			("PUBLIC KEY", SignatureKey.ImportFromPem(platform.ExportSubjectPublicKeyInfoPem()), false),
-			("PRIVATE KEY", SignatureKey.ImportFromPem(platform.ExportPkcs8PrivateKeyPem()), true),
-			("RSA PUBLIC KEY", SignatureKey.ImportFromPem(platform.ExportRSAPublicKeyPem()), false),
-			("RSA PRIVATE KEY", SignatureKey.ImportFromPem($"text before\n{platform.ExportRSAPrivateKeyPem()}\ntext after"), true),
-		];
 		byte[] message = "message"u8.ToArray();
 		byte[] signature = platform.SignData(message, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
 
-		try
+		using (Assert.Multiple())
 		{
-			using (Assert.Multiple())
-			{
-				foreach ((string @case, ISignatureKey key, bool hasPrivateKey) in keys)
-				{
-					await Assert.That(key.GetType()).IsEqualTo(typeof(RsaKey)).Because(@case);
-					await Assert.That(key.HasPrivateKey).IsEqualTo(hasPrivateKey).Because(@case);
-					await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching).Because(@case);
-					await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, signature)).IsTrue().Because(@case);
-
-					if (hasPrivateKey)
-					{
-						await Assert.That(ExportPkcs8PrivateKey(key)).IsEquivalentTo(pkcs8, CollectionOrdering.Matching).Because(@case);
-					}
-				}
-			}
+			await Check("SubjectPublicKeyInfo", SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo), false);
+			await Check("PKCS #8", SignatureKey.ImportPkcs8PrivateKey(pkcs8), true);
+			await Check("PUBLIC KEY", SignatureKey.ImportFromPem(platform.ExportSubjectPublicKeyInfoPem()), false);
+			await Check("PRIVATE KEY", SignatureKey.ImportFromPem(platform.ExportPkcs8PrivateKeyPem()), true);
+			await Check("RSA PUBLIC KEY", SignatureKey.ImportFromPem(platform.ExportRSAPublicKeyPem()), false);
+			await Check("RSA PRIVATE KEY", SignatureKey.ImportFromPem($"text before\n{platform.ExportRSAPrivateKeyPem()}\ntext after"), true);
 		}
-		finally
+
+		async Task Check(string label, ISignatureKey key, bool hasPrivateKey)
 		{
-			foreach ((_, ISignatureKey key, _) in keys)
+			using (key)
 			{
-				key.Dispose();
+				await Assert.That(key).IsTypeOf<RsaKey>().Because(label);
+				await Assert.That(key.HasPrivateKey).IsEqualTo(hasPrivateKey).Because(label);
+				await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching).Because(label);
+				await Assert.That(key.Verify(SignatureAlgorithm.RsaPssSha256, message, signature)).IsTrue().Because(label);
+
+				if (hasPrivateKey)
+				{
+					await Assert.That(ExportPkcs8PrivateKey(key)).IsEquivalentTo(pkcs8, CollectionOrdering.Matching).Because(label);
+				}
 			}
 		}
 	}
@@ -244,13 +231,15 @@ internal sealed class SignatureKeyTest
 
 	// The first text is as openssl ecparam -genkey writes a key, after an EC PARAMETERS block; the second holds only the fields that RFC 5915 requires.
 	[Test]
-	[MatrixDataSource]
-	public async Task ImportsECPrivateKeyBlocks([Matrix(256, 384, 521)] int curveBits)
+	[GenerateGenericTest(typeof(EcdsaP256))]
+	[GenerateGenericTest(typeof(EcdsaP384))]
+	[GenerateGenericTest(typeof(EcdsaP521))]
+	public async Task ImportsECPrivateKeyBlocks<T>() where T : class, IEcdsa<T>
 	{
-		(KeyType type, ECCurve curve) = EcdsaCurve(curveBits);
+		ECCurve curve = EcdsaCurve<T>();
 		using ECDsa platform = ECDsa.Create(curve);
 		string curveOid = await Assert.That(curve.Oid.Value).IsNotNull();
-		byte[] d = platform.ExportParameters(includePrivateParameters: true).D ?? throw new InvalidOperationException("The exported parameters hold the private key.");
+		byte[] d = platform.ExportParameters(includePrivateParameters: true).D ?? throw new InvalidOperationException("The exported parameters hold no private key.");
 		string[] texts = [$"{PemEncoding.WriteString("EC PARAMETERS", Oid(curveOid))}\n{platform.ExportECPrivateKeyPem()}", PemEncoding.WriteString("EC PRIVATE KEY", EcdsaTestUtils.ECPrivateKey(1, d, curveOid, null))];
 		byte[] message = "message"u8.ToArray();
 
@@ -260,7 +249,7 @@ internal sealed class SignatureKeyTest
 			{
 				using ISignatureKey key = SignatureKey.ImportFromPem(text);
 				byte[] signature = Sign(key, SignatureAlgorithm.EcdsaSha256, message);
-				await Assert.That(key.GetType()).IsEqualTo(type.Type);
+				await Assert.That(key.GetType()).IsEqualTo(typeof(T));
 				await Assert.That(key.HasPrivateKey).IsTrue();
 				await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(platform.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
 				await Assert.That(platform.VerifyData(message, signature, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)).IsTrue();
@@ -347,11 +336,12 @@ internal sealed class SignatureKeyTest
 	}
 
 	[Test]
-	[MatrixDataSource]
-	public async Task ImportsExportablePrivateKeysOfCertificates([Matrix(256, 384, 521)] int curveBits)
+	[GenerateGenericTest(typeof(EcdsaP256))]
+	[GenerateGenericTest(typeof(EcdsaP384))]
+	[GenerateGenericTest(typeof(EcdsaP521))]
+	public async Task ImportsExportablePrivateKeysOfCertificates<T>() where T : class, IEcdsa<T>
 	{
-		(KeyType type, ECCurve curve) = EcdsaCurve(curveBits);
-		using ECDsa platform = ECDsa.Create(curve);
+		using ECDsa platform = ECDsa.Create(EcdsaCurve<T>());
 		using X509Certificate2 certificate = LoadPkcs12(platform, exportable: true);
 
 		await Assert.That(SignatureKey.TryImportPrivateKey(certificate, out ISignatureKey? imported)).IsTrue();
@@ -361,7 +351,7 @@ internal sealed class SignatureKeyTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(key.GetType()).IsEqualTo(type.Type);
+			await Assert.That(key.GetType()).IsEqualTo(typeof(T));
 			await Assert.That(key.HasPrivateKey).IsTrue();
 			await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(certificate.PublicKey.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
 			await Assert.That(platform.VerifyData(message, signature, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)).IsTrue();
@@ -383,7 +373,7 @@ internal sealed class SignatureKeyTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(key.GetType()).IsEqualTo(typeof(RsaKey));
+			await Assert.That(key).IsTypeOf<RsaKey>();
 			await Assert.That(key.HasPrivateKey).IsTrue();
 			await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(certificate.PublicKey.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
 			await Assert.That(ExportPkcs8PrivateKey(key)).IsEquivalentTo(RsaTestUtils.Pkcs8PrivateKey(bits), CollectionOrdering.Matching);
@@ -449,20 +439,15 @@ internal sealed class SignatureKeyTest
 	}
 
 #if NET11_0_OR_GREATER
-	public static IEnumerable<Func<(MLDsaAlgorithm PlatformAlgorithm, Type Type, SignatureAlgorithm Algorithm)>> MLDsaCases()
-	{
-		yield return static () => (MLDsaAlgorithm.MLDsa44, typeof(MLDsa44), SignatureAlgorithm.MLDsa44);
-		yield return static () => (MLDsaAlgorithm.MLDsa65, typeof(MLDsa65), SignatureAlgorithm.MLDsa65);
-		yield return static () => (MLDsaAlgorithm.MLDsa87, typeof(MLDsa87), SignatureAlgorithm.MLDsa87);
-	}
-
 	[Test]
-	[MethodDataSource(nameof(MLDsaCases))]
-	public async Task ImportsExportableMLDsaPrivateKeysOfCertificates(MLDsaAlgorithm platformAlgorithm, Type type, SignatureAlgorithm algorithm)
+	[GenerateGenericTest(typeof(MLDsa44))]
+	[GenerateGenericTest(typeof(MLDsa65))]
+	[GenerateGenericTest(typeof(MLDsa87))]
+	public async Task ImportsExportableMLDsaPrivateKeysOfCertificates<T>() where T : class, IMLDsa<T>
 	{
 		MLDsa.MLDsaTestUtils.SkipUnlessSupported();
 
-		using BclMLDsa platform = BclMLDsa.GenerateKey(platformAlgorithm);
+		using BclMLDsa platform = BclMLDsa.GenerateKey(MLDsa.MLDsaTestUtils.BclAlgorithm<T>());
 		using X509Certificate2 created = new CertificateRequest("CN=Test", platform).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
 		using X509Certificate2 certificate = LoadPkcs12(created, exportable: true);
 
@@ -472,10 +457,10 @@ internal sealed class SignatureKeyTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(key.GetType()).IsEqualTo(type);
+			await Assert.That(key.GetType()).IsEqualTo(typeof(T));
 			await Assert.That(key.HasPrivateKey).IsTrue();
 			await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(certificate.PublicKey.ExportSubjectPublicKeyInfo(), CollectionOrdering.Matching);
-			await Assert.That(platform.VerifyData(message, Sign(key, algorithm, message))).IsTrue();
+			await Assert.That(platform.VerifyData(message, Sign(key, AlgorithmsOf<T>()[0], message))).IsTrue();
 		}
 	}
 #else

@@ -26,9 +26,8 @@ public class Base32ContractTest
 	}
 
 	[Test]
-	[Arguments(false)]
-	[Arguments(true)]
-	public Task InvalidFirstSymbolInLongInputDoesNotWrite(bool hex)
+	[MatrixDataSource]
+	public Task InvalidFirstSymbolInLongInputDoesNotWrite([Matrix] bool hex)
 	{
 		Base32Encoding encoding = Rfc4648Encoding(hex);
 		byte[] source = CreateDeterministicSource(1040);
@@ -132,18 +131,10 @@ public class Base32ContractTest
 		OperationStatus decodeCharStatus = Base32Encoding.Rfc4648.DecodeFromChars("MZXW6===".AsSpan(), decodedChars, out int decodeCharsConsumed, out int decodedCharsWritten);
 		OperationStatus decodeUtf8Status = Base32Encoding.Rfc4648.DecodeFromUtf8("MZXW6==="u8, decodedUtf8, out int decodeBytesConsumed, out int decodedBytesWritten);
 
-		await Assert.That(charStatus).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(utf8Status).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(decodeCharStatus).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(decodeUtf8Status).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(charConsumed).IsZero();
-		await Assert.That(charWritten).IsZero();
-		await Assert.That(utf8Consumed).IsZero();
-		await Assert.That(utf8Written).IsZero();
-		await Assert.That(decodeCharsConsumed).IsZero();
-		await Assert.That(decodedCharsWritten).IsZero();
-		await Assert.That(decodeBytesConsumed).IsZero();
-		await Assert.That(decodedBytesWritten).IsZero();
+		await Assert.That((charStatus, charConsumed, charWritten)).IsEqualTo((OperationStatus.DestinationTooSmall, 0, 0));
+		await Assert.That((utf8Status, utf8Consumed, utf8Written)).IsEqualTo((OperationStatus.DestinationTooSmall, 0, 0));
+		await Assert.That((decodeCharStatus, decodeCharsConsumed, decodedCharsWritten)).IsEqualTo((OperationStatus.DestinationTooSmall, 0, 0));
+		await Assert.That((decodeUtf8Status, decodeBytesConsumed, decodedBytesWritten)).IsEqualTo((OperationStatus.DestinationTooSmall, 0, 0));
 		await Assert.That(chars).All(static value => value is 'x');
 		await Assert.That(encoded).All(static value => value is 0xcc);
 		await Assert.That(decodedChars).All(static value => value is 0xcc);
@@ -160,12 +151,8 @@ public class Base32ContractTest
 
 		OperationStatus encodeCharStatus = encoding.EncodeToChars(source, encodedChars, out int encodeCharsConsumed, out int charsWritten);
 		OperationStatus encodeUtf8Status = encoding.EncodeToUtf8(source, encodedUtf8, out int encodeBytesConsumed, out int bytesWritten);
-		await Assert.That(encodeCharStatus).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(encodeUtf8Status).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(encodeCharsConsumed).IsEqualTo(5);
-		await Assert.That(encodeBytesConsumed).IsEqualTo(5);
-		await Assert.That(charsWritten).IsEqualTo(8);
-		await Assert.That(bytesWritten).IsEqualTo(8);
+		await Assert.That((encodeCharStatus, encodeCharsConsumed, charsWritten)).IsEqualTo((OperationStatus.DestinationTooSmall, 5, 8));
+		await Assert.That((encodeUtf8Status, encodeBytesConsumed, bytesWritten)).IsEqualTo((OperationStatus.DestinationTooSmall, 5, 8));
 
 		char[] expected = new char[encoding.GetEncodedLength(source.Length)];
 		await Assert.That(encoding.EncodeToChars(source, expected, out _, out _)).IsEqualTo(OperationStatus.Done);
@@ -177,20 +164,15 @@ public class Base32ContractTest
 		byte[] decodedUtf8 = new byte[5];
 		OperationStatus decodeCharStatus = encoding.DecodeFromChars(expected, decodedChars, out int decodeCharsConsumed, out int charsDecoded);
 		OperationStatus decodeUtf8Status = encoding.DecodeFromUtf8(expectedUtf8, decodedUtf8, out int decodeBytesConsumed, out int bytesDecoded);
-		await Assert.That(decodeCharStatus).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(decodeUtf8Status).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(decodeCharsConsumed).IsEqualTo(8);
-		await Assert.That(decodeBytesConsumed).IsEqualTo(8);
-		await Assert.That(charsDecoded).IsEqualTo(5);
-		await Assert.That(bytesDecoded).IsEqualTo(5);
+		await Assert.That((decodeCharStatus, decodeCharsConsumed, charsDecoded)).IsEqualTo((OperationStatus.DestinationTooSmall, 8, 5));
+		await Assert.That((decodeUtf8Status, decodeBytesConsumed, bytesDecoded)).IsEqualTo((OperationStatus.DestinationTooSmall, 8, 5));
 		await Assert.That(source.AsMemory(0, 5)).IsEquivalentTo(decodedChars, CollectionOrdering.Matching);
 		await Assert.That(source.AsMemory(0, 5)).IsEquivalentTo(decodedUtf8, CollectionOrdering.Matching);
 	}
 
 	[Test]
-	[Arguments(false)]
-	[Arguments(true)]
-	public async Task VectorBlockDestinationTooSmallReportsProcessedPrefix(bool customAlphabet)
+	[MatrixDataSource]
+	public async Task VectorBlockDestinationTooSmallReportsProcessedPrefix([Matrix] bool customAlphabet)
 	{
 		string alphabet = customAlphabet ? LowercaseAlphabet : Rfc4648Alphabet(false);
 		Base32Encoding encoding = customAlphabet ? Base32Encoding.Create(alphabet) : Base32Encoding.Rfc4648;
@@ -205,12 +187,8 @@ public class Base32ContractTest
 		OperationStatus encodeCharStatus = encoding.EncodeToChars(encodeSource, encodedChars, out int encodeCharsConsumed, out int charsWritten);
 		OperationStatus encodeUtf8Status = encoding.EncodeToUtf8(encodeSource, encodedUtf8, out int encodeBytesConsumed, out int bytesWritten);
 
-		await Assert.That(encodeCharStatus).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(encodeUtf8Status).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(encodeCharsConsumed).IsEqualTo(10);
-		await Assert.That(encodeBytesConsumed).IsEqualTo(10);
-		await Assert.That(charsWritten).IsEqualTo(16);
-		await Assert.That(bytesWritten).IsEqualTo(16);
+		await Assert.That((encodeCharStatus, encodeCharsConsumed, charsWritten)).IsEqualTo((OperationStatus.DestinationTooSmall, 10, 16));
+		await Assert.That((encodeUtf8Status, encodeBytesConsumed, bytesWritten)).IsEqualTo((OperationStatus.DestinationTooSmall, 10, 16));
 		await Assert.That(expectedChars.AsMemory(0, 16)).IsEquivalentTo(encodedChars, CollectionOrdering.Matching);
 		await Assert.That(expectedUtf8.AsMemory(0, 16)).IsEquivalentTo(encodedUtf8, CollectionOrdering.Matching);
 
@@ -221,12 +199,8 @@ public class Base32ContractTest
 		OperationStatus decodeCharStatus = encoding.DecodeFromChars(fullEncodedChars, decodedChars, out int decodeCharsConsumed, out int charsDecoded);
 		OperationStatus decodeUtf8Status = encoding.DecodeFromUtf8(fullEncodedUtf8, decodedUtf8, out int decodeBytesConsumed, out int bytesDecoded);
 
-		await Assert.That(decodeCharStatus).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(decodeUtf8Status).IsEqualTo(OperationStatus.DestinationTooSmall);
-		await Assert.That(decodeCharsConsumed).IsEqualTo(64);
-		await Assert.That(decodeBytesConsumed).IsEqualTo(64);
-		await Assert.That(charsDecoded).IsEqualTo(40);
-		await Assert.That(bytesDecoded).IsEqualTo(40);
+		await Assert.That((decodeCharStatus, decodeCharsConsumed, charsDecoded)).IsEqualTo((OperationStatus.DestinationTooSmall, 64, 40));
+		await Assert.That((decodeUtf8Status, decodeBytesConsumed, bytesDecoded)).IsEqualTo((OperationStatus.DestinationTooSmall, 64, 40));
 		await Assert.That(decodeSource.AsMemory(0, 40)).IsEquivalentTo(decodedChars, CollectionOrdering.Matching);
 		await Assert.That(decodeSource.AsMemory(0, 40)).IsEquivalentTo(decodedUtf8, CollectionOrdering.Matching);
 	}
@@ -298,12 +272,8 @@ public class Base32ContractTest
 		OperationStatus charStatus = encoding.DecodeFromChars(encoded, charDestination, out int charsConsumed, out int charsWritten);
 		OperationStatus utf8Status = encoding.DecodeFromUtf8(ToByteSymbols(encoded), utf8Destination, out int bytesConsumed, out int bytesWritten);
 
-		await Assert.That(charStatus).IsEqualTo(OperationStatus.InvalidData);
-		await Assert.That(utf8Status).IsEqualTo(OperationStatus.InvalidData);
-		await Assert.That(charsConsumed).IsEqualTo(expectedConsumed);
-		await Assert.That(charsWritten).IsZero();
-		await Assert.That(bytesConsumed).IsEqualTo(expectedConsumed);
-		await Assert.That(bytesWritten).IsZero();
+		await Assert.That((charStatus, charsConsumed, charsWritten)).IsEqualTo((OperationStatus.InvalidData, expectedConsumed, 0));
+		await Assert.That((utf8Status, bytesConsumed, bytesWritten)).IsEqualTo((OperationStatus.InvalidData, expectedConsumed, 0));
 		await Assert.That(charDestination).All(static value => value is DestinationSentinel);
 		await Assert.That(utf8Destination).All(static value => value is DestinationSentinel);
 	}

@@ -56,30 +56,20 @@ public class StreamCipherContractTest
 	}
 
 	[Test]
-	public async Task DisposalEndsCounterChanges()
+	[MethodDataSource(typeof(SnuffleCipherTestUtils), nameof(SnuffleCipherTestUtils.CipherCases))]
+	public async Task DisposalEndsCounterChanges(SnuffleCase cipher)
 	{
-		ChaCha20Cipher chaCha20 = new(CreateDeterministicSource(ChaCha20Cipher.KeySize), CreateDeterministicSource(ChaCha20Cipher.IVSize));
-		ChaCha20OriginalCipher chaCha20Original = new(CreateDeterministicSource(32), CreateDeterministicSource(ChaCha20OriginalCipher.IVSize));
-		XChaCha20Cipher xChaCha20 = new(CreateDeterministicSource(XChaCha20Cipher.KeySize), CreateDeterministicSource(XChaCha20Cipher.IVSize));
-		Salsa20Cipher salsa20 = new(CreateDeterministicSource(32), CreateDeterministicSource(Salsa20Cipher.IVSize));
-		XSalsa20Cipher xSalsa20 = new(CreateDeterministicSource(XSalsa20Cipher.KeySize), CreateDeterministicSource(XSalsa20Cipher.IVSize));
-		CtrMode128<AesCipher> ctr = CtrMode128<AesCipher>.Create(CreateDeterministicSource(16), new byte[16]);
-		chaCha20.Dispose();
-		chaCha20Original.Dispose();
-		xChaCha20.Dispose();
-		salsa20.Dispose();
-		xSalsa20.Dispose();
-		ctr.Dispose();
+		SnuffleCipher subject = cipher.Create();
+		subject.Dispose();
+		await Assert.That(() => SnuffleCipherTestUtils.SetCounter(subject, 1)).ThrowsExactly<ObjectDisposedException>();
+	}
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(() => chaCha20.SetCounter(1)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => chaCha20Original.SetCounter(1)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => xChaCha20.SetCounter(1)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => salsa20.SetCounter(1)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => xSalsa20.SetCounter(1)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => ctr.Reset(new byte[16])).ThrowsExactly<ObjectDisposedException>();
-		}
+	[Test]
+	public async Task DisposalEndsCtrReset()
+	{
+		CtrMode128<AesCipher> ctr = CtrMode128<AesCipher>.Create(CreateDeterministicSource(16), new byte[16]);
+		ctr.Dispose();
+		await Assert.That(() => ctr.Reset(new byte[16])).ThrowsExactly<ObjectDisposedException>();
 	}
 
 	[Test]

@@ -130,19 +130,10 @@ internal static class TestPki
 		}
 	}
 
-	// The SubjectPublicKeyInfo of a P-256 key, for the leaves whose private key no test uses.
-	public static byte[] LeafPublicKey { get; } = CreateLeafPublicKey();
-
 	// A leaf of LeafPublicKey with the DNS name example.com and more extensions.
 	public static Template LeafTemplate(params CertificateExtension[] more)
 	{
 		return new Template { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = LeafPublicKey, Extensions = [SubjectAlternativeNames("example.com"), .. more] };
-	}
-
-	private static byte[] CreateLeafPublicKey()
-	{
-		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		return ExportSubjectPublicKeyInfo(key);
 	}
 
 	// The extensions of a CA: basic constraints with cA, a key usage of keyCertSign and cRLSign, both critical, and a subject key identifier.
@@ -290,8 +281,12 @@ internal static class TestPki
 	// NameConstraints with the GeneralNames given as DER for the bases of the permitted and excluded subtrees; null leaves a list out.
 	public static CertificateExtension NameConstraints(byte[][]? permitted, byte[][]? excluded = null, bool critical = true)
 	{
-		byte[] value = Sequence([.. permitted is null ? [] : (byte[][])[Tlv(0xA0, [.. permitted.Select(static name => Sequence(name))])], .. excluded is null ? [] : (byte[][])[Tlv(0xA1, [.. excluded.Select(static name => Sequence(name))])]]);
-		return new CertificateExtension(NameConstraintsOid, critical, value);
+		return new CertificateExtension(NameConstraintsOid, critical, Sequence(Subtrees(0xA0, permitted), Subtrees(0xA1, excluded)));
+
+		static byte[] Subtrees(byte tag, byte[][]? names)
+		{
+			return names is null ? [] : Tlv(tag, [.. names.Select(static name => Sequence(name))]);
+		}
 	}
 
 	public static CertificateExtension CertificatePolicies(params string[] policies)
@@ -366,17 +361,16 @@ internal static class TestPki
 	// An iPAddress subtree in CIDR notation, such as 192.0.2.0/24: the address and the mask.
 	public static byte[] IPAddressRange(string range)
 	{
-		string[] parts = range.Split('/');
-		byte[] address = IPAddress.Parse(parts[0]).GetAddressBytes();
-		int prefix = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+		IPNetwork network = IPNetwork.Parse(range);
+		byte[] address = network.BaseAddress.GetAddressBytes();
 		byte[] mask = new byte[address.Length];
 
-		for (int i = 0; i < prefix; ++i)
+		for (int i = 0; i < network.PrefixLength; ++i)
 		{
 			mask[i / 8] |= (byte)(0x80 >> i % 8);
 		}
 
-		return Tlv(0x87, [.. address, .. mask]);
+		return Tlv(0x87, address, mask);
 	}
 
 	private static CertificateExtension Of(X509Extension extension)

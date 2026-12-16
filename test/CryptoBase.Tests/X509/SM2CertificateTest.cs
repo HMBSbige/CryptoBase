@@ -3,9 +3,9 @@ using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.SM2;
 using CryptoBase.Tests.Signatures.Ecdsa;
+using CryptoBase.Tests.SM2;
 using CryptoBase.X509;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using static CryptoBase.Tests.Signatures.SignatureTestUtils;
 using static CryptoBase.Tests.TestUtils;
 using static CryptoBase.Tests.X509.TestPki;
@@ -26,41 +26,36 @@ public class SM2CertificateTest
 
 	private static readonly DateTimeOffset ValidTime = new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-	private static Certificate Root => ReadCertificate("sm2-root.pem");
-
-	private static Certificate Intermediate => ReadCertificate("sm2-intermediate.pem");
-
-	private static Certificate Leaf => ReadCertificate("sm2-leaf.pem");
-
-	private static Certificate EmptyIdLeaf => ReadCertificate("sm2-leaf-empty-id.pem");
+	private static readonly Certificate Root = ReadCertificate("sm2-root.pem");
+	private static readonly Certificate Intermediate = ReadCertificate("sm2-intermediate.pem");
+	private static readonly Certificate Leaf = ReadCertificate("sm2-leaf.pem");
+	private static readonly Certificate EmptyIdLeaf = ReadCertificate("sm2-leaf-empty-id.pem");
 
 	[Test]
 	public async Task VerifiesTheChainFiles()
 	{
-		Certificate root = Root;
-		Certificate intermediate = Intermediate;
-		Certificate leaf = Leaf;
-		using ISignatureKey rootKey = SignatureKey.ImportSubjectPublicKeyInfo(root.PublicKeyInfo.Encoded.Span);
-		using ISignatureKey intermediateKey = SignatureKey.ImportSubjectPublicKeyInfo(intermediate.PublicKeyInfo.Encoded.Span);
+		using ISignatureKey rootKey = SignatureKey.ImportSubjectPublicKeyInfo(Root.PublicKeyInfo.Encoded.Span);
+		using ISignatureKey intermediateKey = SignatureKey.ImportSubjectPublicKeyInfo(Intermediate.PublicKeyInfo.Encoded.Span);
 		using EcdsaP256 ecdsa = EcdsaP256.GenerateKey();
 		byte[] identifier = AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.SM2SM3).Encoded.ToArray();
+		byte[] curve = Oid(SM2CurveOid);
 
 		using (Assert.Multiple())
 		{
-			foreach (Certificate certificate in (Certificate[])[root, intermediate, leaf, EmptyIdLeaf])
+			foreach (Certificate certificate in (Certificate[])[Root, Intermediate, Leaf, EmptyIdLeaf])
 			{
 				await Assert.That(certificate.SignatureAlgorithm.Encoded).IsEquivalentTo(identifier, CollectionOrdering.Matching);
 				await Assert.That(certificate.PublicKeyInfo.Algorithm.Oid).IsEqualTo(EcdsaTestUtils.ECPublicKeyOid);
-				await Assert.That(certificate.PublicKeyInfo.Algorithm.Parameters).IsEquivalentTo(Oid(SM2CurveOid), CollectionOrdering.Matching);
+				await Assert.That(certificate.PublicKeyInfo.Algorithm.Parameters).IsEquivalentTo(curve, CollectionOrdering.Matching);
 			}
 
-			await Assert.That(rootKey.GetType()).IsEqualTo(typeof(SM2Key));
-			await Assert.That(root.VerifySignature(rootKey)).IsTrue();
-			await Assert.That(intermediate.VerifySignature(rootKey)).IsTrue();
-			await Assert.That(leaf.VerifySignature(intermediateKey)).IsTrue();
-			await Assert.That(leaf.VerifySignature(rootKey)).IsFalse();
-			await Assert.That(leaf.VerifySignature(ecdsa)).IsFalse();
-			await Assert.That(Tampered(leaf).VerifySignature(intermediateKey)).IsFalse();
+			await Assert.That(rootKey).IsTypeOf<SM2Key>();
+			await Assert.That(Root.VerifySignature(rootKey)).IsTrue();
+			await Assert.That(Intermediate.VerifySignature(rootKey)).IsTrue();
+			await Assert.That(Leaf.VerifySignature(intermediateKey)).IsTrue();
+			await Assert.That(Leaf.VerifySignature(rootKey)).IsFalse();
+			await Assert.That(Leaf.VerifySignature(ecdsa)).IsFalse();
+			await Assert.That(Tampered(Leaf).VerifySignature(intermediateKey)).IsFalse();
 		}
 	}
 
@@ -68,13 +63,12 @@ public class SM2CertificateTest
 	[Test]
 	public async Task RejectsASignatureWithAnotherId()
 	{
-		Certificate leaf = EmptyIdLeaf;
 		using SM2Key intermediateKey = SM2Key.ImportSubjectPublicKeyInfo(Intermediate.PublicKeyInfo.Encoded.Span);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(leaf.VerifySignature(intermediateKey)).IsFalse();
-			await Assert.That(intermediateKey.Verify(leaf.TbsCertificate.Span, leaf.Signature.Span, [])).IsTrue();
+			await Assert.That(EmptyIdLeaf.VerifySignature(intermediateKey)).IsFalse();
+			await Assert.That(intermediateKey.Verify(EmptyIdLeaf.TbsCertificate.Span, EmptyIdLeaf.Signature.Span, [])).IsTrue();
 		}
 	}
 
@@ -90,7 +84,7 @@ public class SM2CertificateTest
 			await Assert.That(root.SignatureAlgorithm.Oid).IsEqualTo(SM2SM3Oid);
 			await Assert.That(root.SignatureAlgorithm.Parameters).IsEquivalentTo((byte[])[0x05, 0x00], CollectionOrdering.Matching);
 			await Assert.That(root.SignatureAlgorithm.TryGetSignatureAlgorithm(out SignatureAlgorithm algorithm) ? algorithm : default).IsEqualTo(SignatureAlgorithm.SM2SM3);
-			await Assert.That(key.GetType()).IsEqualTo(typeof(SM2Key));
+			await Assert.That(key).IsTypeOf<SM2Key>();
 			await Assert.That(root.VerifySignature(key)).IsTrue();
 			await Assert.That(Tampered(root).VerifySignature(key)).IsFalse();
 		}
@@ -99,18 +93,14 @@ public class SM2CertificateTest
 	[Test]
 	public async Task ValidatesTheChainFiles()
 	{
-		Certificate root = Root;
-		Certificate intermediate = Intermediate;
-		Certificate leaf = Leaf;
-		Certificate emptyId = EmptyIdLeaf;
-		Certificate tampered = Tampered(leaf);
+		Certificate tampered = Tampered(Leaf);
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await Validate([root], [leaf, intermediate], hostName: "example.com", time: ValidTime), leaf, intermediate, root);
-			await AssertValid(await Validate([intermediate], [leaf], hostName: "example.com", time: ValidTime), leaf, intermediate);
-			await AssertInvalid(await Validate([root], [emptyId, intermediate], time: ValidTime), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, emptyId, intermediate, root);
-			await AssertInvalid(await Validate([root], [tampered, intermediate], time: ValidTime), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered, intermediate, root);
+			await AssertValid(await Validate([Root], [Leaf, Intermediate], hostName: "example.com", time: ValidTime), Leaf, Intermediate, Root);
+			await AssertValid(await Validate([Intermediate], [Leaf], hostName: "example.com", time: ValidTime), Leaf, Intermediate);
+			await AssertInvalid(await Validate([Root], [EmptyIdLeaf, Intermediate], time: ValidTime), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, EmptyIdLeaf, Intermediate, Root);
+			await AssertInvalid(await Validate([Root], [tampered, Intermediate], time: ValidTime), [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered, Intermediate, Root);
 		}
 	}
 
@@ -123,7 +113,7 @@ public class SM2CertificateTest
 		Template template = new() { Subject = Name("CN=Leaf"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(leafKey), Extensions = [SubjectAlternativeNames("example.com"), AuthorityKeyIdentifier(root.KeyIdentifier)] };
 		Certificate leaf = root.Issue(template);
 		Certificate withNull = Sign(template, root.Name, Sequence(Oid(SM2SM3Oid), [0x05, 0x00]), tbs => Sign(root.Key, SignatureAlgorithm.SM2SM3, tbs));
-		Certificate otherId = Sign(template, root.Name, AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.SM2SM3).Encoded.ToArray(), tbs => SignWithId((SM2Key)root.Key, tbs, "ALICE123@YAHOO.COM"));
+		Certificate otherId = Sign(template, root.Name, AlgorithmIdentifier.FromSignatureAlgorithm(SignatureAlgorithm.SM2SM3).Encoded.ToArray(), tbs => SM2TestUtils.Sign((SM2Key)root.Key, tbs, "ALICE123@YAHOO.COM"u8.ToArray()));
 		Certificate tampered = Tampered(leaf);
 
 		using (Assert.Multiple())
@@ -145,9 +135,9 @@ public class SM2CertificateTest
 		using SM2Key intermediateKey = SM2Key.GenerateKey();
 		byte[] point = new byte[SM2Key.PublicKeyLength];
 		intermediateKey.ExportPublicKey(point);
-		byte[] onP256 = Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Oid("1.2.840.10045.3.1.7")), Tlv(0x03, [0x00, .. point]));
-		byte[] curveAsAlgorithm = Sequence(Sequence(Oid(SM2CurveOid)), Tlv(0x03, [0x00, .. point]));
-		byte[] explicitCurve = Sequence(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), Tlv(0x03, [0x00, .. point]));
+		byte[] onP256 = KeyInfoTestUtils.SubjectPublicKeyInfo(EcdsaTestUtils.AlgorithmIdentifier("1.2.840.10045.3.1.7"), point);
+		byte[] curveAsAlgorithm = KeyInfoTestUtils.SubjectPublicKeyInfo(Sequence(Oid(SM2CurveOid)), point);
+		byte[] explicitCurve = KeyInfoTestUtils.SubjectPublicKeyInfo(Sequence(Oid(EcdsaTestUtils.ECPublicKeyOid), Sequence([0x02, 0x01, 0x01])), point);
 		Certificate signedBySM2 = root.IssueLeaf();
 		Certificate signedByEcdsa = ecdsaRoot.IssueLeaf();
 		using ISignatureKey ecdsaKey = SignatureKey.ImportSubjectPublicKeyInfo(ecdsaRoot.Certificate.PublicKeyInfo.Encoded.Span);
@@ -168,15 +158,8 @@ public class SM2CertificateTest
 	private static Authority CreateRoot()
 	{
 		SM2Key key = SM2Key.GenerateKey();
-		byte[] name = Name("CN=SM2 Root");
-		CertificateBuilder builder = new(name);
-
-		foreach (CertificateExtension extension in CaExtensions(ExportSubjectPublicKeyInfo(key)))
-		{
-			builder.Extensions.Add(extension);
-		}
-
-		return new Authority(name, key, builder.CreateSelfSigned(key, SignatureAlgorithm.SM2SM3, Now.AddDays(-1), Now.AddDays(30)), SignatureAlgorithm.SM2SM3);
+		Certificate root = SelfSigned(key, SignatureAlgorithm.SM2SM3, "CN=SM2 Root", CaExtensions(ExportSubjectPublicKeyInfo(key)));
+		return new Authority(root.Subject.ToArray(), key, root, SignatureAlgorithm.SM2SM3);
 	}
 
 	// The root issues an intermediate with the given SubjectPublicKeyInfo, which issues a leaf with key.
@@ -196,11 +179,5 @@ public class SM2CertificateTest
 		{
 			await AssertValid(result, leaf, intermediate, root.Certificate);
 		}
-	}
-
-	private static byte[] SignWithId(SM2Key key, byte[] message, string id)
-	{
-		byte[] signature = new byte[SM2Key.MaxSignatureLength];
-		return signature.AsSpan(0, key.Sign(message, signature, Encoding.ASCII.GetBytes(id))).ToArray();
 	}
 }

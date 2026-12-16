@@ -29,8 +29,8 @@ public class WycheproofStreamCipherTest
 			cipher.Xor(vector.Msg, destination);
 
 			await Assert.That(vector.Result).IsEqualTo(WycheproofResult.Valid);
-			await Assert.That(destination.AsSpan(0, vector.Msg.Length).ToArray()).IsEquivalentTo(vector.Ct, CollectionOrdering.Matching);
-			await Assert.That(destination.AsSpan(vector.Msg.Length).ToArray()).All(static value => value is DestinationSentinel);
+			await Assert.That(destination.AsMemory(0, vector.Msg.Length)).IsEquivalentTo(vector.Ct, CollectionOrdering.Matching);
+			await Assert.That(destination.AsMemory(vector.Msg.Length)).All(static value => value is DestinationSentinel);
 		}
 	}
 

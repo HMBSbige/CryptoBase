@@ -150,22 +150,19 @@ public class SM9GroupTest
 		byte[] encoded = new byte[SM9G1.EncodedLength];
 		SM9G1.Encode(in SM9G1.Generator, encoded);
 		bool valid = SM9G1.TryDecode(encoded, out SM9AffinePoint<SM9Fp> decoded);
-		List<string> rejected = [];
-
-		foreach ((string name, byte[] bad) in BadG1Encodings(encoded))
-		{
-			if (SM9G1.TryDecode(bad, out SM9AffinePoint<SM9Fp> result) || RawValue(result.X) != 0 || RawValue(result.Y) != 0)
-			{
-				rejected.Add(name);
-			}
-		}
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(Convert.ToHexString(encoded)).IsEqualTo("04" + Hex(P1.X) + Hex(P1.Y));
 			await Assert.That(valid).IsTrue();
 			await Assert.That(ValueOf(decoded)).IsEqualTo(P1);
-			await Assert.That(rejected).IsEmpty();
+
+			foreach ((string name, byte[] bad) in BadG1Encodings(encoded))
+			{
+				await Assert.That(SM9G1.TryDecode(bad, out SM9AffinePoint<SM9Fp> result)).IsFalse().Because(name);
+				await Assert.That(RawValue(result.X)).IsEqualTo(BigInteger.Zero).Because(name);
+				await Assert.That(RawValue(result.Y)).IsEqualTo(BigInteger.Zero).Because(name);
+			}
 		}
 	}
 
@@ -178,7 +175,6 @@ public class SM9GroupTest
 		bool valid = SM9G2.TryDecode(encoded, out SM9AffinePoint<SM9Fp2> decoded);
 		G2Value outside = RandomTwistPoint(random);
 		G2Value cofactorPoint = Multiply(outside, N)!;
-		List<string> rejected = [];
 		List<(string Name, byte[] Encoding)> bad =
 		[
 			("short", encoded[..^1]),
@@ -192,21 +188,20 @@ public class SM9GroupTest
 			("plus a point outside G2", Encode2(Add(P2, outside)!)),
 		];
 
-		foreach ((string name, byte[] encoding) in bad)
-		{
-			if (SM9G2.TryDecode(encoding, out SM9AffinePoint<SM9Fp2> result) || !ValueOf(result).X.IsZero || !ValueOf(result).Y.IsZero)
-			{
-				rejected.Add(name);
-			}
-		}
-
 		using (Assert.Multiple())
 		{
 			await Assert.That(Convert.ToHexString(encoded)).IsEqualTo("04" + Hex(P2.X.A1) + Hex(P2.X.A0) + Hex(P2.Y.A1) + Hex(P2.Y.A0));
 			await Assert.That(valid).IsTrue();
 			await Assert.That(ValueOf(decoded)).IsEqualTo(P2);
-			await Assert.That(rejected).IsEmpty();
-			await Assert.That(IsOnTwist(outside) && IsOnTwist(cofactorPoint)).IsTrue();
+			await Assert.That(IsOnTwist(outside)).IsTrue();
+			await Assert.That(IsOnTwist(cofactorPoint)).IsTrue();
+
+			foreach ((string name, byte[] encoding) in bad)
+			{
+				await Assert.That(SM9G2.TryDecode(encoding, out SM9AffinePoint<SM9Fp2> result)).IsFalse().Because(name);
+				await Assert.That(ValueOf(result.X)).IsEqualTo(Fp2Value.Zero).Because(name);
+				await Assert.That(ValueOf(result.Y)).IsEqualTo(Fp2Value.Zero).Because(name);
+			}
 		}
 	}
 

@@ -105,7 +105,7 @@ public class SM2InteropTest
 			{
 				byte[] signature = new byte[SM2Key.MaxSignatureLength];
 				int written = key.GetState().Sign(Message, id, [], signature);
-				await Assert.That(signature.AsSpan(0, written).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
+				await Assert.That(signature.AsMemory(0, written)).IsEquivalentTo(expected, CollectionOrdering.Matching);
 			}
 		}
 	}
@@ -118,6 +118,6 @@ public class SM2InteropTest
 		byte[] ciphertext = new byte[SM2Key.GetMaxDerCiphertextLength(plaintext.Length)];
 		int written = key.EncryptDer(plaintext, ciphertext, Fill(Sm3("CryptoBase SM2 interop nonce"u8.ToArray())));
 
-		await Assert.That(ciphertext.AsSpan(0, written).ToArray()).IsEquivalentTo(Hex("30818802205A42F8941ED3F69F89CB075FE2335EF2598C1FD07C761BC83711862704847041022100BB23A06C2EAC6EAD9FD231D91F14FD1A7C08FFA06632749DD6A7BFEBA89716540420BCB3A07A5CB32DB9897EF39F513228E927E9AD60BE48EBE53B42DC6A0F3C26D8041FD583B4AA073DBA56FE92E103BC623082E7BF72619DFB978BFEEF9849777E92"), CollectionOrdering.Matching);
+		await Assert.That(ciphertext.AsMemory(0, written)).IsEquivalentTo(Hex("30818802205A42F8941ED3F69F89CB075FE2335EF2598C1FD07C761BC83711862704847041022100BB23A06C2EAC6EAD9FD231D91F14FD1A7C08FFA06632749DD6A7BFEBA89716540420BCB3A07A5CB32DB9897EF39F513228E927E9AD60BE48EBE53B42DC6A0F3C26D8041FD583B4AA073DBA56FE92E103BC623082E7BF72619DFB978BFEEF9849777E92"), CollectionOrdering.Matching);
 	}
 }

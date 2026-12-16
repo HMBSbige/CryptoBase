@@ -164,37 +164,36 @@ public class Field25519Test
 		await Assert.That(failures).IsEmpty();
 	}
 
+	public static IEnumerable<BigInteger> DecodingValues()
+	{
+		return [0, 1, P - 1, P, P + 1, (BigInteger.One << 255) - 1, BigInteger.Parse("12345678901234567890123456789012345678901234567890")];
+	}
+
 	// Bit 255 is ignored, and values from p to 2^255 − 1 are kept until a reduction.
 	// Only those fail IsBelowModulus.
 	[Test]
-	[Arguments("0")]
-	[Arguments("1")]
-	[Arguments("57896044618658097711785492504343953926634992332820282019728792003956564819948")]
-	[Arguments("57896044618658097711785492504343953926634992332820282019728792003956564819949")]
-	[Arguments("57896044618658097711785492504343953926634992332820282019728792003956564819950")]
-	[Arguments("57896044618658097711785492504343953926634992332820282019728792003956564819967")]
-	[Arguments("12345678901234567890123456789012345678901234567890")]
-	public async Task DecodingMasksBit255AndKeepsTheValue(BigInteger value)
+	[MatrixDataSource]
+	public async Task DecodingMasksBit255AndKeepsTheValue([MatrixMethod<Field25519Test>(nameof(DecodingValues))] BigInteger value, [Matrix] bool setTopBit)
 	{
 		byte[] encoded = EncodeInteger(value);
-		byte[] withTopBit = (byte[])encoded.Clone();
-		withTopBit[31] |= 0x80;
-		List<string> failures = [];
 
-		foreach (byte[] bytes in (byte[][])[encoded, withTopBit])
+		if (setTopBit)
 		{
-			Field25519.FromBytes(bytes, out Field25519 x);
-			byte[] reencoded = new byte[Field25519.ByteLength];
-			Field25519.ToBytes(in x, reencoded);
-			ulong below = value < P ? ulong.MaxValue : 0;
-
-			if (ValueOf(x) != value || !IsBelow(x, 1UL << 51) || Field25519.IsBelowModulus(in x) != below || !reencoded.AsSpan().SequenceEqual(EncodeInteger(Mod(value))))
-			{
-				failures.Add($"FromBytes {Convert.ToHexString(bytes)} gave {Show(x)}");
-			}
+			encoded[31] |= 0x80;
 		}
 
-		await Assert.That(failures).IsEmpty();
+		Field25519.FromBytes(encoded, out Field25519 x);
+		byte[] reencoded = new byte[Field25519.ByteLength];
+		Field25519.ToBytes(in x, reencoded);
+		ulong below = value < P ? ulong.MaxValue : 0;
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(ValueOf(x)).IsEqualTo(value);
+			await Assert.That(IsBelow(x, 1UL << 51)).IsTrue();
+			await Assert.That(Field25519.IsBelowModulus(in x)).IsEqualTo(below);
+			await Assert.That(reencoded).IsEquivalentTo(EncodeInteger(Mod(value)), CollectionOrdering.Matching);
+		}
 	}
 
 	[Test]

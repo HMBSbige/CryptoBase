@@ -51,10 +51,11 @@ public class Ed25519Test
 		{
 			byte[] seed = new byte[Ed25519.PrivateKeyLength];
 			random.NextBytes(seed);
+			byte[] publicKey = Ed25519Reference.PublicKey(seed);
 			using Ed25519 key = Ed25519.ImportPrivateKey(seed);
-			using Ed25519 verifier = Ed25519.ImportPublicKey(Ed25519Reference.PublicKey(seed));
+			using Ed25519 verifier = Ed25519.ImportPublicKey(publicKey);
 
-			if (!ExportPrivateKey(key).AsSpan().SequenceEqual(seed) || !ExportPublicKey(key).AsSpan().SequenceEqual(Ed25519Reference.PublicKey(seed)))
+			if (!ExportPrivateKey(key).AsSpan().SequenceEqual(seed) || !ExportPublicKey(key).AsSpan().SequenceEqual(publicKey))
 			{
 				failures.Add($"keys of seed {Convert.ToHexString(seed)}");
 			}
@@ -82,7 +83,7 @@ public class Ed25519Test
 		await Assert.That(failures).IsEmpty();
 	}
 
-	// Encodings with y of p or more, x = 0 with the sign bit set, or a y with no x, and keys of the wrong length.
+	// Encodings with y of p or more, x = 0 with the sign bit set, or a y with no x.
 	[Test]
 	public async Task PublicKeysThatDoNotDecodeThrow()
 	{
@@ -107,13 +108,20 @@ public class Ed25519Test
 				await Assert.That(() => Ed25519.ImportPublicKey(encoding)).Throws<ArgumentException>().WithParameterName("source").Because(Convert.ToHexString(encoding));
 				await Assert.That(() => Ed25519.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(Ed25519AlgorithmIdentifier, encoding))).Throws<ArgumentException>().WithParameterName("source").Because(Convert.ToHexString(encoding));
 			}
+		}
+	}
 
-			foreach (int length in (int[])[0, 31, 33])
-			{
-				await Assert.That(() => Ed25519.ImportPublicKey(new byte[length])).Throws<ArgumentException>().WithParameterName("source");
-				await Assert.That(() => Ed25519.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(Ed25519AlgorithmIdentifier, new byte[length]))).Throws<ArgumentException>().WithParameterName("source");
-				await Assert.That(() => Ed25519.ImportPrivateKey(new byte[length])).Throws<ArgumentException>().WithParameterName("source");
-			}
+	[Test]
+	[MatrixDataSource]
+	public async Task KeysOfTheWrongLengthThrow([Matrix(0, 31, 33)] int length)
+	{
+		byte[] source = new byte[length];
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(() => Ed25519.ImportPublicKey(source)).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(() => Ed25519.ImportSubjectPublicKeyInfo(SubjectPublicKeyInfo(Ed25519AlgorithmIdentifier, source))).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(() => Ed25519.ImportPrivateKey(source)).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
 
@@ -196,16 +204,20 @@ public class Ed25519Test
 		byte[] message = CreateDeterministicSource(20);
 		using Ed25519 key = Ed25519.ImportPublicKey(publicKey);
 		byte[][] encodings = [Encode(Identity), EncodeInteger(P + 1), WithSignBit(EncodeInteger(1))];
-		bool[] verified = new bool[encodings.Length];
 
-		for (int i = 0; i < encodings.Length; ++i)
+		using (Assert.Multiple())
 		{
-			BigInteger k = Ed25519Reference.HashToScalar([], [.. encodings[i], .. publicKey], message);
-			byte[] signature = Ed25519Reference.Signature(encodings[i], k * s % L);
-			verified[i] = key.Verify(message, signature) | key.Verify(message, signature) | key.Verify(message, signature);
-		}
+			for (int i = 0; i < encodings.Length; ++i)
+			{
+				BigInteger k = Ed25519Reference.HashToScalar([], [.. encodings[i], .. publicKey], message);
+				byte[] signature = Ed25519Reference.Signature(encodings[i], k * s % L);
 
-		await Assert.That(verified).IsEquivalentTo([true, false, false], CollectionOrdering.Matching);
+				for (int j = 0; j < 3; ++j)
+				{
+					await Assert.That(key.Verify(message, signature)).IsEqualTo(i is 0).Because($"encoding {i}, verification {j}");
+				}
+			}
+		}
 	}
 
 	// S + jL meets the group equation whenever S does, so only the range check rejects it.
@@ -257,24 +269,18 @@ public class Ed25519Test
 		byte[] b = "b"u8.ToArray();
 		(Ed25519Variant Variant, byte[] Context)[] cases = [(Ed25519Variant.Pure, []), (Ed25519Variant.Context, a), (Ed25519Variant.Context, b), (Ed25519Variant.PreHash, []), (Ed25519Variant.PreHash, a)];
 		byte[][] signatures = [.. cases.Select(c => Sign(key, c.Variant, message, c.Context))];
-		List<string> wrong = [];
-
-		for (int i = 0; i < cases.Length; ++i)
-		{
-			for (int j = 0; j < cases.Length; ++j)
-			{
-				if (Verify(key, cases[j].Variant, message, signatures[i], cases[j].Context) != (i == j))
-				{
-					wrong.Add($"signature {i} with case {j}");
-				}
-			}
-		}
-
 		byte[] hash = SHA512.HashData(message);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(wrong).IsEmpty();
+			for (int i = 0; i < cases.Length; ++i)
+			{
+				for (int j = 0; j < cases.Length; ++j)
+				{
+					await Assert.That(Verify(key, cases[j].Variant, message, signatures[i], cases[j].Context)).IsEqualTo(i == j).Because($"signature {i} with case {j}");
+				}
+			}
+
 			await Assert.That(signatures.Select(Convert.ToHexString)).HasDistinctItems();
 			await Assert.That(Sign(key, Ed25519Variant.Context, message, [])).IsEquivalentTo(signatures[0], CollectionOrdering.Matching);
 			await Assert.That(key.Verify(hash, signatures[3])).IsFalse();
@@ -317,56 +323,46 @@ public class Ed25519Test
 	}
 
 	[Test]
-	public async Task SignaturesOfTheWrongLengthFail()
+	[MatrixDataSource]
+	public async Task SignaturesOfTheWrongLengthFail([Matrix(-64, -1, 1, 32)] int delta)
 	{
 		using Ed25519 key = Ed25519.GenerateKey();
 		byte[] message = CreateDeterministicSource(10);
 		byte[] hash = SHA512.HashData(message);
 		byte[] signature = Sign(key, Ed25519Variant.Pure, message, []);
 		byte[] preHashSignature = Sign(key, Ed25519Variant.PreHash, message, []);
-		List<string> accepted = [];
 
-		foreach (int delta in (int[])[-64, -1, 1, 32])
+		using (Assert.Multiple())
 		{
-			if (key.Verify(message, Resize(signature, delta)) || key.VerifyPreHash(hash, Resize(preHashSignature, delta)))
-			{
-				accepted.Add($"{delta}");
-			}
+			await Assert.That(key.Verify(message, Resize(signature, delta))).IsFalse();
+			await Assert.That(key.VerifyPreHash(hash, Resize(preHashSignature, delta))).IsFalse();
 		}
-
-		await Assert.That(accepted).IsEmpty();
 	}
 
 	[Test]
-	public async Task InputsMayOverlapTheSignature()
+	[MatrixDataSource]
+	public async Task InputsMayOverlapTheSignature([Matrix(0, 1, 63, 64)] int offset)
 	{
 		using Ed25519 key = Ed25519.GenerateKey();
 		byte[] message = CreateDeterministicSource(100);
 		byte[] hash = SHA512.HashData(message);
-		byte[] context = "context"u8.ToArray();
-		List<string> failures = [];
+		ReadOnlySpan<byte> context = "context"u8;
+		byte[] buffer = new byte[offset + message.Length];
+		Span<byte> signature = buffer.AsSpan(0, Ed25519.SignatureLength);
 
-		foreach (int offset in (int[])[0, 1, 63, 64])
+		message.CopyTo(buffer, offset);
+		key.Sign(buffer.AsSpan(offset, message.Length), signature, context);
+		bool messageVerified = key.Verify(message, signature, context);
+
+		hash.CopyTo(buffer, offset);
+		key.SignPreHash(buffer.AsSpan(offset, hash.Length), signature, context);
+		bool hashVerified = key.VerifyPreHash(hash, signature, context);
+
+		using (Assert.Multiple())
 		{
-			byte[] buffer = new byte[offset + message.Length + Ed25519.SignatureLength];
-			message.CopyTo(buffer, offset);
-			key.Sign(buffer.AsSpan(offset, message.Length), buffer.AsSpan(0, Ed25519.SignatureLength), context);
-
-			if (!key.Verify(message, buffer.AsSpan(0, Ed25519.SignatureLength), context))
-			{
-				failures.Add($"message at {offset}");
-			}
-
-			hash.CopyTo(buffer, offset);
-			key.SignPreHash(buffer.AsSpan(offset, hash.Length), buffer.AsSpan(0, Ed25519.SignatureLength), context);
-
-			if (!key.VerifyPreHash(hash, buffer.AsSpan(0, Ed25519.SignatureLength), context))
-			{
-				failures.Add($"hash at {offset}");
-			}
+			await Assert.That(messageVerified).IsTrue();
+			await Assert.That(hashVerified).IsTrue();
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// The first verification with an instance goes without the table of its public key, and the later ones use it, so both must decide alike for keys of every order.

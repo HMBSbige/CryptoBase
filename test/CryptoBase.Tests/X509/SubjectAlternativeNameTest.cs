@@ -27,7 +27,7 @@ public class SubjectAlternativeNameTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(decoded.DnsNames).IsEquivalentTo(expected.EnumerateDnsNames(), CollectionOrdering.Matching);
-			await Assert.That(decoded.IPAddresses.Select(static address => new IPAddress(address.Span).ToString())).IsEquivalentTo(expected.EnumerateIPAddresses().Select(static address => address.ToString()), CollectionOrdering.Matching);
+			await Assert.That(decoded.IPAddresses.Select(static address => new IPAddress(address.Span))).IsEquivalentTo(expected.EnumerateIPAddresses(), EqualityComparer<IPAddress>.Default, CollectionOrdering.Matching);
 			await Assert.That(decoded.Names.Select(static name => name.Type)).IsEquivalentTo([GeneralNameType.DnsName, GeneralNameType.Rfc822Name, GeneralNameType.IPAddress, GeneralNameType.UniformResourceIdentifier, GeneralNameType.OtherName, GeneralNameType.DnsName, GeneralNameType.IPAddress], CollectionOrdering.Matching);
 			await Assert.That(System.Text.Encoding.ASCII.GetString(decoded.Names[3].Value.Span)).IsEqualTo("https://example.org/path");
 		}
@@ -40,12 +40,12 @@ public class SubjectAlternativeNameTest
 		byte[] name = Name("CN=Directory");
 		byte[] value = GeneralNames(
 			Tlv(0xA0, Oid("1.3.6.1.4.1.311.20.2.3"), Tlv(0xA0, [0x0C, 0x01, 0x61])),
-			Tlv(0x81, "user@example.com"u8.ToArray()),
+			TestPki.Rfc822Name("user@example.com"),
 			DnsName("example.com"),
 			Tlv(0xA3, Sequence()),
-			Tlv(0xA4, name),
+			TestPki.DirectoryName(name),
 			Tlv(0xA5, Tlv(0xA0, [0x0C, 0x01, 0x61]), Tlv(0xA1, [0x0C, 0x01, 0x62])),
-			Tlv(0x86, "urn:example"u8.ToArray()),
+			TestPki.UniformResourceIdentifier("urn:example"),
 			IPAddressName("192.0.2.1"),
 			[0x88, .. Oid("1.2.3.4").AsSpan(1)]);
 

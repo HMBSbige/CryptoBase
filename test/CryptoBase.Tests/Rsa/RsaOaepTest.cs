@@ -39,7 +39,7 @@ internal sealed class RsaOaepTest
 		key.EncryptOaep<Sha256Core>([1, 2, 3], first);
 		key.EncryptOaep<Sha256Core>([1, 2, 3], second);
 
-		await Assert.That(first).IsNotEquivalentTo(second);
+		await Assert.That(first).IsNotEquivalentTo(second, CollectionOrdering.Matching);
 	}
 
 	// One failure in the decoding, from MGF1 with another hash, and one before it, from the modulus, the least value that is not reduced.
@@ -105,7 +105,7 @@ internal sealed class RsaOaepTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(decrypts).IsTrue();
-			await Assert.That(buffer.AsSpan(0, length).ToArray()).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
+			await Assert.That(buffer.AsMemory(0, length)).IsEquivalentTo(plaintext, CollectionOrdering.Matching);
 		}
 	}
 

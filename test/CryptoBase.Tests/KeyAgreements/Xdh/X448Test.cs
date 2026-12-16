@@ -183,7 +183,7 @@ public class X448Test
 		using (Assert.Multiple())
 		{
 			await Assert.That(failures).IsEmpty();
-			await Assert.That(X448Function(multiple, twistPoint).AsSpan().ContainsAnyExcept((byte)0)).IsTrue();
+			await Assert.That(X448Function(multiple, twistPoint)).Contains(static value => value is not 0);
 			await Assert.That(derivedForMultiple).IsFalse();
 			await Assert.That(untouchedPublicKey).All(static value => value is DestinationSentinel);
 			await Assert.That(untouchedSecret).All(static value => value is DestinationSentinel);

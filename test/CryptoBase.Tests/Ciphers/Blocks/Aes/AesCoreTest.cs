@@ -7,10 +7,8 @@ namespace CryptoBase.Tests.Ciphers.Blocks.Aes;
 public class AesCoreTest
 {
 	[Test]
-	[Arguments(16)]
-	[Arguments(24)]
-	[Arguments(32)]
-	public async Task BatchWidthsMatchSingleBlockReference(int keyLength)
+	[MatrixDataSource]
+	public async Task BatchWidthsMatchSingleBlockReference([Matrix(16, 24, 32)] int keyLength)
 	{
 		using AesCipher crypto = AesCipher.Create(TestUtils.CreateDeterministicSource(keyLength));
 
@@ -42,10 +40,8 @@ public class AesCoreTest
 	}
 
 	[Test]
-	[Arguments(16)]
-	[Arguments(24)]
-	[Arguments(32)]
-	public async Task BatchesMatchBcl(int keyLength)
+	[MatrixDataSource]
+	public async Task BatchesMatchBcl([Matrix(16, 24, 32)] int keyLength)
 	{
 		Random random = new(197 + keyLength);
 		using BclAes reference = BclAes.Create();
@@ -80,10 +76,8 @@ public class AesCoreTest
 	}
 
 	[Test]
-	[Arguments(16)]
-	[Arguments(24)]
-	[Arguments(32)]
-	public async Task AllByteValuesMatchBcl(int keyLength)
+	[MatrixDataSource]
+	public async Task AllByteValuesMatchBcl([Matrix(16, 24, 32)] int keyLength)
 	{
 		byte[] key = TestUtils.CreateDeterministicSource(keyLength);
 		using AesCipher crypto = AesCipher.Create(key);
@@ -91,14 +85,8 @@ public class AesCoreTest
 	}
 
 	[Test]
-	[Arguments(0)]
-	[Arguments(15)]
-	[Arguments(17)]
-	[Arguments(23)]
-	[Arguments(25)]
-	[Arguments(31)]
-	[Arguments(33)]
-	public async Task InvalidKeyLengthsAreRejected(int length)
+	[MatrixDataSource]
+	public async Task InvalidKeyLengthsAreRejected([Matrix(0, 15, 17, 23, 25, 31, 33)] int length)
 	{
 		byte[] key = new byte[length];
 		await Assert.That(() => AesCipher.Create(key)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("key");

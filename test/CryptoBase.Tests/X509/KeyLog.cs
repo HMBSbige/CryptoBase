@@ -16,6 +16,8 @@ internal sealed class KeyLog
 
 	public int Disposals => Volatile.Read(ref _disposals);
 
+	public bool SupportsVerification { get; init; } = true;
+
 	// Runs on each verification, such as to cancel a validation.
 	public Action? OnVerify { get; init; }
 
@@ -47,7 +49,7 @@ internal sealed class KeyLog
 
 		public bool Supports(SignatureAlgorithm algorithm)
 		{
-			return inner.Supports(algorithm);
+			return log.SupportsVerification && inner.Supports(algorithm);
 		}
 
 		public int GetMaxSignatureLength(SignatureAlgorithm algorithm)

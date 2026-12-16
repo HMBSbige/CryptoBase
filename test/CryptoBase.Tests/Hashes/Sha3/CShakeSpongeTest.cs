@@ -7,35 +7,8 @@ namespace CryptoBase.Tests.Hashes.Sha3;
 
 // Drives the internal cSHAKE sponge directly, against the SP 800-185 transcription in KeccakReference, with prefixes that end around block boundaries.
 // A prefix that fills its last block must not cost another permutation.
-public class CShakeSpongeTest
+internal sealed class CShakeSpongeTest
 {
-	public static IEnumerable<int> Rates => [168, 136];
-
-	[Test]
-	[MethodDataSource(nameof(Rates))]
-	public Task MatchesReference(int rate)
-	{
-		return rate switch
-		{
-			168 => VerifyMatchesReference<KeccakRate168>(),
-			136 => VerifyMatchesReference<KeccakRate136>(),
-			_ => throw new ArgumentOutOfRangeException(nameof(rate))
-		};
-	}
-
-	// Builds KMAC from InitializeKmac(K, S), Absorb(X) and AbsorbRightEncode(L).
-	[Test]
-	[MethodDataSource(nameof(Rates))]
-	public Task KmacMatchesReference(int rate)
-	{
-		return rate switch
-		{
-			168 => VerifyKmacMatchesReference<KeccakRate168>(),
-			136 => VerifyKmacMatchesReference<KeccakRate136>(),
-			_ => throw new ArgumentOutOfRangeException(nameof(rate))
-		};
-	}
-
 	[Test]
 	[MethodDataSource(typeof(Sp800_185Samples), nameof(Sp800_185Samples.Kmac))]
 	[MethodDataSource(typeof(Sp800_185Samples), nameof(Sp800_185Samples.KmacXof))]
@@ -89,15 +62,14 @@ public class CShakeSpongeTest
 			+ KeccakReference.EncodeString(new byte[customizationLength]).Length;
 	}
 
-	private static IEnumerable<int> OutputLengths(int rate)
-	{
-		return [0, 1, rate - 1, rate, rate + 1, 3 * rate + 11];
-	}
-
-	private static async Task VerifyMatchesReference<TRate>() where TRate : IKeccakRate
+	[Test]
+	[GenerateGenericTest(typeof(KeccakRate168))]
+	[GenerateGenericTest(typeof(KeccakRate136))]
+	public async Task MatchesReference<TRate>() where TRate : IKeccakRate
 	{
 		int rate = TRate.RateInBytes;
-		int longest = OutputLengths(rate).Max();
+		int[] outputLengths = Sha3TestUtils.ShakeOutputLengths(rate);
+		int longest = outputLengths.Max();
 
 		foreach ((int nameLength, int customizationLength) in NameAndCustomizationLengths(rate))
 		{
@@ -111,7 +83,7 @@ public class CShakeSpongeTest
 				byte[] message = CreateDeterministicSource(messageLength);
 				byte[] expected = KeccakReference.CShake(message, rate, name, customization, longest);
 
-				foreach (int outputLength in OutputLengths(rate))
+				foreach (int outputLength in outputLengths)
 				{
 					CShakeSponge<TRate> sponge = seeded;
 					sponge.Absorb(message);
@@ -128,7 +100,11 @@ public class CShakeSpongeTest
 		}
 	}
 
-	private static async Task VerifyKmacMatchesReference<TRate>() where TRate : IKeccakRate
+	// Builds KMAC from InitializeKmac(K, S), Absorb(X) and AbsorbRightEncode(L).
+	[Test]
+	[GenerateGenericTest(typeof(KeccakRate168))]
+	[GenerateGenericTest(typeof(KeccakRate136))]
+	public async Task KmacMatchesReference<TRate>() where TRate : IKeccakRate
 	{
 		int rate = TRate.RateInBytes;
 		// bytepad(encode_string(K), rate) takes 2 + 3 + K bytes for keys of 32 bytes or more, so rate - 5 fills the block.

@@ -65,23 +65,25 @@ public class SignedCertificateTimestampTest
 	{
 		using Authority root = Authority.CreateRoot();
 		byte[] list = Convert.FromHexString(RealList);
-		Certificate wrapped = root.IssueLeaf(more: [new CertificateExtension(CertificateExtension.SignedCertificateTimestamps, false, Tlv(0x04, list))]);
+		byte[] value = Tlv(0x04, list);
+		byte[] trailing = [.. value, 0x05, 0x00];
+		Certificate wrapped = root.IssueLeaf(more: [new CertificateExtension(CertificateExtension.SignedCertificateTimestamps, false, value)]);
 		Certificate unwrapped = root.IssueLeaf(more: [new CertificateExtension(CertificateExtension.SignedCertificateTimestamps, false, list)]);
-		Certificate withMore = root.IssueLeaf(more: [new CertificateExtension(CertificateExtension.SignedCertificateTimestamps, false, [.. Tlv(0x04, list), 0x05, 0x00])]);
+		Certificate withMore = root.IssueLeaf(more: [new CertificateExtension(CertificateExtension.SignedCertificateTimestamps, false, trailing)]);
 
-		IReadOnlyList<SignedCertificateTimestamp>? timestamps = wrapped.GetSignedCertificateTimestamps();
+		IReadOnlyList<SignedCertificateTimestamp> timestamps = wrapped.GetSignedCertificateTimestamps() ?? throw new InvalidOperationException();
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(timestamps!.Count).IsEqualTo(2);
+			await Assert.That(timestamps.Count).IsEqualTo(2);
 			await Assert.That(wrapped.Encoded.Span.Overlaps(timestamps[1].Signature.Span)).IsTrue();
 			await Assert.That(wrapped.GetSignedCertificateTimestamps()).IsSameReferenceAs(timestamps);
 			await Assert.That(root.Certificate.GetSignedCertificateTimestamps()).IsNull();
 			await Assert.That(unwrapped.GetSignedCertificateTimestamps).ThrowsExactly<CryptographicException>();
 			await Assert.That(withMore.GetSignedCertificateTimestamps).ThrowsExactly<CryptographicException>();
-			await Assert.That(SignedCertificateTimestamp.DecodeExtension(Tlv(0x04, list)).Count).IsEqualTo(2);
+			await Assert.That(SignedCertificateTimestamp.DecodeExtension(value).Count).IsEqualTo(2);
 			await Assert.That(() => SignedCertificateTimestamp.DecodeExtension(list)).ThrowsExactly<ArgumentException>().WithParameterName("value");
-			await Assert.That(() => SignedCertificateTimestamp.DecodeExtension([.. Tlv(0x04, list), 0x05, 0x00])).ThrowsExactly<ArgumentException>().WithParameterName("value");
+			await Assert.That(() => SignedCertificateTimestamp.DecodeExtension(trailing)).ThrowsExactly<ArgumentException>().WithParameterName("value");
 		}
 	}
 
@@ -94,7 +96,7 @@ public class SignedCertificateTimestampTest
 		using ISignatureKey nimbus = SignatureKey.ImportSubjectPublicKeyInfo(Convert.FromBase64String(NimbusKey));
 		using ISignatureKey tuscolo = SignatureKey.ImportSubjectPublicKeyInfo(Convert.FromBase64String(TuscoloKey));
 
-		IReadOnlyList<SignedCertificateTimestamp> timestamps = leaf.GetSignedCertificateTimestamps()!;
+		IReadOnlyList<SignedCertificateTimestamp> timestamps = leaf.GetSignedCertificateTimestamps() ?? throw new InvalidOperationException();
 
 		using (Assert.Multiple())
 		{
@@ -143,7 +145,7 @@ public class SignedCertificateTimestampTest
 		using Authority root = Authority.CreateRoot();
 		using EcdsaP256 log = EcdsaP256.GenerateKey();
 		Certificate leaf = root.IssueLeaf();
-		byte[] tbs = leaf.TbsCertificate.ToArray();
+		ReadOnlySpan<byte> tbs = leaf.TbsCertificate.Span;
 		byte[] signed = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, .. SHA256.HashData(root.Certificate.PublicKeyInfo.Encoded.Span), (byte)(tbs.Length >> 16), (byte)(tbs.Length >> 8), (byte)tbs.Length, .. tbs, 0, 0];
 		SignedCertificateTimestamp timestamp = SignedCertificateTimestamp.DecodeList(List(Sct(signature: Signatures.SignatureTestUtils.Sign(log, SignatureAlgorithm.EcdsaSha256, signed))))[0];
 
@@ -168,7 +170,7 @@ public class SignedCertificateTimestampTest
 			await Assert.That(timestamps.Count).IsEqualTo(3);
 			await Assert.That(timestamps[0].TryGetSignatureAlgorithm(out SignatureAlgorithm ecdsa) && ecdsa is SignatureAlgorithm.EcdsaSha256).IsTrue();
 			await Assert.That(timestamps[1].TryGetSignatureAlgorithm(out SignatureAlgorithm rsa) && rsa is SignatureAlgorithm.RsaPkcs1Sha256).IsTrue();
-			await Assert.That(timestamps[1].Extensions.ToArray()).IsEquivalentTo((byte[])[7]);
+			await Assert.That(timestamps[1].Extensions).IsEquivalentTo((byte[])[7], CollectionOrdering.Matching);
 			await Assert.That(timestamps[2].TryGetSignatureAlgorithm(out _)).IsFalse();
 			await Assert.That(timestamps[2].Timestamp).IsEqualTo(new DateTimeOffset(9999, 12, 31, 23, 59, 59, 999, TimeSpan.Zero));
 		}
@@ -185,7 +187,7 @@ public class SignedCertificateTimestampTest
 		using Authority root = Authority.CreateRoot();
 		using RSA rsa = RsaTestUtils.CreateBclKey();
 		using ISignatureKey log = algorithm is SignatureAlgorithm.RsaPkcs1Sha256 ? new PlatformRsaKey(rsa) : EcdsaP256.GenerateKey();
-		byte[] certificate = root.Certificate.Encoded.ToArray();
+		ReadOnlySpan<byte> certificate = root.Certificate.Encoded.Span;
 		byte[] signed = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, (byte)(certificate.Length >> 16), (byte)(certificate.Length >> 8), (byte)certificate.Length, .. certificate, 0, 1, 7];
 		byte[] signature = Signatures.SignatureTestUtils.Sign(log, algorithm, signed);
 

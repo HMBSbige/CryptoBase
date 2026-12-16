@@ -16,11 +16,8 @@ namespace CryptoBase.Tests.Hpke;
 [GenerateGenericTest(typeof(DhKemX448))]
 public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 {
-	// ReSharper disable once StaticMemberInGenericType
 	private static readonly byte[] Info = "HPKE context test"u8.ToArray();
-	// ReSharper disable once StaticMemberInGenericType
 	private static readonly byte[] Psk = CreateDeterministicSource(32);
-	// ReSharper disable once StaticMemberInGenericType
 	private static readonly byte[] PskId = "PSK ID"u8.ToArray();
 
 	// The KDF and the AEAD work alike after any KEM, so DHKEM(X25519) takes every pair in every mode and the other KEMs one pair in each mode.
@@ -74,7 +71,7 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 				await Assert.That(Export(session.Sender, Info, length)).IsEquivalentTo(Export(session.Recipient, Info, length), CollectionOrdering.Matching);
 			}
 
-			await Assert.That(Export(session.Sender, [], 32)).IsNotEquivalentTo(Export(session.Sender, [0], 32));
+			await Assert.That(Export(session.Sender, [], 32)).IsNotEquivalentTo(Export(session.Sender, [0], 32), CollectionOrdering.Matching);
 		}
 	}
 
@@ -125,47 +122,38 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 	[MatrixDataSource]
 	public async Task OtherInputsSetUpContextsThatOpenNothing([Matrix] HpkeTestMode mode)
 	{
-		using Session session = new(mode, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305);
+		const HpkeKdfId defaultKdf = HpkeKdfId.HkdfSha256;
+		const HpkeAeadId aead = HpkeAeadId.ChaCha20Poly1305;
+		using Session session = new(mode, defaultKdf, aead);
 		using TKem otherRecipient = TKem.GenerateKey();
-		using TKem otherSender = TKem.GenerateKey();
 		byte[] ciphertext = Seal(session.Sender, CreateDeterministicSource(16), []);
-		byte[] otherPsk = Flip(Psk, 0);
-		List<(HpkeRecipientContext? Context, string Change)> others =
-		[
-			(TryCreateRecipient(mode, session.RecipientKey, session.SenderPublicKey, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, session.Enc, [.. Info, 0], Psk, PskId), "info"),
-			(TryCreateRecipient(mode, otherRecipient, session.SenderPublicKey, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, Psk, PskId), "recipient"),
-			(TryCreateRecipient(mode, session.RecipientKey, session.SenderPublicKey, HpkeKdfId.HkdfSha512, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, Psk, PskId), "KDF")
-		];
+		byte[] senderExport = Export(session.Sender, Info, 32);
 
-		if (mode.HasPsk)
+		using (Assert.Multiple())
 		{
-			others.Add((TryCreateRecipient(mode, session.RecipientKey, session.SenderPublicKey, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, otherPsk, PskId), "PSK"));
-			others.Add((TryCreateRecipient(mode, session.RecipientKey, session.SenderPublicKey, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, Psk, [.. PskId, 0]), "PSK ID"));
-		}
+			await Check("info", info: [.. Info, 0]);
+			await Check("recipient", recipient: otherRecipient);
+			await Check("KDF", kdf: HpkeKdfId.HkdfSha512);
 
-		if (mode.IsAuthenticated)
-		{
-			others.Add((TryCreateRecipient(mode, session.RecipientKey, otherSender, HpkeKdfId.HkdfSha256, HpkeAeadId.ChaCha20Poly1305, session.Enc, Info, Psk, PskId), "sender"));
-		}
-
-		try
-		{
-			using (Assert.Multiple())
+			if (mode.HasPsk)
 			{
-				foreach ((HpkeRecipientContext? context, string change) in others)
-				{
-					HpkeRecipientContext created = await Assert.That(context).IsNotNull();
-					await Assert.That(Open(created, ciphertext, [])).IsNull().Because(change);
-					await Assert.That(Export(created, Info, 32)).IsNotEquivalentTo(Export(session.Sender, Info, 32)).Because(change);
-				}
+				await Check("PSK", psk: Flip(Psk, 0));
+				await Check("PSK ID", pskId: [.. PskId, 0]);
+			}
+
+			if (mode.IsAuthenticated)
+			{
+				using TKem otherSender = TKem.GenerateKey();
+				await Check("sender", sender: otherSender);
 			}
 		}
-		finally
+
+		async Task Check(string change, TKem? recipient = null, TKem? sender = null, HpkeKdfId kdf = defaultKdf, byte[]? info = null, byte[]? psk = null, byte[]? pskId = null)
 		{
-			foreach ((HpkeRecipientContext? context, _) in others)
-			{
-				context?.Dispose();
-			}
+			HpkeRecipientContext? context = TryCreateRecipient(mode, recipient ?? session.RecipientKey, sender ?? session.SenderPublicKey, kdf, aead, session.Enc, info ?? Info, psk ?? Psk, pskId ?? PskId);
+			using HpkeRecipientContext created = await Assert.That(context).IsNotNull().Because(change);
+			await Assert.That(Open(created, ciphertext, [])).IsNull().Because(change);
+			await Assert.That(Export(created, Info, 32)).IsNotEquivalentTo(senderExport, CollectionOrdering.Matching).Because(change);
 		}
 	}
 
@@ -214,8 +202,7 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 		// The shortest inputs that pass.
 		byte[] shortest = new byte[TKem.CiphertextLength];
 		using HpkeSenderContext context = HpkeSenderContext.Create(recipient, HpkeKdfId.HkdfSha256, HpkeAeadId.Aes128Gcm, shortest, Info, new byte[32], [0]);
-		using HpkeRecipientContext? opened = TryCreateRecipient(HpkeTestMode.Psk, recipient, null, HpkeKdfId.HkdfSha256, HpkeAeadId.Aes128Gcm, shortest, Info, new byte[32], [0]);
-		HpkeRecipientContext created = await Assert.That(opened).IsNotNull();
+		using HpkeRecipientContext created = await Assert.That(TryCreateRecipient(HpkeTestMode.Psk, recipient, null, HpkeKdfId.HkdfSha256, HpkeAeadId.Aes128Gcm, shortest, Info, new byte[32], [0])).IsNotNull();
 		await Assert.That(Open(created, Seal(context, Info, []), [])).IsEquivalentTo(Info, CollectionOrdering.Matching);
 	}
 
@@ -274,13 +261,12 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 		// A longer buffer receives the encapsulated key at its start.
 		byte[] longer = CreateGuardedBuffer(1, length);
 		using HpkeSenderContext context = HpkeSenderContext.Create(recipientPublic, HpkeKdfId.HkdfSha256, HpkeAeadId.Aes128Gcm, longer.AsSpan(1), Info);
-		using HpkeRecipientContext? opened = TryCreateRecipient(HpkeTestMode.Base, recipient, null, HpkeKdfId.HkdfSha256, HpkeAeadId.Aes128Gcm, longer.AsSpan(1, length), Info, [], []);
-		HpkeRecipientContext created = await Assert.That(opened).IsNotNull();
+		using HpkeRecipientContext created = await Assert.That(TryCreateRecipient(HpkeTestMode.Base, recipient, null, HpkeKdfId.HkdfSha256, HpkeAeadId.Aes128Gcm, longer.AsSpan(1, length), Info, [], [])).IsNotNull();
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(longer[0]).IsEqualTo(DestinationSentinel);
-			await Assert.That(longer.AsSpan(1 + length).ToArray()).All(static value => value is DestinationSentinel);
+			await Assert.That(longer.AsMemory(1 + length)).All(static value => value is DestinationSentinel);
 			await Assert.That(Open(created, Seal(context, Info, []), [])).IsEquivalentTo(Info, CollectionOrdering.Matching);
 		}
 	}
@@ -314,7 +300,7 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 		{
 			await Assert.That((written, longerWritten)).IsEqualTo((length, length));
 			await Assert.That(longer[0]).IsEqualTo(DestinationSentinel);
-			await Assert.That(longer.AsSpan(1 + length).ToArray()).All(static value => value is DestinationSentinel);
+			await Assert.That(longer.AsMemory(1 + length)).All(static value => value is DestinationSentinel);
 		}
 
 		byte[] shortPlaintext = ShortBuffer(message.Length, 1);
@@ -336,9 +322,9 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 		using (Assert.Multiple())
 		{
 			await Assert.That((opened, longerOpened)).IsEqualTo((true, true));
-			await Assert.That(inPlace.AsSpan(0, message.Length).ToArray()).IsEquivalentTo(message, CollectionOrdering.Matching);
-			await Assert.That(longerPlaintext.AsSpan(0, message.Length).ToArray()).IsEquivalentTo(message, CollectionOrdering.Matching);
-			await Assert.That(longerPlaintext.AsSpan(message.Length).ToArray()).All(static value => value is DestinationSentinel);
+			await Assert.That(inPlace.AsMemory(0, message.Length)).IsEquivalentTo(message, CollectionOrdering.Matching);
+			await Assert.That(longerPlaintext.AsMemory(0, message.Length)).IsEquivalentTo(message, CollectionOrdering.Matching);
+			await Assert.That(longerPlaintext.AsMemory(message.Length)).All(static value => value is DestinationSentinel);
 		}
 	}
 
@@ -366,7 +352,7 @@ public class HpkeContextTest<TKem> where TKem : class, IHpkeAuthKem<TKem>
 					byte[] buffer = new byte[Math.Max(exporterContext.Length, offset + length)];
 					exporterContext.CopyTo(buffer, 0);
 					session.Recipient.Export(buffer.AsSpan(0, exporterContext.Length), buffer.AsSpan(offset, length));
-					await Assert.That(buffer.AsSpan(offset, length).ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"{length} bytes at offset {offset}");
+					await Assert.That(buffer.AsMemory(offset, length)).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"{length} bytes at offset {offset}");
 				}
 			}
 		}

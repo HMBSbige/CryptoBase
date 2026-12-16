@@ -232,11 +232,7 @@ public class Base32SimdPathTest
 			_ => throw new ArgumentOutOfRangeException(nameof(pathName), pathName, "Add the new SIMD path to this test."),
 		};
 
-		if (!isSupported)
-		{
-			Skip.Test($"{path} is not supported here.");
-		}
-
+		Skip.Unless(isSupported, $"{path} is not supported here.");
 		return path;
 	}
 

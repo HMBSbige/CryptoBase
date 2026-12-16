@@ -136,7 +136,7 @@ public class Tls12PrfGenericTest<TMac> where TMac : class, IMacAlgorithm<TMac>
 
 	[Test]
 	[MatrixDataSource]
-	public async Task SupportsInputAndOutputOverlap([Matrix(PrfInput.Secret, PrfInput.Label, PrfInput.Seed1, PrfInput.Seed2)] PrfInput input, [Matrix(70, 300)] int overlappedLength, [Matrix(20, 32, 97)] int outputLength, [Matrix(0, 10)] int inputOffset, [Matrix(0, 10)] int outputOffset)
+	public async Task SupportsInputAndOutputOverlap([Matrix] PrfInput input, [Matrix(70, 300)] int overlappedLength, [Matrix(20, 32, 97)] int outputLength, [Matrix(0, 10)] int inputOffset, [Matrix(0, 10)] int outputOffset)
 	{
 		byte[] secret = CreateDeterministicSource(input is PrfInput.Secret ? overlappedLength : 48);
 		byte[] label = CreateData(input is PrfInput.Label ? overlappedLength : 13, 3);

@@ -47,7 +47,7 @@ public class CertificateRevocationListTest
 			await Assert.That(crl.Extensions.Count).IsEqualTo(2);
 			await Assert.That(crl.SignatureAlgorithm.Oid).IsEqualTo("1.2.840.10045.4.3.2");
 			await Assert.That(crl.TbsCertList.Length).IsLessThan(encoded.Length);
-			await Assert.That(crl.Signature.IsEmpty).IsFalse();
+			await Assert.That(crl.Signature).IsNotEmpty();
 			await Assert.That(crl.VerifySignature(authority.Key)).IsTrue();
 		}
 	}
@@ -58,7 +58,8 @@ public class CertificateRevocationListTest
 		using TestPki.Authority authority = CreateAuthority();
 		using EcdsaP256 other = EcdsaP256.GenerateKey();
 		CertificateRevocationList crl = Conforming(authority).Decode(authority);
-		byte[] rsaSigned = Signed(Minimal() with { InnerSignature = Sequence(Oid("1.2.840.113549.1.1.5"), [0x05, 0x00]), OuterSignature = Sequence(Oid("1.2.840.113549.1.1.5"), [0x05, 0x00]) });
+		byte[] rsaSha1 = Sequence(Oid("1.2.840.113549.1.1.5"), NullValue);
+		byte[] rsaSigned = Signed(Minimal() with { InnerSignature = rsaSha1, OuterSignature = rsaSha1 });
 
 		using (Assert.Multiple())
 		{
@@ -76,8 +77,10 @@ public class CertificateRevocationListTest
 		using TestPki.Authority authority = CreateAuthority();
 		CertificateRevocationList crl = Conforming(authority).Decode(authority);
 		ReadOnlyMemory<byte> publicKeyInfo = authority.Certificate.PublicKeyInfo.Encoded;
-		CapabilityKey unsupporting = new(authority.Key, false);
-		CapabilityKey supporting = new(authority.Key, true);
+		KeyLog unsupported = new() { SupportsVerification = false };
+		KeyLog supported = new();
+		using ISignatureKey unsupporting = unsupported.Import(publicKeyInfo.Span);
+		using ISignatureKey supporting = supported.Import(publicKeyInfo.Span);
 
 		using (Assert.Multiple())
 		{
@@ -85,15 +88,16 @@ public class CertificateRevocationListTest
 			await Assert.That(crl.VerifySignature(supporting, publicKeyInfo)).IsTrue();
 			await Assert.That(crl.VerifySignature(unsupporting, publicKeyInfo)).IsFalse();
 			await Assert.That(crl.VerifySignature(supporting, publicKeyInfo)).IsTrue();
-			await Assert.That(supporting.Verifications).IsEqualTo(1);
-			await Assert.That(unsupporting.Verifications).IsZero();
+			await Assert.That(supported.Verifications).IsEqualTo(1);
+			await Assert.That(unsupported.Verifications).IsZero();
 		}
 	}
 
 	[Test]
 	public async Task EntriesAreFoundByTheContentsOfTheirIntegers()
 	{
-		byte[][] serials = [[0x00], [0x7F], [0x00, 0x80], [0xFF], [0x80], [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14]];
+		byte[] longSerial = Convert.FromHexString("0102030405060708090A0B0C0D0E0F1011121314");
+		byte[][] serials = [[0x00], [0x7F], [0x00, 0x80], [0xFF], [0x80], longSerial];
 		CertificateRevocationList crl = CertificateRevocationList.Decode(Signed(Minimal([.. serials.Select(static serial => Entry(serial))])));
 
 		using (Assert.Multiple())
@@ -107,10 +111,10 @@ public class CertificateRevocationListTest
 			}
 
 			// Not minimal, a different sign or a different length: none of these is a serial number of the list.
-			foreach (byte[] missing in (byte[][])[[0x00, 0x7F], [0x80, 0x00], [0x7E], [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13], []])
+			foreach (byte[] missing in (byte[][])[[0x00, 0x7F], [0x80, 0x00], [0x7E], longSerial[..^1], []])
 			{
 				await Assert.That(crl.TryGetEntry(missing, out RevokedCertificate entry)).IsFalse();
-				await Assert.That(entry.SerialNumber.IsEmpty).IsTrue();
+				await Assert.That(entry.SerialNumber).IsEmpty();
 			}
 		}
 	}
@@ -121,11 +125,11 @@ public class CertificateRevocationListTest
 		DateTimeOffset revoked = Now.AddDays(-3);
 		DateTimeOffset invalid = Now.AddDays(-5);
 		byte[] invalidityDate = Extension(InvalidityDateOid, Time(invalid, generalized: true));
-		byte[] other = Extension(PrivateOid, [0x05, 0x00]);
+		byte[] other = Extension(PrivateOid, NullValue);
 		CertificateRevocationList crl = CertificateRevocationList.Decode(Signed(Minimal([Entry([0x01], revoked, ReasonCode(1), invalidityDate, other), Entry([0x02], revoked)])));
 
-		await Assert.That(crl.TryGetEntry((byte[])[0x01], out RevokedCertificate first)).IsTrue();
-		await Assert.That(crl.TryGetEntry((byte[])[0x02], out RevokedCertificate second)).IsTrue();
+		await Assert.That(crl.TryGetEntry([0x01], out RevokedCertificate first)).IsTrue();
+		await Assert.That(crl.TryGetEntry([0x02], out RevokedCertificate second)).IsTrue();
 
 		using (Assert.Multiple())
 		{
@@ -157,7 +161,8 @@ public class CertificateRevocationListTest
 
 		for (int i = 0; i < count; ++i)
 		{
-			if (crl.TryGetEntry(SerialNumber(i), out RevokedCertificate entry) && entry.SerialNumber.Span.SequenceEqual(SerialNumber(i)))
+			byte[] serial = SerialNumber(i);
+			if (crl.TryGetEntry(serial, out RevokedCertificate entry) && entry.SerialNumber.Span.SequenceEqual(serial))
 			{
 				++found;
 			}
@@ -217,24 +222,20 @@ public class CertificateRevocationListTest
 	public async Task EncodingsThatAreNotDerAreRefused()
 	{
 		byte[] encoded = Signed(Minimal([Entry([0x01])]));
-		byte[] sha384 = PartsWith(static template => template with { OuterSignature = Sequence(Oid("1.2.840.10045.4.3.3")) });
-		byte[] outerAndInnerDiffer = PartsWith(static template => template with { InnerSignature = Sequence(Oid("1.2.840.10045.4.3.3")) });
+		byte[] sha384 = Sequence(Oid("1.2.840.10045.4.3.3"));
+		byte[] outerMismatch = Signed(Minimal() with { OuterSignature = sha384 });
+		byte[] innerMismatch = Signed(Minimal() with { InnerSignature = sha384 });
 		byte[] trailing = [.. encoded, 0x00];
 		byte[] redundantLength = WithRedundantLengthByte(encoded);
 		byte[] signatureWithUnusedBits = Sequence(Minimal().TbsCertList(), Template.EcdsaSha256, Tlv(0x03, [0x01, 0x02]));
-		byte[] afterSignature = PartsWith(static template => template with { AfterSignature = [[0x05, 0x00]] });
+		byte[] afterSignature = Signed(Minimal() with { AfterSignature = [NullValue] });
 
 		using (Assert.Multiple())
 		{
-			foreach (byte[] invalid in (byte[][])[sha384, outerAndInnerDiffer, trailing, redundantLength, signatureWithUnusedBits, afterSignature, [], [0x30, 0x00]])
+			foreach (byte[] invalid in (byte[][])[outerMismatch, innerMismatch, trailing, redundantLength, signatureWithUnusedBits, afterSignature, [], [0x30, 0x00]])
 			{
 				await Assert.That(() => CertificateRevocationList.Decode(invalid)).Throws<ArgumentException>();
 			}
-		}
-
-		static byte[] PartsWith(Func<Template, Template> change)
-		{
-			return change(Minimal()).Encode(static _ => [0x01]);
 		}
 	}
 
@@ -247,7 +248,7 @@ public class CertificateRevocationListTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(crl.RevokedCount).IsZero();
-			await Assert.That(crl.TryGetEntry((byte[])[0x01], out _)).IsFalse();
+			await Assert.That(crl.TryGetEntry([0x01], out _)).IsFalse();
 		}
 	}
 
@@ -258,9 +259,9 @@ public class CertificateRevocationListTest
 		byte[] repeated = Signed(Minimal() with { Extensions = [CrlNumber(1), CrlNumber(2)] });
 		byte[] entryEmptyExtensions = Signed(Minimal([Sequence(Tlv(0x02, [0x01]), Time(Now), Sequence())]));
 		byte[] entryRepeatedKnown = Signed(Minimal([Entry([0x01], null, ReasonCode(1), ReasonCode(4))]));
-		byte[] entryRepeatedOther = Signed(Minimal([Entry([0x01], null, Extension(PrivateOid, [0x05, 0x00]), Extension(PrivateOid, [0x05, 0x00]))]));
-		byte[] entryExplicitNotCritical = Signed(Minimal([Entry([0x01], null, Sequence(Oid(PrivateOid), [0x01, 0x01, 0x00], Tlv(0x04, [0x05, 0x00])))]));
-		byte[] entryWithExtra = Signed(Minimal([Sequence(Tlv(0x02, [0x01]), Time(Now), [0x05, 0x00])]));
+		byte[] entryRepeatedOther = Signed(Minimal([Entry([0x01], null, Extension(PrivateOid, NullValue), Extension(PrivateOid, NullValue))]));
+		byte[] entryExplicitNotCritical = Signed(Minimal([Entry([0x01], null, Sequence(Oid(PrivateOid), [0x01, 0x01, 0x00], Tlv(0x04, NullValue)))]));
+		byte[] entryWithExtra = Signed(Minimal([Sequence(Tlv(0x02, [0x01]), Time(Now), NullValue)]));
 		byte[] notAnEntry = Signed(Minimal([Sequence(Time(Now))]));
 
 		using (Assert.Multiple())
@@ -274,10 +275,8 @@ public class CertificateRevocationListTest
 
 	// Sec. 5.3.1 and 5.3.2: the values that the entry extensions may hold.
 	[Test]
-	[Arguments((byte)7)]
-	[Arguments((byte)11)]
-	[Arguments((byte)0x80)]
-	public async Task ReasonCodesMustBeDefined(byte reason)
+	[MatrixDataSource]
+	public async Task ReasonCodesMustBeDefined([Matrix<byte>(7, 11, 0x80)] byte reason)
 	{
 		await Assert.That(() => CertificateRevocationList.Decode(Signed(Minimal([Entry([0x01], null, ReasonCode(reason))])))).Throws<ArgumentException>();
 	}
@@ -302,14 +301,15 @@ public class CertificateRevocationListTest
 	[Test]
 	public async Task EveryDefinedReasonDecodes()
 	{
-		byte[][] entries = [.. Enumerable.Range(0, 11).Where(static reason => reason is not 7).Select(static reason => Entry([(byte)(reason + 1)], null, ReasonCode((byte)reason)))];
+		byte[] reasons = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10];
+		byte[][] entries = [.. reasons.Select(static reason => Entry([(byte)(reason + 1)], null, ReasonCode(reason)))];
 		CertificateRevocationList crl = CertificateRevocationList.Decode(Signed(Minimal(entries)));
 
 		using (Assert.Multiple())
 		{
-			foreach (int reason in Enumerable.Range(0, 11).Where(static reason => reason is not 7))
+			foreach (byte reason in reasons)
 			{
-				await Assert.That(crl.TryGetEntry((byte[])[(byte)(reason + 1)], out RevokedCertificate entry)).IsTrue();
+				await Assert.That(crl.TryGetEntry([(byte)(reason + 1)], out RevokedCertificate entry)).IsTrue();
 				await Assert.That(entry.ReasonCode).IsEqualTo((X509RevocationReason)reason);
 			}
 		}
@@ -342,7 +342,7 @@ public class CertificateRevocationListTest
 	{
 		using TestPki.Authority authority = CreateAuthority();
 		byte[] extensions = Signed(Minimal() with { Extensions = [AuthorityKeyIdentifier(authority.KeyIdentifier), CrlNumber(5)] });
-		byte[] malformed = Signed(Minimal() with { Extensions = [Extension(AuthorityKeyIdentifierOid, [0x05, 0x00]), Extension(CrlNumberOid, [0x05, 0x00]), Extension(IssuingDistributionPointOid, [0x05, 0x00], Critical)] });
+		byte[] malformed = Signed(Minimal() with { Extensions = [Extension(AuthorityKeyIdentifierOid, NullValue), Extension(CrlNumberOid, NullValue), Extension(IssuingDistributionPointOid, NullValue, Critical)] });
 		byte[] negative = Signed(Minimal() with { Extensions = [Extension(CrlNumberOid, [0x02, 0x01, 0xFF])] });
 
 		CertificateRevocationList good = CertificateRevocationList.Decode(extensions);
@@ -367,6 +367,7 @@ public class CertificateRevocationListTest
 		string first = PemEncoding.WriteString("X509 CRL", Conforming(authority).Encode(authority));
 		string second = PemEncoding.WriteString("X509 CRL", Conforming(authority, [Entry([0x01])]).Encode(authority));
 		string certificate = PemEncoding.WriteString("CERTIFICATE", authority.Certificate.Encoded.Span);
+		string malformed = PemEncoding.WriteString("X509 CRL", [0x30, 0x00]);
 		string text = $"prologue\n{certificate}\n{first}\n{second}\nepilogue";
 
 		using (Assert.Multiple())
@@ -374,58 +375,9 @@ public class CertificateRevocationListTest
 			await Assert.That(CertificateRevocationList.DecodePem(text).RevokedCount).IsZero();
 			await Assert.That(CertificateRevocationList.DecodePemAll(text).Select(static crl => crl.RevokedCount)).IsEquivalentTo((int[])[0, 1], CollectionOrdering.Matching);
 			await Assert.That(CertificateRevocationList.DecodePemAll(certificate)).IsEmpty();
-			await Assert.That(() => CertificateRevocationList.DecodePem(certificate)).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(() => CertificateRevocationList.DecodePem(certificate)).Throws<ArgumentException>().WithMessageContaining("The text holds no X509 CRL block.");
-			await Assert.That(static () => CertificateRevocationList.DecodePem(PemEncoding.WriteString("X509 CRL", (byte[])[0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
-			await Assert.That(static () => CertificateRevocationList.DecodePemAll(PemEncoding.WriteString("X509 CRL", (byte[])[0x30, 0x00]))).Throws<ArgumentException>().WithParameterName("source");
-		}
-	}
-
-	// A key with a fixed answer to Supports, as two implementations of the same key can differ.
-	// It counts its verifications and leaves the inner key to its owner.
-	private sealed class CapabilityKey(ISignatureKey inner, bool supports) : ISignatureKey
-	{
-		public int Verifications { get; private set; }
-
-		public bool HasPrivateKey => false;
-
-		public int SubjectPublicKeyInfoLength => inner.SubjectPublicKeyInfoLength;
-
-		public int Pkcs8PrivateKeyLength => throw new InvalidOperationException();
-
-		public bool Supports(SignatureAlgorithm algorithm)
-		{
-			return supports && inner.Supports(algorithm);
-		}
-
-		public int GetMaxSignatureLength(SignatureAlgorithm algorithm)
-		{
-			return inner.GetMaxSignatureLength(algorithm);
-		}
-
-		public int Sign(SignatureAlgorithm algorithm, ReadOnlySpan<byte> message, Span<byte> destination)
-		{
-			throw new InvalidOperationException();
-		}
-
-		public bool Verify(SignatureAlgorithm algorithm, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature)
-		{
-			++Verifications;
-			return inner.Verify(algorithm, message, signature);
-		}
-
-		public int ExportSubjectPublicKeyInfo(Span<byte> destination)
-		{
-			return inner.ExportSubjectPublicKeyInfo(destination);
-		}
-
-		public int ExportPkcs8PrivateKey(Span<byte> destination)
-		{
-			throw new InvalidOperationException();
-		}
-
-		public void Dispose()
-		{
+			await Assert.That(() => CertificateRevocationList.DecodePem(certificate)).Throws<ArgumentException>().WithParameterName("source").And.WithMessageContaining("The text holds no X509 CRL block.");
+			await Assert.That(() => CertificateRevocationList.DecodePem(malformed)).Throws<ArgumentException>().WithParameterName("source");
+			await Assert.That(() => CertificateRevocationList.DecodePemAll(malformed)).Throws<ArgumentException>().WithParameterName("source");
 		}
 	}
 }

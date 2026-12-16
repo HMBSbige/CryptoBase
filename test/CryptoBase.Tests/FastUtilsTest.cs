@@ -12,8 +12,7 @@ public class FastUtilsTest
 		byte[] streamBuffer = CreateDeterministicSource(length + 1);
 		byte[] sourceBuffer = CreateDeterministicSource(length + 2);
 		byte[] expected = new byte[length];
-		byte[] destinationBuffer = new byte[length + 2];
-		PrepareDestination(destinationBuffer);
+		byte[] destinationBuffer = CreateGuardedBuffer(1, length, 1);
 
 		ReadOnlySpan<byte> stream = streamBuffer.AsSpan(1, length);
 		ReadOnlySpan<byte> source = sourceBuffer.AsSpan(2, length);
@@ -32,44 +31,29 @@ public class FastUtilsTest
 		byte[] stream = CreateDeterministicSource(length);
 		byte[] sourceBuffer = CreateDeterministicSource(length + 1);
 		byte[] expected = new byte[length];
-		byte[] actual = new byte[length + 1];
-		PrepareDestination(actual);
+		byte[] actual = CreateGuardedBuffer(0, length, 1);
 		ReadOnlySpan<byte> source = sourceBuffer.AsSpan(1, length);
 		ComputeXor(stream, source, expected);
 
 		FastUtils.XorLess16(stream, source, actual, length);
 
-		await AssertOutput(actual, expected, length);
+		await AssertOutput(actual, expected);
 	}
 
 	[Test]
 	[MatrixDataSource]
-	public async Task XorSupportsStreamAsExactInPlaceDestination([Matrix(2, 3, 7, 13, 15, 45, 129, 8193)] int length)
+	public async Task XorSupportsExactInPlaceDestination([Matrix(2, 3, 7, 13, 15, 45, 129, 8193)] int length, [Matrix] bool overwriteStream)
 	{
 		byte[] stream = CreateDeterministicSource(length);
 		byte[] sourceBuffer = CreateDeterministicSource(length + 1);
 		byte[] expected = new byte[length];
-		ReadOnlySpan<byte> source = sourceBuffer.AsSpan(1, length);
-		ComputeXor(stream, source, expected);
+		Memory<byte> source = sourceBuffer.AsMemory(1);
+		Memory<byte> destination = overwriteStream ? stream : source;
+		ComputeXor(stream, source.Span, expected);
 
-		FastUtils.Xor(stream, source, stream, length);
+		FastUtils.Xor(stream, source.Span, destination.Span, length);
 
-		await Assert.That(stream).IsEquivalentTo(expected, CollectionOrdering.Matching);
-	}
-
-	[Test]
-	[MatrixDataSource]
-	public async Task XorSupportsSourceAsExactInPlaceDestination([Matrix(2, 3, 7, 13, 15, 45, 129, 8193)] int length)
-	{
-		byte[] stream = CreateDeterministicSource(length);
-		byte[] sourceBuffer = CreateDeterministicSource(length + 1);
-		byte[] expected = new byte[length];
-		Span<byte> source = sourceBuffer.AsSpan(1, length);
-		ComputeXor(stream, source, expected);
-
-		FastUtils.Xor(stream, source, source, length);
-
-		await Assert.That(sourceBuffer.AsMemory(1, length)).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		await Assert.That(destination).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}
 
 	[Test]

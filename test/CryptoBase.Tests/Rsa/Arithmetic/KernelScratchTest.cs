@@ -186,16 +186,6 @@ public class KernelScratchTest
 		return start + (int)((boundary - address) / sizeof(ulong));
 	}
 
-	private static void Check(List<string> failures, MontgomeryKernelCase kernel, ReadOnlySpan<ulong> element, BigInteger expected, BigInteger n, string description)
-	{
-		BigInteger value = ToBigInteger(element, kernel.DigitBits);
-
-		if (element.ContainsAnyExceptInRange(0UL, (1UL << kernel.DigitBits) - 1) || value >= 2 * n || value % n != expected)
-		{
-			failures.Add(description);
-		}
-	}
-
 	// Both halves of a pair, each as Check takes one element.
 	private static void CheckPair(List<string> failures, MontgomeryPairKernelCase kernel, ReadOnlySpan<ulong> pair, BigInteger firstExpected, BigInteger p, BigInteger secondExpected, BigInteger q, string description)
 	{
@@ -215,18 +205,5 @@ public class KernelScratchTest
 		{
 			failures.Add(description);
 		}
-	}
-
-	private static ulong[] Interleave(ulong[] first, ulong[] second)
-	{
-		ulong[] pair = new ulong[2 * first.Length];
-
-		for (int i = 0; i < first.Length; ++i)
-		{
-			pair[2 * i] = first[i];
-			pair[2 * i + 1] = second[i];
-		}
-
-		return pair;
 	}
 }

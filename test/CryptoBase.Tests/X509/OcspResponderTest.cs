@@ -21,12 +21,12 @@ public class OcspResponderTest
 	private static Basic ResponseFor(TestPki.Authority authority, byte[] responderId, params Certificate[] certificates)
 	{
 		Certificate leaf = authority.IssueLeaf();
-		return new Basic { ResponderId = responderId, Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()], Certificates = certificates.Length is 0 ? null : [.. certificates.Select(static certificate => certificate.Encoded.ToArray())] };
-	}
-
-	private static TestPki.Template ResponderTemplate(ISignatureKey key)
-	{
-		return new TestPki.Template { Subject = Name("CN=Delegated Responder"), SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key), Extensions = [TestPki.ExtendedKeyUsage(OcspSigningOid)] };
+		return new Basic
+		{
+			ResponderId = responderId,
+			Responses = [new SingleEntry { CertificateId = CertificateIdOf(leaf, authority.Certificate) }.Encode()],
+			Certificates = certificates.Length is 0 ? null : [.. certificates.Select(static certificate => certificate.Encoded.ToArray())]
+		};
 	}
 
 	private static async Task AssertNoResponderAsync(OcspResponse.Basic response, Certificate issuer, string? expected = null)
@@ -34,9 +34,11 @@ public class OcspResponderTest
 		Certificate? responder = response.FindResponder(issuer, SignatureKey.ImportSubjectPublicKeyInfo, out string? problem);
 
 		await Assert.That(responder).IsNull();
-		await Assert.That(problem).IsNotNull().And.IsNotEmpty();
-
-		if (expected is not null)
+		if (expected is null)
+		{
+			await Assert.That(problem).IsNotNull().And.IsNotEmpty();
+		}
+		else
 		{
 			await Assert.That(problem).Contains(expected);
 		}
@@ -115,8 +117,8 @@ public class OcspResponderTest
 		using RSA rsa = RsaTestUtils.CreateBclKey(1024);
 		using PlatformRsaKey responderKey = new(rsa);
 		Certificate delegated = authority.Issue(ResponderTemplate(responderKey));
-		Basic basic = ResponseFor(authority, ResponderByKey(delegated), delegated) with { SignatureAlgorithm = Sequence(Oid("1.2.840.113549.1.1.11"), [0x05, 0x00]) };
-		OcspResponse.Basic fromDelegated = (OcspResponse.Basic)OcspResponse.Decode(basic.Encode(responderKey, SignatureAlgorithm.RsaPkcs1Sha256));
+		Basic basic = ResponseFor(authority, ResponderByKey(delegated), delegated) with { SignatureAlgorithm = Sequence(Oid("1.2.840.113549.1.1.11"), NullValue) };
+		OcspResponse.Basic fromDelegated = basic.Decode(responderKey, SignatureAlgorithm.RsaPkcs1Sha256);
 		OcspResponse.Basic fromCa = ResponseFor(authority, ResponderByKey(authority.Certificate)).Decode(authority.Key);
 
 		using (Assert.Multiple())
@@ -163,7 +165,7 @@ public class OcspResponderTest
 		using TestPki.Authority authority = TestPki.Authority.CreateRoot("CN=OCSP CA");
 		using EcdsaP256 responderKey = EcdsaP256.GenerateKey();
 		TestPki.Template template = ResponderTemplate(responderKey);
-		byte[] point = Sequence([FullName(0xA0, TestPki.UniformResourceIdentifier("http://ca.test/ca.crl")), .. indirect ? [Tlv(0xA2, TestPki.DirectoryName("CN=Other"))] : (byte[][])[]]);
+		byte[] point = Sequence(FullName(0xA0, TestPki.UniformResourceIdentifier("http://ca.test/ca.crl")), indirect ? Tlv(0xA2, TestPki.DirectoryName("CN=Other")) : []);
 		Certificate delegated = authority.Issue(template with { Extensions = [.. template.Extensions, new CertificateExtension(CertificateExtension.CrlDistributionPoints, true, Sequence(point))] });
 		OcspResponse.Basic response = ResponseFor(authority, ResponderByKey(delegated), delegated).Decode(responderKey);
 
@@ -200,10 +202,11 @@ public class OcspResponderTest
 		Certificate weakKey = authority.Issue(template with { SubjectPublicKeyInfo = weakRsa.ExportSubjectPublicKeyInfo() });
 		Certificate signedWithSha1 = TestPki.Sign(template, authority.Name, Sequence(Oid("1.2.840.10045.4.1")), static _ => new byte[64]);
 		Certificate wrongSignature = Tampered(valid);
+		byte[] certificateId = CertificateIdOf(authority.IssueLeaf(), authority.Certificate);
 
 		OcspResponse.Basic Delegated(Certificate responder, ISignatureKey? signWith = null)
 		{
-			return ResponseFor(authority, ResponderByKey(responder), responder).Decode(signWith ?? responderKey);
+			return DelegatedResponse(certificateId, responder).Decode(signWith ?? responderKey);
 		}
 
 		using (Assert.Multiple())
@@ -239,7 +242,7 @@ public class OcspResponderTest
 
 		using (Assert.Multiple())
 		{
-			await AssertNoResponderAsync((basic with { SignatureAlgorithm = Sequence(Oid("1.2.840.113549.1.1.5"), [0x05, 0x00]) }).Decode(authority.Key), authority.Certificate, "which the policy refuses");
+			await AssertNoResponderAsync((basic with { SignatureAlgorithm = Sequence(Oid("1.2.840.113549.1.1.5"), NullValue) }).Decode(authority.Key), authority.Certificate, "which the policy refuses");
 			await AssertNoResponderAsync((basic with { SignatureAlgorithm = Sequence(Oid("1.2.3.4")) }).Decode(authority.Key), authority.Certificate, "which is not supported");
 		}
 	}
@@ -281,8 +284,8 @@ public class OcspResponderTest
 		{
 			foreach (Certificate delegated in (Certificate[])[expired, future])
 			{
-				OcspResponse.Basic response = new Basic { ResponderId = ResponderByKey(delegated), Responses = [new SingleEntry { CertificateId = certificateId }.Encode()], Certificates = [delegated.Encoded.ToArray()] }.Decode(responderKey);
-				RevocationResult checkedNow = OcspTest.CheckOcsp(response, leaf, authority.Certificate, Now);
+				OcspResponse.Basic response = DelegatedResponse(certificateId, delegated).Decode(responderKey);
+				RevocationResult checkedNow = CheckOcsp(response, leaf, authority.Certificate, Now);
 
 				await Assert.That(response.FindResponder(authority.Certificate, SignatureKey.ImportSubjectPublicKeyInfo, out string? problem)).IsSameReferenceAs(response.Certificates.Single());
 				await Assert.That(problem).IsNull();
@@ -324,18 +327,20 @@ public class OcspResponderTest
 		Certificate valid = authority.Issue(template);
 		Certificate noEku = authority.Issue(template with { Extensions = [] });
 		Certificate wrongSignature = Tampered(valid);
-		byte[] responderKeyInfo = valid.PublicKeyInfo.Encoded.ToArray();
+		Basic byIssuer = ResponseFor(authority, ResponderByName(authority.Name));
+		Basic byDelegate = ResponseFor(authority, ResponderByKey(valid), valid);
+		OcspResponse.Basic delegated = byDelegate.Decode(responderKey);
 
 		(string Name, OcspResponse.Basic Response, bool Found, int Imports)[] cases =
 		[
-			("signed by the issuer", ResponseFor(authority, ResponderByName(authority.Name)).Decode(authority.Key), true, 1),
-			("signed by a delegated responder", ResponseFor(authority, ResponderByKey(valid), valid).Decode(responderKey), true, 2),
-			("a response signature that does not verify with the issuer's key", ResponseFor(authority, ResponderByName(authority.Name)).Decode(otherKey), false, 1),
-			("a response signature that does not verify with the responder's key", ResponseFor(authority, ResponderByKey(valid), valid).Decode(otherKey), false, 2),
+			("signed by the issuer", byIssuer.Decode(authority.Key), true, 1),
+			("signed by a delegated responder", delegated, true, 2),
+			("a response signature that does not verify with the issuer's key", byIssuer.Decode(otherKey), false, 1),
+			("a response signature that does not verify with the responder's key", byDelegate.Decode(otherKey), false, 2),
 			("a responder's certificate whose signature does not verify", ResponseFor(authority, ResponderByKey(valid), wrongSignature).Decode(responderKey), false, 2),
 			("a responder's certificate without id-kp-OCSPSigning", ResponseFor(authority, ResponderByKey(noEku), noEku).Decode(responderKey), false, 1),
 			("too many candidates", ResponseFor(authority, ResponderByName(template.Subject), [.. Enumerable.Repeat(noEku, 8), valid]).Decode(responderKey), false, 1),
-			("an algorithm that the policy refuses", (ResponseFor(authority, ResponderByName(authority.Name)) with { SignatureAlgorithm = Sequence(Oid("1.2.840.113549.1.1.5"), [0x05, 0x00]), Signature = new byte[64] }).Decode(authority.Key), false, 0)
+			("an algorithm that the policy refuses", (byIssuer with { SignatureAlgorithm = Sequence(Oid("1.2.840.113549.1.1.5"), NullValue), Signature = new byte[64] }).Decode(authority.Key), false, 0)
 		];
 
 		using (Assert.Multiple())
@@ -352,8 +357,7 @@ public class OcspResponderTest
 
 			// The importer throws for the delegated responder's key, after it imported the issuer's.
 			KeyLog throwing = new();
-			OcspResponse.Basic delegated = ResponseFor(authority, ResponderByKey(valid), valid).Decode(responderKey);
-			await Assert.That(() => delegated.FindResponder(authority.Certificate, subjectPublicKeyInfo => subjectPublicKeyInfo.SequenceEqual(responderKeyInfo) ? throw new TimeoutException() : throwing.Import(subjectPublicKeyInfo), out _)).Throws<TimeoutException>();
+			await Assert.That(() => delegated.FindResponder(authority.Certificate, subjectPublicKeyInfo => subjectPublicKeyInfo.SequenceEqual(valid.PublicKeyInfo.Encoded.Span) ? throw new TimeoutException() : throwing.Import(subjectPublicKeyInfo), out _)).Throws<TimeoutException>();
 			await Assert.That(throwing.Imports).IsEqualTo(1);
 			await Assert.That(throwing.Disposals).IsEqualTo(1);
 		}

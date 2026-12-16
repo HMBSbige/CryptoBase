@@ -15,31 +15,23 @@ public class Base32IncrementalTest
 		char[] encoded = Enumerable.Repeat(sentinel, 17).ToArray();
 
 		OperationStatus encodeStatus = encoding.EncodeToChars(source, encoded, out int encodeConsumed, out int encodeWritten, false);
-		await Assert.That(encodeStatus).IsEqualTo(OperationStatus.NeedMoreData);
-		await Assert.That(encodeConsumed).IsEqualTo(5);
-		await Assert.That(encodeWritten).IsEqualTo(8);
+		await Assert.That((encodeStatus, encodeConsumed, encodeWritten)).IsEqualTo((OperationStatus.NeedMoreData, 5, 8));
 		await Assert.That(encoded.AsMemory(0, encodeWritten)).IsEquivalentTo("MZXW6YTB", CollectionOrdering.Matching);
 		await Assert.That(encoded.AsMemory(encodeWritten)).All(static value => value is sentinel);
 
 		OperationStatus finalEncodeStatus = encoding.EncodeToChars(source.AsSpan(encodeConsumed), encoded.AsSpan(encodeWritten), out int finalEncodeConsumed, out int finalEncodeWritten);
-		await Assert.That(finalEncodeStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(finalEncodeConsumed).IsEqualTo(1);
-		await Assert.That(finalEncodeWritten).IsEqualTo(8);
+		await Assert.That((finalEncodeStatus, finalEncodeConsumed, finalEncodeWritten)).IsEqualTo((OperationStatus.Done, 1, 8));
 		await Assert.That(encoded.AsMemory(0, encodeWritten + finalEncodeWritten)).IsEquivalentTo("MZXW6YTBOI======", CollectionOrdering.Matching);
 		await Assert.That(encoded.AsMemory(encodeWritten + finalEncodeWritten)).All(static value => value is sentinel);
 
 		byte[] decoded = new byte[7];
 		PrepareDestination(decoded);
 		OperationStatus decodeStatus = encoding.DecodeFromChars("MZXW6YTBOI".AsSpan(), decoded, out int decodeConsumed, out int decodeWritten, false);
-		await Assert.That(decodeStatus).IsEqualTo(OperationStatus.NeedMoreData);
-		await Assert.That(decodeConsumed).IsEqualTo(8);
-		await Assert.That(decodeWritten).IsEqualTo(5);
+		await Assert.That((decodeStatus, decodeConsumed, decodeWritten)).IsEqualTo((OperationStatus.NeedMoreData, 8, 5));
 		await AssertOutput(decoded, "fooba"u8.ToArray(), decodeWritten);
 
 		OperationStatus finalDecodeStatus = encoding.DecodeFromChars("OI======".AsSpan(), decoded.AsSpan(decodeWritten), out int finalDecodeConsumed, out int finalDecodeWritten);
-		await Assert.That(finalDecodeStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(finalDecodeConsumed).IsEqualTo(8);
-		await Assert.That(finalDecodeWritten).IsEqualTo(1);
+		await Assert.That((finalDecodeStatus, finalDecodeConsumed, finalDecodeWritten)).IsEqualTo((OperationStatus.Done, 8, 1));
 		await AssertOutput(decoded, source, decodeWritten + finalDecodeWritten);
 	}
 
@@ -52,29 +44,21 @@ public class Base32IncrementalTest
 		PrepareDestination(encoded);
 
 		OperationStatus encodeStatus = encoding.EncodeToUtf8(source, encoded, out int encodeConsumed, out int encodeWritten, false);
-		await Assert.That(encodeStatus).IsEqualTo(OperationStatus.NeedMoreData);
-		await Assert.That(encodeConsumed).IsEqualTo(5);
-		await Assert.That(encodeWritten).IsEqualTo(8);
+		await Assert.That((encodeStatus, encodeConsumed, encodeWritten)).IsEqualTo((OperationStatus.NeedMoreData, 5, 8));
 		await AssertOutput(encoded, "MZXW6YTB"u8.ToArray(), encodeWritten);
 
 		OperationStatus finalEncodeStatus = encoding.EncodeToUtf8(source.AsSpan(encodeConsumed), encoded.AsSpan(encodeWritten), out int finalEncodeConsumed, out int finalEncodeWritten);
-		await Assert.That(finalEncodeStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(finalEncodeConsumed).IsEqualTo(1);
-		await Assert.That(finalEncodeWritten).IsEqualTo(8);
+		await Assert.That((finalEncodeStatus, finalEncodeConsumed, finalEncodeWritten)).IsEqualTo((OperationStatus.Done, 1, 8));
 		await AssertOutput(encoded, "MZXW6YTBOI======"u8.ToArray(), encodeWritten + finalEncodeWritten);
 
 		byte[] decoded = new byte[7];
 		PrepareDestination(decoded);
 		OperationStatus decodeStatus = encoding.DecodeFromUtf8(encoded.AsSpan(0, 10), decoded, out int decodeConsumed, out int decodeWritten, false);
-		await Assert.That(decodeStatus).IsEqualTo(OperationStatus.NeedMoreData);
-		await Assert.That(decodeConsumed).IsEqualTo(8);
-		await Assert.That(decodeWritten).IsEqualTo(5);
+		await Assert.That((decodeStatus, decodeConsumed, decodeWritten)).IsEqualTo((OperationStatus.NeedMoreData, 8, 5));
 		await AssertOutput(decoded, "fooba"u8.ToArray(), decodeWritten);
 
 		OperationStatus finalDecodeStatus = encoding.DecodeFromUtf8("OI======"u8, decoded.AsSpan(decodeWritten), out int finalDecodeConsumed, out int finalDecodeWritten);
-		await Assert.That(finalDecodeStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(finalDecodeConsumed).IsEqualTo(8);
-		await Assert.That(finalDecodeWritten).IsEqualTo(1);
+		await Assert.That((finalDecodeStatus, finalDecodeConsumed, finalDecodeWritten)).IsEqualTo((OperationStatus.Done, 8, 1));
 		await AssertOutput(decoded, source, decodeWritten + finalDecodeWritten);
 	}
 
@@ -92,18 +76,10 @@ public class Base32IncrementalTest
 		OperationStatus decodeCharStatus = Base32Encoding.Rfc4648.DecodeFromChars(encodedChars, decodedChars, out int decodeCharsConsumed, out int charsDecoded, false);
 		OperationStatus decodeUtf8Status = Base32Encoding.Rfc4648.DecodeFromUtf8(encodedUtf8, decodedUtf8, out int decodeBytesConsumed, out int bytesDecoded, false);
 
-		await Assert.That(encodeCharStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(encodeUtf8Status).IsEqualTo(OperationStatus.Done);
-		await Assert.That(decodeCharStatus).IsEqualTo(OperationStatus.Done);
-		await Assert.That(decodeUtf8Status).IsEqualTo(OperationStatus.Done);
-		await Assert.That(encodeCharsConsumed).IsEqualTo(source.Length);
-		await Assert.That(encodeBytesConsumed).IsEqualTo(source.Length);
-		await Assert.That(charsWritten).IsEqualTo(8);
-		await Assert.That(bytesWritten).IsEqualTo(8);
-		await Assert.That(decodeCharsConsumed).IsEqualTo(8);
-		await Assert.That(decodeBytesConsumed).IsEqualTo(8);
-		await Assert.That(charsDecoded).IsEqualTo(source.Length);
-		await Assert.That(bytesDecoded).IsEqualTo(source.Length);
+		await Assert.That((encodeCharStatus, encodeCharsConsumed, charsWritten)).IsEqualTo((OperationStatus.Done, source.Length, 8));
+		await Assert.That((encodeUtf8Status, encodeBytesConsumed, bytesWritten)).IsEqualTo((OperationStatus.Done, source.Length, 8));
+		await Assert.That((decodeCharStatus, decodeCharsConsumed, charsDecoded)).IsEqualTo((OperationStatus.Done, 8, source.Length));
+		await Assert.That((decodeUtf8Status, decodeBytesConsumed, bytesDecoded)).IsEqualTo((OperationStatus.Done, 8, source.Length));
 		await Assert.That(encodedChars).IsEquivalentTo("MZXW6YTB", CollectionOrdering.Matching);
 		await Assert.That(encodedUtf8).IsEquivalentTo("MZXW6YTB"u8.ToArray(), CollectionOrdering.Matching);
 		await Assert.That(decodedChars).IsEquivalentTo(source, CollectionOrdering.Matching);

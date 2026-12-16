@@ -1,23 +1,15 @@
-using CryptoBase.EllipticCurves;
 using System.Numerics;
 using static CryptoBase.Tests.EllipticCurves.ECTestUtils;
-using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.EllipticCurves;
 
-public class MontgomeryModulusTest
+[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
+public class MontgomeryModulusTest(ModulusCase modulus)
 {
-	[Test]
-	public async Task EveryModulusIsListed()
-	{
-		await Assert.That(ModulusCase.All().Select(static modulus => modulus.ModulusType)).IsEquivalentTo(ImplementationsOf(typeof(IMontgomeryModulus)));
-	}
-
 	// The prime-order curves come from Wycheproof and SM2 from GB/T 32918.5, as CurveCase gives them; Curve25519, Curve448 and SM9 are not among them.
 	// Those of Curve25519 and Curve448 are from RFC 7748 and RFC 8032 as their references hold them, and SM9 takes p and N from t = 0x600000000058F98A (GM/T 0044.5, Sec. 3.1).
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task ModulusIsTheCurveConstant(ModulusCase modulus)
+	public async Task ModulusIsTheCurveConstant()
 	{
 		BigInteger expected = (modulus.Curve, modulus.IsOrder) switch
 		{
@@ -36,8 +28,7 @@ public class MontgomeryModulusTest
 
 	// FieldElement relies on the limb count, the encoding length and the storage following from the bit length.
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task SizesFollowTheBitLength(ModulusCase modulus)
+	public async Task SizesFollowTheBitLength()
 	{
 		BigInteger m = modulus.Modulus;
 
@@ -55,8 +46,7 @@ public class MontgomeryModulusTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task MontgomeryConstantsMatchTheModulus(ModulusCase modulus)
+	public async Task MontgomeryConstantsMatchTheModulus()
 	{
 		BigInteger m = modulus.Modulus;
 		BigInteger word = BigInteger.One << 64;
@@ -76,8 +66,7 @@ public class MontgomeryModulusTest
 	// The generic reduction takes u·R − Q·m to u for any Q below R, so u next to m and 2m reach the extremes of its final subtraction.
 	// Patterned limbs make long carry and borrow chains.
 	[Test]
-	[MethodDataSource(typeof(ModulusCase), nameof(ModulusCase.All))]
-	public async Task ReduceGivesTRInverseBelowTwiceTheModulus(ModulusCase modulus)
+	public async Task ReduceGivesTRInverseBelowTwiceTheModulus()
 	{
 		BigInteger m = modulus.Modulus;
 		BigInteger r = modulus.R;

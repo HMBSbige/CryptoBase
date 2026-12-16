@@ -10,19 +10,14 @@ public class AccessExtensionsTest
 	private static readonly byte[] OcspMethod = Oid("1.3.6.1.5.5.7.48.1");
 	private static readonly byte[] CAIssuersMethod = Oid("1.3.6.1.5.5.7.48.2");
 
-	private static Certificate WithExtension(string oid, byte[] value)
-	{
-		return WithExtensions(Extension(oid, value));
-	}
-
 	private static Certificate WithAccess(params byte[][] descriptions)
 	{
-		return WithExtension("1.3.6.1.5.5.7.1.1", Sequence(descriptions));
+		return WithExtensions(Extension(AuthorityInformationAccessOid, Sequence(descriptions)));
 	}
 
 	private static Certificate WithPoints(params byte[][] points)
 	{
-		return WithExtension(CrlDistributionPointsOid, Sequence(points));
+		return WithExtensions(Extension(CrlDistributionPointsOid, Sequence(points)));
 	}
 
 	// The certificates of the vectors hold the two extensions, with several values.
@@ -31,7 +26,7 @@ public class AccessExtensionsTest
 	{
 		Certificate certificate = Certificate.DecodePem(OcspVectors.Good);
 
-		AuthorityInformationAccess access = certificate.GetAuthorityInformationAccess() ?? throw new InvalidOperationException();
+		AuthorityInformationAccess access = await Assert.That(certificate.GetAuthorityInformationAccess()).IsNotNull();
 		IReadOnlyList<CrlDistributionPoint> points = certificate.GetCrlDistributionPoints() ?? throw new InvalidOperationException();
 
 		using (Assert.Multiple())
@@ -70,7 +65,7 @@ public class AccessExtensionsTest
 		byte[] ocsp = TestPki.UniformResourceIdentifier("http://ocsp.example.test/");
 		Certificate certificate = WithAccess(Sequence(OcspMethod, directoryName), Sequence(CAIssuersMethod, http), Sequence(Oid("1.3.6.1.5.5.7.48.3"), ocsp), Sequence(OcspMethod, ocsp));
 
-		AuthorityInformationAccess access = certificate.GetAuthorityInformationAccess() ?? throw new InvalidOperationException();
+		AuthorityInformationAccess access = await Assert.That(certificate.GetAuthorityInformationAccess()).IsNotNull();
 
 		using (Assert.Multiple())
 		{
@@ -86,7 +81,7 @@ public class AccessExtensionsTest
 	public async Task MalformedAccessExtensionsThrowWhenAskedFor()
 	{
 		byte[] ocsp = TestPki.UniformResourceIdentifier("http://ocsp.example.test/");
-		Certificate empty = WithExtension("1.3.6.1.5.5.7.1.1", Sequence());
+		Certificate empty = WithAccess();
 		Certificate notOid = WithAccess(Sequence(Tlv(0x04, [0x01]), ocsp));
 		Certificate badLocation = WithAccess(Sequence(OcspMethod, Tlv(0x8F, [0x01])));
 		Certificate badAddress = WithAccess(Sequence(OcspMethod, Tlv(0x87, [0x01, 0x02])));
@@ -138,7 +133,7 @@ public class AccessExtensionsTest
 	{
 		byte[] uri = TestPki.UniformResourceIdentifier("http://crl.example.test/ca.crl");
 		byte[] reasons = Tlv(0x81, [0x06, 0x40]);
-		Certificate empty = WithExtension(CrlDistributionPointsOid, Sequence());
+		Certificate empty = WithPoints();
 		Certificate reasonsOnly = WithPoints(Sequence(reasons));
 		Certificate nothing = WithPoints(Sequence());
 		Certificate emptyFullName = WithPoints(Sequence(Tlv(0xA0, Tlv(0xA0))));

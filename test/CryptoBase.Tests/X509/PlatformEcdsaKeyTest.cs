@@ -1,5 +1,6 @@
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
+using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Signatures.MLDsa;
 using CryptoBase.Tests.Signatures;
 using CryptoBase.Tests.Signatures.Ecdsa;
@@ -11,25 +12,26 @@ using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.X509;
 
-public class PlatformEcdsaKeyTest
+internal sealed class PlatformEcdsaKeyTest
 {
 	[Test]
-	[MatrixDataSource]
-	public async Task SignsThroughThePlatformAndVerifiesLikeCryptoBase([Matrix(256, 384, 521)] int curveBits)
+	[GenerateGenericTest(typeof(EcdsaP256))]
+	[GenerateGenericTest(typeof(EcdsaP384))]
+	[GenerateGenericTest(typeof(EcdsaP521))]
+	public async Task SignsThroughThePlatformAndVerifiesLikeCryptoBase<T>() where T : class, IEcdsa<T>
 	{
-		ECDsa platform = ECDsa.Create(EcdsaCurve(curveBits).Curve);
+		ECDsa platform = ECDsa.Create(EcdsaCurve<T>());
 		byte[] subjectPublicKeyInfo = platform.ExportSubjectPublicKeyInfo();
 		using ECDsa verifier = ECDsa.Create();
 		verifier.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo, out _);
 		using PlatformEcdsaKey key = new(platform);
 		using ISignatureKey cryptoBase = SignatureKey.ImportSubjectPublicKeyInfo(subjectPublicKeyInfo);
-		byte[] exported = ExportSubjectPublicKeyInfo(key);
 		byte[] message = CreateDeterministicSource(100);
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(key.HasPrivateKey).IsTrue();
-			await Assert.That(exported).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
+			await Assert.That(ExportSubjectPublicKeyInfo(key)).IsEquivalentTo(subjectPublicKeyInfo, CollectionOrdering.Matching);
 
 			foreach (SignatureAlgorithm algorithm in Enum.GetValues<SignatureAlgorithm>())
 			{
@@ -127,22 +129,13 @@ public class PlatformEcdsaKeyTest
 		ECDsa platform = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 		PlatformEcdsaKey key = new(platform);
 		byte[] message = [1, 2, 3];
-		byte[] signature = new byte[key.GetMaxSignatureLength(SignatureAlgorithm.EcdsaSha256)];
-		int written = key.Sign(SignatureAlgorithm.EcdsaSha256, message, signature);
+		byte[] signature = Sign(key, SignatureAlgorithm.EcdsaSha256, message);
 		key.Dispose();
 		key.Dispose();
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => key.HasPrivateKey).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.SubjectPublicKeyInfoLength).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Pkcs8PrivateKeyLength).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Supports(SignatureAlgorithm.EcdsaSha256)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.GetMaxSignatureLength(SignatureAlgorithm.EcdsaSha256)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Sign(SignatureAlgorithm.EcdsaSha256, message, signature)).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.Verify(SignatureAlgorithm.EcdsaSha256, message, signature.AsSpan(0, written))).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.ExportSubjectPublicKeyInfo(new byte[200])).ThrowsExactly<ObjectDisposedException>();
-			await Assert.That(() => key.ExportPkcs8PrivateKey(new byte[200])).ThrowsExactly<ObjectDisposedException>();
+			await PlatformKeyTest.AssertDisposed(key, SignatureAlgorithm.EcdsaSha256, message, signature);
 			await Assert.That(() => platform.SignData(message, HashAlgorithmName.SHA256)).Throws<ObjectDisposedException>();
 		}
 	}

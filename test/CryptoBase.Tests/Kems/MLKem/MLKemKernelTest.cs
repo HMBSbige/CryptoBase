@@ -5,59 +5,55 @@ using static CryptoBase.Tests.TestUtils;
 namespace CryptoBase.Tests.Kems.MLKem;
 
 // Checks every kernel operation against MLKemReference, accepting any output congruent modulo q within the range IMLKemKernel states, so that the same tests hold vector kernels that reduce lazily.
-public class MLKemKernelTest
+[GenerateGenericTest(typeof(MLKemScalar))]
+[GenerateGenericTest(typeof(MLKemVector128))]
+[GenerateGenericTest(typeof(MLKemAvx2))]
+[GenerateGenericTest(typeof(MLKemAvx512))]
+[GenerateGenericTest(typeof(MLKemKernelDispatch))]
+internal sealed class MLKemKernelTest<TKernel> where TKernel : IMLKemKernel
 {
 	private static readonly int[] CompressionBits = [1, 4, 5, 10, 11];
 
 	private static readonly int RInverse = Power(R % Q, Q - 2);
 
-	[Test]
-	public async Task EveryKernelIsListed()
+	[Before(Test)]
+	public void CheckSupport()
 	{
-		await Assert.That(MLKemKernelCase.All().Select(static kernel => kernel.KernelType)).IsEquivalentTo(ImplementationsOf(typeof(IMLKemKernel)));
+		Skip.Unless(TKernel.IsSupported, $"{typeof(TKernel).Name} is not supported here.");
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task NttMatchesReference(MLKemKernelCase kernel)
+	public async Task NttMatchesReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		foreach (short[] f in Polynomials(new Random(1), Q - 1))
 		{
 			short[] actual = (short[])f.Clone();
-			kernel.Ntt(actual);
+			TKernel.Ntt(actual);
 			await AssertCongruent(actual, Ntt(ToInts(f)));
 		}
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task InverseNttMatchesReference(MLKemKernelCase kernel)
+	public async Task InverseNttMatchesReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		foreach (short[] f in Polynomials(new Random(2), Q - 1))
 		{
 			short[] actual = (short[])f.Clone();
-			kernel.InverseNtt(actual);
+			TKernel.InverseNtt(actual);
 			await AssertCongruent(actual, Scale(InverseNtt(ToInts(f)), R));
 
 			// The R from NTT⁻¹ is all that remains of a round trip.
 			short[] roundTrip = (short[])f.Clone();
-			kernel.Ntt(roundTrip);
-			kernel.InverseNtt(roundTrip);
+			TKernel.Ntt(roundTrip);
+			TKernel.InverseNtt(roundTrip);
 			await AssertCongruent(roundTrip, Scale(ToInts(f), R));
 		}
 	}
 
 	// Products in the NTT domain must match products of the polynomials themselves, and sums of up to four products must stay within range with every input at its largest magnitude.
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task MultiplyAccumulateMatchesPolynomialProducts(MLKemKernelCase kernel)
+	public async Task MultiplyAccumulateMatchesPolynomialProducts()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(3);
 
 		for (int count = 1; count <= 4; ++count)
@@ -84,13 +80,13 @@ public class MLKemKernelTest
 				}
 
 				short[] actual = new short[N];
-				kernel.MultiplyAccumulate(a, aStride, b, actual, count);
+				TKernel.MultiplyAccumulate(a, aStride, b, actual, count);
 				await AssertCongruent(actual, Scale(Ntt(expected), RInverse));
 			}
 
 			short[] largest = Enumerable.Range(0, count * N).Select(static i => (short)(i % 3 is 0 ? -(Q - 1) : Q - 1)).ToArray();
 			short[] extreme = new short[N];
-			kernel.MultiplyAccumulate(largest, N, largest, extreme, count);
+			TKernel.MultiplyAccumulate(largest, N, largest, extreme, count);
 			int[] extremeExpected = new int[N];
 
 			for (int j = 0; j < count; ++j)
@@ -104,18 +100,15 @@ public class MLKemKernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task ReduceAndToMontgomeryCoverEveryValue(MLKemKernelCase kernel)
+	public async Task ReduceAndToMontgomeryCoverEveryValue()
 	{
-		SkipUnlessSupported(kernel);
-
 		for (int first = short.MinValue; first <= short.MaxValue; first += N)
 		{
 			short[] values = Enumerable.Range(first, N).Select(static value => (short)value).ToArray();
 			short[] reduced = (short[])values.Clone();
 			short[] montgomery = (short[])values.Clone();
-			kernel.Reduce(reduced);
-			kernel.ToMontgomery(montgomery);
+			TKernel.Reduce(reduced);
+			TKernel.ToMontgomery(montgomery);
 
 			await AssertCongruent(reduced, ToInts(values));
 			await AssertCongruent(montgomery, Scale(ToInts(values), R));
@@ -123,11 +116,8 @@ public class MLKemKernelTest
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task AddAndSubtractInPlace(MLKemKernelCase kernel)
+	public async Task AddAndSubtractInPlace()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(4);
 		short[] left = RandomPolynomial(random, 2 * Q);
 		short[] right = RandomPolynomial(random, 2 * Q);
@@ -135,24 +125,21 @@ public class MLKemKernelTest
 		int[] difference = ToInts(left).Zip(ToInts(right), static (x, y) => x - y).ToArray();
 
 		short[] destination = new short[N];
-		kernel.Add(left, right, destination);
+		TKernel.Add(left, right, destination);
 		await Assert.That(ToInts(destination)).IsEquivalentTo(sum, CollectionOrdering.Matching);
 
 		short[] intoLeft = (short[])left.Clone();
-		kernel.Subtract(intoLeft, right, intoLeft);
+		TKernel.Subtract(intoLeft, right, intoLeft);
 		await Assert.That(ToInts(intoLeft)).IsEquivalentTo(difference, CollectionOrdering.Matching);
 
 		short[] intoRight = (short[])right.Clone();
-		kernel.Add(left, intoRight, intoRight);
+		TKernel.Add(left, intoRight, intoRight);
 		await Assert.That(ToInts(intoRight)).IsEquivalentTo(sum, CollectionOrdering.Matching);
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task Encode12AndDecode12MatchReference(MLKemKernelCase kernel)
+	public async Task Encode12AndDecode12MatchReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(5);
 
 		foreach (short[] f in Polynomials(random, Q - 1))
@@ -160,11 +147,11 @@ public class MLKemKernelTest
 			int[] canonical = ToInts(f).Select(static x => Mod(x)).ToArray();
 			byte[] encoded = new byte[384 + 7];
 			PrepareDestination(encoded);
-			kernel.Encode12(f, encoded);
+			TKernel.Encode12(f, encoded);
 			await AssertOutput(encoded, ByteEncode(canonical, 12));
 
 			short[] decoded = new short[N];
-			bool valid = kernel.Decode12(encoded, decoded);
+			bool valid = TKernel.Decode12(encoded, decoded);
 
 			using (Assert.Multiple())
 			{
@@ -177,7 +164,7 @@ public class MLKemKernelTest
 		for (int first = 0; first < 4096; first += N)
 		{
 			int[] values = Enumerable.Range(first, N).ToArray();
-			await VerifyDecode12(kernel, ByteEncode(values, 12), values);
+			await VerifyDecode12(ByteEncode(values, 12), values);
 		}
 
 		foreach (int position in (int[])[0, 1, 2, 3, 128, 129, N - 2, N - 1])
@@ -186,17 +173,14 @@ public class MLKemKernelTest
 			{
 				int[] values = RandomInts(random, Q).Select(static x => Mod(x)).ToArray();
 				values[position] = value;
-				await VerifyDecode12(kernel, ByteEncode(values, 12), values);
+				await VerifyDecode12(ByteEncode(values, 12), values);
 			}
 		}
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task CompressMatchesFormulaForEveryValue(MLKemKernelCase kernel)
+	public async Task CompressMatchesFormulaForEveryValue()
 	{
-		SkipUnlessSupported(kernel);
-
 		// Every x in [0, q), then the negative representatives x − q of x in [1, q).
 		int[] inputs = [.. Enumerable.Range(0, Q), .. Enumerable.Range(1 - Q, Q - 1)];
 
@@ -209,35 +193,29 @@ public class MLKemKernelTest
 
 				byte[] destination = new byte[32 * bits + 5];
 				PrepareDestination(destination);
-				kernel.Compress(f, destination, bits);
+				TKernel.Compress(f, destination, bits);
 				await AssertOutput(destination, ByteEncode(expected, bits));
 			}
 		}
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task DecompressMatchesFormulaForEveryValue(MLKemKernelCase kernel)
+	public async Task DecompressMatchesFormulaForEveryValue()
 	{
-		SkipUnlessSupported(kernel);
-
 		foreach (int bits in CompressionBits)
 		{
 			foreach (int[] values in Chunks(Enumerable.Range(0, 1 << bits).ToArray()))
 			{
 				short[] actual = new short[N];
-				kernel.Decompress(ByteEncode(values, bits), actual, bits);
+				TKernel.Decompress(ByteEncode(values, bits), actual, bits);
 				await AssertCongruent(actual, values.Select(y => Decompress(y, bits)).ToArray());
 			}
 		}
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task RejectSampleMatchesReference(MLKemKernelCase kernel)
+	public async Task RejectSampleMatchesReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(6);
 		byte[] block = new byte[3 * 168];
 		random.NextBytes(block);
@@ -252,24 +230,21 @@ public class MLKemKernelTest
 				List<int> expected = RejectSample(source, capacity);
 				short[] destination = new short[capacity + 3];
 				destination.AsSpan().Fill(-1);
-				int count = kernel.RejectSample(source, destination.AsSpan(0, capacity));
+				int count = TKernel.RejectSample(source, destination.AsSpan(0, capacity));
 
 				using (Assert.Multiple())
 				{
 					await Assert.That(count).IsEqualTo(expected.Count);
 					await Assert.That(ToInts(destination.AsSpan(0, expected.Count))).IsEquivalentTo(expected, CollectionOrdering.Matching);
-					await Assert.That(destination.AsSpan(expected.Count).ToArray()).All(static value => value is -1);
+					await Assert.That(destination.AsMemory(expected.Count)).All(static value => value is -1);
 				}
 			}
 		}
 	}
 
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task SampleCbdMatchesReference(MLKemKernelCase kernel)
+	public async Task SampleCbdMatchesReference()
 	{
-		SkipUnlessSupported(kernel);
-
 		Random random = new(7);
 
 		foreach (int eta in (int[])[2, 3])
@@ -280,7 +255,7 @@ public class MLKemKernelTest
 			foreach (byte[] source in (byte[][])[randomBytes, new byte[64 * eta], Enumerable.Repeat((byte)0xFF, 64 * eta).ToArray(), Enumerable.Repeat((byte)0x0F, 64 * eta).ToArray()])
 			{
 				short[] actual = new short[N];
-				kernel.SampleCbd(source, actual, eta);
+				TKernel.SampleCbd(source, actual, eta);
 				await Assert.That(ToInts(actual)).IsEquivalentTo(SamplePolyCbd(source, eta), CollectionOrdering.Matching);
 			}
 		}
@@ -288,11 +263,8 @@ public class MLKemKernelTest
 
 	// Vector kernels load and store whole registers, so inputs and outputs may end at an inaccessible page.
 	[Test]
-	[MethodDataSource(typeof(MLKemKernelCase), nameof(MLKemKernelCase.All))]
-	public async Task StaysWithinBuffers(MLKemKernelCase kernel)
+	public async Task StaysWithinBuffers()
 	{
-		SkipUnlessSupported(kernel);
-
 		GuardPageBuffer.SkipUnlessSupported();
 
 		Random random = new(8);
@@ -301,17 +273,17 @@ public class MLKemKernelTest
 
 		using (GuardPageBuffer encoded = new(384))
 		{
-			kernel.Encode12(f, encoded.Span);
+			TKernel.Encode12(f, encoded.Span);
 			await Assert.That(encoded.Span.ToArray()).IsEquivalentTo(ByteEncode(canonical, 12), CollectionOrdering.Matching);
-			await Assert.That(kernel.Decode12(encoded.Span, new short[N])).IsTrue();
+			await Assert.That(TKernel.Decode12(encoded.Span, new short[N])).IsTrue();
 		}
 
 		foreach (int bits in CompressionBits)
 		{
 			using GuardPageBuffer compressed = new(32 * bits);
-			kernel.Compress(f, compressed.Span, bits);
+			TKernel.Compress(f, compressed.Span, bits);
 			await Assert.That(compressed.Span.ToArray()).IsEquivalentTo(ByteEncode(canonical.Select(x => Compress(x, bits)).ToArray(), bits), CollectionOrdering.Matching);
-			kernel.Decompress(compressed.Span, new short[N], bits);
+			TKernel.Decompress(compressed.Span, new short[N], bits);
 		}
 
 		foreach (int length in (int[])[168, 3 * 168, 3])
@@ -319,7 +291,7 @@ public class MLKemKernelTest
 			using GuardPageBuffer source = new(length);
 			random.NextBytes(source.Span);
 			short[] destination = new short[N];
-			await Assert.That(kernel.RejectSample(source.Span, destination)).IsEqualTo(RejectSample(source.Span, N).Count);
+			await Assert.That(TKernel.RejectSample(source.Span, destination)).IsEqualTo(RejectSample(source.Span, N).Count);
 		}
 
 		foreach (int eta in (int[])[2, 3])
@@ -327,15 +299,15 @@ public class MLKemKernelTest
 			using GuardPageBuffer source = new(64 * eta);
 			random.NextBytes(source.Span);
 			short[] actual = new short[N];
-			kernel.SampleCbd(source.Span, actual, eta);
+			TKernel.SampleCbd(source.Span, actual, eta);
 			await Assert.That(ToInts(actual)).IsEquivalentTo(SamplePolyCbd(source.Span, eta), CollectionOrdering.Matching);
 		}
 	}
 
-	private static async Task VerifyDecode12(MLKemKernelCase kernel, byte[] source, int[] values)
+	private static async Task VerifyDecode12(byte[] source, int[] values)
 	{
 		short[] decoded = new short[N];
-		bool valid = kernel.Decode12(source, decoded);
+		bool valid = TKernel.Decode12(source, decoded);
 
 		using (Assert.Multiple())
 		{

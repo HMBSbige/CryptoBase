@@ -2,6 +2,12 @@
 
 using CryptoBase.Abstractions.Signatures;
 using CryptoBase.Signatures;
+using CryptoBase.Signatures.Ecdsa;
+#if NET11_0_OR_GREATER
+using CryptoBase.Signatures.MLDsa;
+using CryptoBase.Tests.Signatures.MLDsa;
+#endif
+using CryptoBase.Tests.EllipticCurves;
 using CryptoBase.Tests.Rsa;
 using CryptoBase.X509;
 using System.Numerics;
@@ -14,27 +20,19 @@ using BclMLDsa = System.Security.Cryptography.MLDsa;
 
 namespace CryptoBase.Tests.X509;
 
-public class X509Certificate2ExtensionsTest
+internal sealed class X509Certificate2ExtensionsTest
 {
 	// The private key stays with the platform even though the platform could export it, and the key outlives the certificate.
 	[Test]
-	[MatrixDataSource]
-	public async Task PrivateKeysSignThroughThePlatform([Matrix(256, 384, 521)] int curveBits)
+	[GenerateGenericTest(typeof(EcdsaP256))]
+	[GenerateGenericTest(typeof(EcdsaP384))]
+	[GenerateGenericTest(typeof(EcdsaP521))]
+	public async Task PrivateKeysSignThroughThePlatform<T>() where T : class, IEcdsa<T>
 	{
-		using ECDsa platform = ECDsa.Create(EcdsaCurve(curveBits).Curve);
-		ISignatureKey key;
-		byte[] subjectPublicKeyInfo;
+		using ECDsa platform = ECDsa.Create(EcdsaCurve<T>());
+		using ISignatureKey key = TakeKeyAndDispose(BclSelfSigned(platform, HashAlgorithmName.SHA256), out byte[] subjectPublicKeyInfo);
 
-		using (X509Certificate2 certificate = BclSelfSigned(platform, HashAlgorithmName.SHA256))
-		{
-			key = certificate.GetSignaturePrivateKey();
-			subjectPublicKeyInfo = certificate.PublicKey.ExportSubjectPublicKeyInfo();
-		}
-
-		using (key)
-		{
-			await VerifyKey(key, subjectPublicKeyInfo);
-		}
+		await VerifyEcdsaKey(key, subjectPublicKeyInfo);
 	}
 
 	[Test]
@@ -57,7 +55,7 @@ public class X509Certificate2ExtensionsTest
 
 			// SignatureKey.TryImportPrivateKey gives false, so the caller keeps the platform key.
 			await Assert.That(SignatureKey.TryImportPrivateKey(certificate, out _)).IsFalse();
-			await VerifyKey(key, certificate.PublicKey.ExportSubjectPublicKeyInfo());
+			await VerifyEcdsaKey(key, certificate.PublicKey.ExportSubjectPublicKeyInfo());
 		}
 		finally
 		{
@@ -70,19 +68,9 @@ public class X509Certificate2ExtensionsTest
 	public async Task RsaPrivateKeysSignThroughThePlatform()
 	{
 		using RSA platform = RsaTestUtils.CreateBclKey();
-		ISignatureKey key;
-		byte[] subjectPublicKeyInfo;
+		using ISignatureKey key = TakeKeyAndDispose(BclSelfSigned(platform, SignatureAlgorithm.RsaPkcs1Sha256), out byte[] subjectPublicKeyInfo);
 
-		using (X509Certificate2 certificate = BclSelfSigned(platform, SignatureAlgorithm.RsaPkcs1Sha256))
-		{
-			key = certificate.GetSignaturePrivateKey();
-			subjectPublicKeyInfo = certificate.PublicKey.ExportSubjectPublicKeyInfo();
-		}
-
-		using (key)
-		{
-			await VerifyRsaKey(key, subjectPublicKeyInfo);
-		}
+		await VerifyRsaKey(key, subjectPublicKeyInfo);
 	}
 
 	[Test]
@@ -114,12 +102,15 @@ public class X509Certificate2ExtensionsTest
 
 #if NET11_0_OR_GREATER
 	[Test]
-	[MethodDataSource(typeof(PlatformMLDsaKeyTest), nameof(PlatformMLDsaKeyTest.Cases))]
-	public async Task MLDsaPrivateKeysSignThroughThePlatform(MLDsaAlgorithm platformAlgorithm, SignatureAlgorithm algorithm)
+	[GenerateGenericTest(typeof(MLDsa44))]
+	[GenerateGenericTest(typeof(MLDsa65))]
+	[GenerateGenericTest(typeof(MLDsa87))]
+	public async Task MLDsaPrivateKeysSignThroughThePlatform<T>() where T : class, IMLDsa<T>
 	{
-		Signatures.MLDsa.MLDsaTestUtils.SkipUnlessSupported();
+		MLDsaTestUtils.SkipUnlessSupported();
 
-		using BclMLDsa platform = BclMLDsa.GenerateKey(platformAlgorithm);
+		SignatureAlgorithm algorithm = AlgorithmsOf<T>()[0];
+		using BclMLDsa platform = BclMLDsa.GenerateKey(MLDsaTestUtils.BclAlgorithm<T>());
 		using X509Certificate2 certificate = new CertificateRequest("CN=Test", platform).CreateSelfSigned(Now.AddDays(-1), Now.AddDays(1));
 		using ISignatureKey key = certificate.GetSignaturePrivateKey();
 		byte[] message = "message"u8.ToArray();
@@ -141,7 +132,7 @@ public class X509Certificate2ExtensionsTest
 	{
 		using ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 		using X509Certificate2 withKey = BclSelfSigned(ecdsa, HashAlgorithmName.SHA256);
-		using X509Certificate2 withoutKey = X509CertificateLoader.LoadCertificate(withKey.RawData);
+		using X509Certificate2 withoutKey = X509CertificateLoader.LoadCertificate(withKey.RawDataMemory.Span);
 		using RSA largeExponent = RsaWithLargeExponent();
 		using X509Certificate2 largeExponentCertificate = BclSelfSigned(largeExponent, SignatureAlgorithm.RsaPkcs1Sha256);
 
@@ -164,7 +155,16 @@ public class X509Certificate2ExtensionsTest
 		}
 	}
 
-	private static async Task VerifyKey(ISignatureKey key, byte[] subjectPublicKeyInfo)
+	private static ISignatureKey TakeKeyAndDispose(X509Certificate2 certificate, out byte[] subjectPublicKeyInfo)
+	{
+		using (certificate)
+		{
+			subjectPublicKeyInfo = certificate.PublicKey.ExportSubjectPublicKeyInfo();
+			return certificate.GetSignaturePrivateKey();
+		}
+	}
+
+	private static async Task VerifyEcdsaKey(ISignatureKey key, byte[] subjectPublicKeyInfo)
 	{
 		byte[] message = "message"u8.ToArray();
 		byte[] signature = Sign(key, SignatureAlgorithm.EcdsaSha384, message);
@@ -208,8 +208,8 @@ public class X509Certificate2ExtensionsTest
 	private static RSA RsaWithLargeExponent()
 	{
 		RSAParameters parameters = RsaTestUtils.PrivateParameters();
-		BigInteger p = new(parameters.P, true, true);
-		BigInteger q = new(parameters.Q, true, true);
+		BigInteger p = RsaTestUtils.Os2Ip(parameters.P);
+		BigInteger q = RsaTestUtils.Os2Ip(parameters.Q);
 		BigInteger lambda = (p - 1) * (q - 1) / BigInteger.GreatestCommonDivisor(p - 1, q - 1);
 		BigInteger e = (BigInteger.One << 39) + 1;
 
@@ -218,34 +218,14 @@ public class X509Certificate2ExtensionsTest
 			e += 2;
 		}
 
-		BigInteger d = Inverse(e, lambda);
+		BigInteger d = ECReference.Inverse(e, lambda);
 		int halfLength = parameters.P!.Length;
-		RSA key = RSA.Create();
-		key.ImportParameters(new RSAParameters
+		return RSA.Create(parameters with
 		{
-			Modulus = parameters.Modulus,
 			Exponent = e.ToByteArray(true, true),
 			D = RsaTestUtils.I2Osp(d, parameters.D!.Length),
-			P = parameters.P,
-			Q = parameters.Q,
 			DP = RsaTestUtils.I2Osp(d % (p - 1), halfLength),
-			DQ = RsaTestUtils.I2Osp(d % (q - 1), halfLength),
-			InverseQ = RsaTestUtils.I2Osp(Inverse(q, p), halfLength)
+			DQ = RsaTestUtils.I2Osp(d % (q - 1), halfLength)
 		});
-		return key;
-
-		static BigInteger Inverse(BigInteger value, BigInteger modulus)
-		{
-			(BigInteger t, BigInteger nextT, BigInteger r, BigInteger nextR) = (0, 1, modulus, value % modulus);
-
-			while (!nextR.IsZero)
-			{
-				BigInteger quotient = r / nextR;
-				(t, nextT) = (nextT, t - quotient * nextT);
-				(r, nextR) = (nextR, r - quotient * nextR);
-			}
-
-			return t.Sign < 0 ? t + modulus : t;
-		}
 	}
 }

@@ -1,3 +1,4 @@
+using CryptoBase.Rsa.Arithmetic;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
@@ -44,6 +45,66 @@ public static class RsaArithmeticTestUtils
 		}
 
 		return limbs;
+	}
+
+	internal static ulong[] Interleave(ulong[] first, ulong[] second)
+	{
+		ulong[] pair = new ulong[2 * first.Length];
+
+		for (int i = 0; i < first.Length; ++i)
+		{
+			pair[2 * i] = first[i];
+			pair[2 * i + 1] = second[i];
+		}
+
+		return pair;
+	}
+
+	// Exponents of one limb up to the length of the modulus, or of one and four limbs past 32 limbs, to cover every window size and a first window of every width.
+	internal static void ExponentiateEveryWay(List<string> failures, MontgomeryKernelCase kernel, MontgomeryContext context, BigInteger n, Random random)
+	{
+		int limbs = context.LimbCount;
+		int[] lengths = limbs <= 32 ? [1, 2, (limbs + 1) / 2, limbs] : [1, 4];
+
+		foreach (int length in lengths.Distinct())
+		{
+			BigInteger a = RandomBelow(random, 2 * n);
+
+			foreach (BigInteger exponent in (ReadOnlySpan<BigInteger>)[BigInteger.Zero, BigInteger.One, 2, (BigInteger.One << 64 * length) - 1, RandomBits(random, 64 * length)])
+			{
+				ExponentiateAndCheck(failures, kernel, context, n, a, exponent, length);
+			}
+		}
+	}
+
+	// a^exponent, with the exponent in length limbs, into another element and in place.
+	internal static void ExponentiateAndCheck(List<string> failures, MontgomeryKernelCase kernel, MontgomeryContext context, BigInteger n, BigInteger a, BigInteger exponent, int length)
+	{
+		BigInteger r = BigInteger.One << kernel.DigitBits * context.DigitCount;
+		BigInteger rInverse = ModInverse(r % n, n);
+		ulong[] element = ToLimbs(a, context.DigitCount, kernel.DigitBits);
+		ulong[] result = new ulong[context.DigitCount];
+		BigInteger expected = BigInteger.ModPow(a * rInverse % n, exponent, n) * r % n;
+		context.Exponentiate(element, ToLimbs(exponent, length), result);
+		Check(failures, kernel, result, expected, n, $"{n:X}: {a:X}^{exponent:X}");
+		context.Exponentiate(element, ToLimbs(exponent, length), element);
+		Check(failures, kernel, element, expected, n, $"{n:X}: {a:X}^{exponent:X} in place");
+	}
+
+	internal static void Check(List<string> failures, MontgomeryKernelCase kernel, ReadOnlySpan<ulong> element, BigInteger expected, BigInteger n, string description)
+	{
+		BigInteger value = ToBigInteger(element, kernel.DigitBits);
+
+		if (element.ContainsAnyExceptInRange(0UL, (1UL << kernel.DigitBits) - 1))
+		{
+			failures.Add($"{description}: a digit is not reduced");
+			return;
+		}
+
+		if (value >= 2 * n || value % n != expected % n)
+		{
+			failures.Add($"{description}: {value:X}, expected {expected:X} mod n");
+		}
 	}
 
 	public static BigInteger RandomBelow(Random random, BigInteger bound)

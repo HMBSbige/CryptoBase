@@ -9,21 +9,14 @@ namespace CryptoBase.Tests;
 public class SpeedTestHarnessTest
 {
 	[Test]
-	public async Task OperationColumnsFollowTheGroupOrder()
+	[Arguments(new[] { "rsa-2048", "rsa-2048-keygen" }, new[] { OperationNames.KeyGen, OperationNames.Sign, OperationNames.Verify })]
+	[Arguments(new[] { "rsa-2048" }, new[] { OperationNames.Sign, OperationNames.Verify })]
+	public async Task OperationColumnsFollowGroupOrderAndOmitUnusedOperations(string[] selectors, string[] expected)
 	{
-		ImmutableArray<AlgorithmEntry> selected = AlgorithmSelector.Select(["rsa-2048", "rsa-2048-keygen"], out _);
-		ImmutableArray<GroupLayout> groups = BenchmarkSession.Plan(selected, [16]);
+		ImmutableArray<AlgorithmEntry> selected = AlgorithmSelector.Select(selectors, out _);
+		GroupLayout group = await Assert.That(BenchmarkSession.Plan(selected, [16])).HasSingleItem();
 
-		await Assert.That(groups.Single().Columns).IsEquivalentTo([OperationNames.KeyGen, OperationNames.Sign, OperationNames.Verify], CollectionOrdering.Matching);
-	}
-
-	[Test]
-	public async Task OperationColumnsLeaveOutUnusedOperations()
-	{
-		ImmutableArray<AlgorithmEntry> selected = AlgorithmSelector.Select(["rsa-2048"], out _);
-		ImmutableArray<GroupLayout> groups = BenchmarkSession.Plan(selected, [16]);
-
-		await Assert.That(groups.Single().Columns).IsEquivalentTo([OperationNames.Sign, OperationNames.Verify], CollectionOrdering.Matching);
+		await Assert.That(group.Columns).IsEquivalentTo(expected, CollectionOrdering.Matching);
 	}
 
 	[Test]
@@ -41,11 +34,7 @@ public class SpeedTestHarnessTest
 			await Assert.That(runner.WorkerCount).IsEqualTo(3);
 		}
 
-		foreach (CountingWorkload workload in workloads)
-		{
-			await Assert.That(workload.Iterations).IsEqualTo(700);
-			await Assert.That(workload.IsDisposed).IsTrue();
-		}
+		await Assert.That(workloads).All(static workload => workload.Iterations is 700 && workload.IsDisposed);
 	}
 
 	[Test]

@@ -10,9 +10,8 @@ public class ThreadInterruptsTest
 	// The interrupting thread holds the lock, so the waiting thread has to block to take it back.
 	// A pulsed thread is interrupted while it does, unless it is slow to block: it then takes the lock and returns.
 	[Test]
-	[Arguments(false)]
-	[Arguments(true)]
-	public async Task InterruptedWaitThrowsHoldingTheLock(bool pulsed)
+	[MatrixDataSource]
+	public async Task InterruptedWaitThrowsHoldingTheLock([Matrix] bool pulsed)
 	{
 		object gate = new();
 		bool waiting = false;

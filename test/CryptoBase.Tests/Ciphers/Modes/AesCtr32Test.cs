@@ -21,10 +21,7 @@ public class AesCtr32Test
 		[Matrix] bool inPlace
 	)
 	{
-		if (!AesCipherX86.IsSupported && !AesCipherArm.IsSupported)
-		{
-			Skip.Test("Hardware AES is required.");
-		}
+		Skip.Unless(AesCipherX86.IsSupported || AesCipherArm.IsSupported, "Hardware AES is required.");
 
 		const int prefixLength = 3;
 		byte[] key = CreateDeterministicSource(keyLength);

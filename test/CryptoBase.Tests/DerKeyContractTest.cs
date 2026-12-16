@@ -94,10 +94,9 @@ public class DerKeyContractTest<T> where T : class, IDerKey<T>
 					await Assert.That(() => publicKeyOnly.ExportSubjectPublicKeyInfo(publicKeyOnlySubjectPublicKeyInfo)).Throws<ArgumentException>().WithParameterName("destination");
 					await Assert.That(() => key.ExportPkcs8PrivateKey(pkcs8)).Throws<ArgumentException>().WithParameterName("destination");
 
-					foreach (byte[] buffer in (byte[][])[subjectPublicKeyInfo, publicKeyOnlySubjectPublicKeyInfo, pkcs8])
-					{
-						await Assert.That(buffer).All(static value => value is DestinationSentinel);
-					}
+					await Assert.That(subjectPublicKeyInfo).All(static value => value is DestinationSentinel);
+					await Assert.That(publicKeyOnlySubjectPublicKeyInfo).All(static value => value is DestinationSentinel);
+					await Assert.That(pkcs8).All(static value => value is DestinationSentinel);
 				}
 			}
 		}
@@ -138,11 +137,8 @@ public class DerKeyContractTest<T> where T : class, IDerKey<T>
 
 		foreach (IDerKey other in KeysOfOtherAlgorithms(key))
 		{
-			using (other)
-			{
-				otherPublicKeys.Add(ExportSubjectPublicKeyInfo(other));
-				otherPrivateKeys.Add(ExportPkcs8PrivateKey(other));
-			}
+			otherPublicKeys.Add(ExportSubjectPublicKeyInfo(other));
+			otherPrivateKeys.Add(ExportPkcs8PrivateKey(other));
 		}
 
 		using (Assert.Multiple())

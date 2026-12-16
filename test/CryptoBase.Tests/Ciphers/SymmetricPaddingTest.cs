@@ -41,11 +41,7 @@ public class SymmetricPaddingTest
 	[MatrixExclusion(PaddingMode.None, 1)]
 	[MatrixExclusion(PaddingMode.None, 15)]
 	[MatrixExclusion(PaddingMode.None, 17)]
-	public async Task InteroperatesWithBclPadding
-	(
-		[Matrix(PaddingMode.None, PaddingMode.Zeros, PaddingMode.PKCS7, PaddingMode.ANSIX923, PaddingMode.ISO10126)] PaddingMode mode,
-		[Matrix(0, 1, 15, 16, 17, 32)] int length
-	)
+	public async Task InteroperatesWithBclPadding([Matrix] PaddingMode mode, [Matrix(0, 1, 15, 16, 17, 32)] int length)
 	{
 		using Aes aes = Aes.Create();
 		aes.Key = new byte[16];
@@ -80,12 +76,8 @@ public class SymmetricPaddingTest
 	}
 
 	[Test]
-	[Arguments(PaddingMode.None)]
-	[Arguments(PaddingMode.Zeros)]
-	[Arguments(PaddingMode.PKCS7)]
-	[Arguments(PaddingMode.ANSIX923)]
-	[Arguments(PaddingMode.ISO10126)]
-	public async Task SupportsInPlaceAndPreservesUnusedTail(PaddingMode mode)
+	[MatrixDataSource]
+	public async Task SupportsInPlaceAndPreservesUnusedTail([Matrix] PaddingMode mode)
 	{
 		byte[] buffer = new byte[40];
 		buffer.AsSpan().Fill(0xC5);
@@ -101,10 +93,8 @@ public class SymmetricPaddingTest
 	}
 
 	[Test]
-	[Arguments(-9)]
-	[Arguments(-1)]
-	[Arguments(1)]
-	public async Task RejectsPartialOverlapBeforeWriting(int offset)
+	[MatrixDataSource]
+	public async Task RejectsPartialOverlapBeforeWriting([Matrix(-9, -1, 1)] int offset)
 	{
 		byte[] buffer = new byte[40];
 		buffer.AsSpan().Fill(0xD3);

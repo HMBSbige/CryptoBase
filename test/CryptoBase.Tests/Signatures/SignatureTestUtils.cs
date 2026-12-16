@@ -48,16 +48,9 @@ internal static class SignatureTestUtils
 		return KeyTypeOf<T>().DeterministicAlgorithms?.Contains(algorithm) is true;
 	}
 
-	// The ECDSA key type for a curve size, and its curve in the BCL.
-	public static (KeyType Type, ECCurve Curve) EcdsaCurve(int bits)
+	public static ECCurve EcdsaCurve<T>() where T : class, IEcdsa<T>
 	{
-		return bits switch
-		{
-			256 => (KeyTypeOf<EcdsaP256>(), ECCurve.NamedCurves.nistP256),
-			384 => (KeyTypeOf<EcdsaP384>(), ECCurve.NamedCurves.nistP384),
-			521 => (KeyTypeOf<EcdsaP521>(), ECCurve.NamedCurves.nistP521),
-			_ => throw new ArgumentOutOfRangeException(nameof(bits), bits, null)
-		};
+		return EcdsaTestUtils.NamedCurve<T>().Curve;
 	}
 
 	public static byte[] Sign(ISignatureKey key, SignatureAlgorithm algorithm, ReadOnlySpan<byte> message)

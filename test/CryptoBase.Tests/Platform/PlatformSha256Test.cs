@@ -53,13 +53,8 @@ public class PlatformSha256Test
 	}
 
 	[Test]
-	[Arguments(1)]
-	[Arguments(31)]
-	[Arguments(32)]
-	[Arguments(33)]
-	[Arguments(97)]
-	[Arguments(1025)]
-	public Task HashDataSupportsOverlappingSourceAndDestination(int length)
+	[MatrixDataSource]
+	public Task HashDataSupportsOverlappingSourceAndDestination([Matrix(1, 31, 32, 33, 97, 1025)] int length)
 	{
 		byte[] source = CreateDeterministicSource(length);
 		return HashAlgorithmTestUtils<PlatformSha256>.VerifyOverlappingHashData(source, ManagedHash(source));

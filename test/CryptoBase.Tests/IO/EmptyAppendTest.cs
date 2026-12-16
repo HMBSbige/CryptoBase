@@ -10,6 +10,7 @@ using CryptoBase.Hashes.Sha3;
 using CryptoBase.Hashes.SM3;
 using CryptoBase.Macs.Hmac;
 using CryptoBase.Tests.Hashes.Blake3;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using static CryptoBase.Tests.TestUtils;
 
@@ -24,122 +25,96 @@ public class EmptyAppendTest
 	private const int ReadAndReset = -2;
 
 	// Lengths straddle 64- and 128-byte blocks, and the BLAKE3 chunk (1 KiB) and group (16 KiB); reads in between put BLAKE3 into chunk mode.
-	private static readonly int[][] Operations =
+	private static readonly AppendSequence[] Sequences =
 	[
-		[Read],
-		[1, Read],
-		[63, 1, Read, 64, Read, 65, Read],
-		[127, Read, 1, 129, ReadAndReset, 3, Read],
-		[100, Read, 10, Read, 70, Read, 1000, Read, 5000, Read],
-		[1023, Read, 1, Read, 1024, Read, 2049, Read],
-		[3000, Read, 16384 + 5, Read, 7, ReadAndReset, Read],
-		[16384, 16384, 1, Read, 2, Read, 40000, ReadAndReset, 1024, Read]
+		new(Read),
+		new(1, Read),
+		new(63, 1, Read, 64, Read, 65, Read),
+		new(127, Read, 1, 129, ReadAndReset, 3, Read),
+		new(100, Read, 10, Read, 70, Read, 1000, Read, 5000, Read),
+		new(1023, Read, 1, Read, 1024, Read, 2049, Read),
+		new(3000, Read, 16384 + 5, Read, 7, ReadAndReset, Read),
+		new(16384, 16384, 1, Read, 2, Read, 40000, ReadAndReset, 1024, Read)
 	];
 
-	// The cores, each with its run; EveryHashCoreIsCovered keeps them complete.
-	private static readonly Dictionary<Type, Func<int[], bool, List<byte[]>>> HashAlgorithmRuns = new()
-	{
-		[typeof(Blake2b256Core)] = RunHashAlgorithm<Blake2b256Core>,
-		[typeof(Blake2b512Core)] = RunHashAlgorithm<Blake2b512Core>,
-		[typeof(Crc32CCore)] = RunHashAlgorithm<Crc32CCore>,
-		[typeof(Crc32Core)] = RunHashAlgorithm<Crc32Core>,
-		[typeof(MD5Core)] = RunHashAlgorithm<MD5Core>,
-		[typeof(SM3Core)] = RunHashAlgorithm<SM3Core>,
-		[typeof(Sha1Core)] = RunHashAlgorithm<Sha1Core>,
-		[typeof(Sha224Core)] = RunHashAlgorithm<Sha224Core>,
-		[typeof(Sha256Core)] = RunHashAlgorithm<Sha256Core>,
-		[typeof(Sha384Core)] = RunHashAlgorithm<Sha384Core>,
-		[typeof(Sha512Core)] = RunHashAlgorithm<Sha512Core>,
-		[typeof(Sha3_224Core)] = RunHashAlgorithm<Sha3_224Core>,
-		[typeof(Sha3_256Core)] = RunHashAlgorithm<Sha3_256Core>,
-		[typeof(Sha3_384Core)] = RunHashAlgorithm<Sha3_384Core>,
-		[typeof(Sha3_512Core)] = RunHashAlgorithm<Sha3_512Core>
-	};
-
-	private static readonly Dictionary<Type, Func<byte[], int[], bool, List<byte[]>>> HmacAlgorithmRuns = new()
-	{
-		[typeof(Blake2b256Core)] = RunHmacAlgorithm<Blake2b256Core>,
-		[typeof(Blake2b512Core)] = RunHmacAlgorithm<Blake2b512Core>,
-		[typeof(MD5Core)] = RunHmacAlgorithm<MD5Core>,
-		[typeof(SM3Core)] = RunHmacAlgorithm<SM3Core>,
-		[typeof(Sha1Core)] = RunHmacAlgorithm<Sha1Core>,
-		[typeof(Sha224Core)] = RunHmacAlgorithm<Sha224Core>,
-		[typeof(Sha256Core)] = RunHmacAlgorithm<Sha256Core>,
-		[typeof(Sha384Core)] = RunHmacAlgorithm<Sha384Core>,
-		[typeof(Sha512Core)] = RunHmacAlgorithm<Sha512Core>,
-		[typeof(Sha3_224Core)] = RunHmacAlgorithm<Sha3_224Core>,
-		[typeof(Sha3_256Core)] = RunHmacAlgorithm<Sha3_256Core>,
-		[typeof(Sha3_384Core)] = RunHmacAlgorithm<Sha3_384Core>,
-		[typeof(Sha3_512Core)] = RunHmacAlgorithm<Sha3_512Core>
-	};
-
-	public static IEnumerable<Func<Type>> HashCores()
-	{
-		return HashAlgorithmRuns.Keys.Select(static type => (Func<Type>)(() => type));
-	}
-
-	public static IEnumerable<Func<Type>> HmacHashCores()
-	{
-		return HmacAlgorithmRuns.Keys.Select(static type => (Func<Type>)(() => type));
-	}
-
 	[Test]
-	public async Task EveryHashCoreIsCovered()
+	[Arguments(typeof(IHashCore<>), nameof(HashAlgorithmIgnoresEmptyAppend))]
+	[Arguments(typeof(IHmacHashCore<>), nameof(HmacAlgorithmIgnoresEmptyAppend))]
+	public async Task EveryHashCoreIsCovered(Type contract, string test)
 	{
 		SkipUnlessJit();
 
-		using (Assert.Multiple())
-		{
-			await Assert.That(HashAlgorithmRuns.Keys).IsEquivalentTo(ImplementationsOfSelf(typeof(IHashCore<>)));
-			await Assert.That(HmacAlgorithmRuns.Keys).IsEquivalentTo(ImplementationsOfSelf(typeof(IHmacHashCore<>)));
-		}
+		MethodInfo method = await Assert.That(typeof(EmptyAppendTest).GetMethod(test)).IsNotNull();
+		IEnumerable<Type> implementations = typeof(Sha256Core).Assembly.GetTypes().Where(type => type is { IsValueType: true, IsGenericTypeDefinition: false } && type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == contract && i.GenericTypeArguments[0] == type));
+
+		await Assert.That(GenericTestTypes(method)).IsEquivalentTo(implementations);
 	}
 
 	[Test]
-	[MethodDataSource(nameof(HashCores))]
-	public async Task HashAlgorithmIgnoresEmptyAppend(Type core)
+	[GenerateGenericTest(typeof(Blake2b256Core))]
+	[GenerateGenericTest(typeof(Blake2b512Core))]
+	[GenerateGenericTest(typeof(Crc32CCore))]
+	[GenerateGenericTest(typeof(Crc32Core))]
+	[GenerateGenericTest(typeof(MD5Core))]
+	[GenerateGenericTest(typeof(SM3Core))]
+	[GenerateGenericTest(typeof(Sha1Core))]
+	[GenerateGenericTest(typeof(Sha224Core))]
+	[GenerateGenericTest(typeof(Sha256Core))]
+	[GenerateGenericTest(typeof(Sha384Core))]
+	[GenerateGenericTest(typeof(Sha512Core))]
+	[GenerateGenericTest(typeof(Sha3_224Core))]
+	[GenerateGenericTest(typeof(Sha3_256Core))]
+	[GenerateGenericTest(typeof(Sha3_384Core))]
+	[GenerateGenericTest(typeof(Sha3_512Core))]
+	public async Task HashAlgorithmIgnoresEmptyAppend<TCore>() where TCore : unmanaged, IHashCore<TCore>
 	{
-		Func<int[], bool, List<byte[]>> run = HashAlgorithmRuns[core];
-
-		foreach (int[] operations in Operations)
+		foreach (AppendSequence sequence in Sequences)
 		{
-			List<byte[]> expected = run(operations, false);
-			List<byte[]> actual = run(operations, true);
-			await AssertSameOutputs(actual, expected);
+			byte[] expected = sequence.RunHash<TCore>(false);
+			byte[] actual = sequence.RunHash<TCore>(true);
+			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		}
 	}
 
 	[Test]
-	[MethodDataSource(nameof(HmacHashCores))]
-	public async Task HmacAlgorithmIgnoresEmptyAppend(Type core)
+	[GenerateGenericTest(typeof(Blake2b256Core))]
+	[GenerateGenericTest(typeof(Blake2b512Core))]
+	[GenerateGenericTest(typeof(MD5Core))]
+	[GenerateGenericTest(typeof(SM3Core))]
+	[GenerateGenericTest(typeof(Sha1Core))]
+	[GenerateGenericTest(typeof(Sha224Core))]
+	[GenerateGenericTest(typeof(Sha256Core))]
+	[GenerateGenericTest(typeof(Sha384Core))]
+	[GenerateGenericTest(typeof(Sha512Core))]
+	[GenerateGenericTest(typeof(Sha3_224Core))]
+	[GenerateGenericTest(typeof(Sha3_256Core))]
+	[GenerateGenericTest(typeof(Sha3_384Core))]
+	[GenerateGenericTest(typeof(Sha3_512Core))]
+	[MatrixDataSource]
+	public async Task HmacAlgorithmIgnoresEmptyAppend<TCore>([Matrix(0, 32, 200)] int keyLength) where TCore : unmanaged, IHmacHashCore<TCore>
 	{
-		Func<byte[], int[], bool, List<byte[]>> run = HmacAlgorithmRuns[core];
+		byte[] key = CreateDeterministicSource(keyLength);
 
-		foreach (int keyLength in new[] { 0, 32, 200 })
+		foreach (AppendSequence sequence in Sequences)
 		{
-			byte[] key = CreateDeterministicSource(keyLength);
-
-			foreach (int[] operations in Operations)
-			{
-				List<byte[]> expected = run(key, operations, false);
-				List<byte[]> actual = run(key, operations, true);
-				await AssertSameOutputs(actual, expected);
-			}
+			byte[] expected = sequence.RunHmac<TCore>(key, false);
+			byte[] actual = sequence.RunHmac<TCore>(key, true);
+			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		}
 	}
 
 	[Test]
-	[MethodDataSource(typeof(Blake3TestUtils), nameof(Blake3TestUtils.Modes))]
-	public async Task Blake3IgnoresEmptyAppendInEveryState(Blake3Mode mode)
+	[MatrixDataSource]
+	public async Task Blake3IgnoresEmptyAppendInEveryState([Matrix] Blake3Mode mode)
 	{
 		bool sawChunkMode = false;
 		bool sawGroupModeAfterRead = false;
 
-		foreach (int[] operations in Operations)
+		foreach (AppendSequence sequence in Sequences)
 		{
-			List<byte[]> expected = RunBlake3(mode, operations, false, ref sawChunkMode, ref sawGroupModeAfterRead);
-			List<byte[]> actual = RunBlake3(mode, operations, true, ref sawChunkMode, ref sawGroupModeAfterRead);
-			await AssertSameOutputs(actual, expected);
+			byte[] expected = RunBlake3(sequence, false);
+			byte[] actual = RunBlake3(sequence, true);
+			await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching);
 		}
 
 		// Proves that the operations reach both modes, so the empty appends above ran in each.
@@ -148,115 +123,79 @@ public class EmptyAppendTest
 			await Assert.That(sawChunkMode).IsTrue();
 			await Assert.That(sawGroupModeAfterRead).IsTrue();
 		}
-	}
 
-	private static List<byte[]> RunHashAlgorithm<TCore>(int[] operations, bool appendEmpty) where TCore : unmanaged, IHashCore<TCore>
-	{
-		using HashAlgorithm<TCore> hasher = HashAlgorithm<TCore>.Create();
-		return Run(hasher.Append, hasher.GetCurrentHash, hasher.GetHashAndReset, HashAlgorithm<TCore>.HashLength, operations, appendEmpty, null);
-	}
-
-	private static List<byte[]> RunHmacAlgorithm<TCore>(byte[] key, int[] operations, bool appendEmpty) where TCore : unmanaged, IHmacHashCore<TCore>
-	{
-		using HmacAlgorithm<TCore> mac = HmacAlgorithm<TCore>.Create(key);
-		return Run(mac.Append, mac.GetCurrentMac, mac.GetMacAndReset, HmacAlgorithm<TCore>.MacLength, operations, appendEmpty, null);
-	}
-
-	private static List<byte[]> RunBlake3(Blake3Mode mode, int[] operations, bool appendEmpty, ref bool sawChunkMode, ref bool sawGroupModeAfterRead)
-	{
-		using Blake3HashAlgorithm hasher = Blake3TestUtils.CreateHasher(mode);
-		IHashAlgorithm<Blake3HashAlgorithm> algorithm = hasher;
-		bool chunkMode = false;
-		bool groupModeAfterRead = false;
-		bool afterRead = false;
-
-		List<byte[]> outputs = Run(hasher.Append, algorithm.GetCurrentHash, algorithm.GetHashAndReset, Blake3HashAlgorithm.HashLength, operations, appendEmpty, operation =>
+		byte[] RunBlake3(AppendSequence sequence, bool appendEmpty)
 		{
-			bool isChunkMode = ChunkMode(hasher);
-			chunkMode |= isChunkMode;
-			groupModeAfterRead |= afterRead && operation > 0 && !isChunkMode;
-			afterRead = operation is Read;
-		});
+			using Blake3HashAlgorithm hasher = Blake3TestUtils.CreateHasher(mode);
+			IHashAlgorithm<Blake3HashAlgorithm> algorithm = hasher;
+			bool afterRead = false;
 
-		sawChunkMode |= chunkMode;
-		sawGroupModeAfterRead |= groupModeAfterRead;
-		return outputs;
+			return sequence.Run(hasher.Append, algorithm.GetCurrentHash, algorithm.GetHashAndReset, Blake3HashAlgorithm.HashLength, appendEmpty, operation =>
+			{
+				bool isChunkMode = ChunkMode(hasher);
+				sawChunkMode |= isChunkMode;
+				sawGroupModeAfterRead |= afterRead && operation > 0 && !isChunkMode;
+				afterRead = operation is Read;
+			});
+		}
 	}
 
 	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_chunkMode")]
 	private static extern ref bool ChunkMode(Blake3HashAlgorithm hasher);
 
-	private delegate void AppendSpan(ReadOnlySpan<byte> source);
-
-	private delegate int WriteOutput(Span<byte> destination);
-
-	// Records every output; with appendEmpty, appends an empty span before and after every operation and then lets observe see the state.
-	private static List<byte[]> Run(AppendSpan append, WriteOutput getCurrent, WriteOutput getAndReset, int outputLength, int[] operations, bool appendEmpty, Action<int>? observe)
+	private sealed class AppendSequence(params int[] operations)
 	{
-		List<byte[]> outputs = [];
-		int offset = 0;
-		byte[] source = CreateDeterministicSource(operations.Where(static operation => operation > 0).Sum());
+		private readonly byte[] _source = CreateDeterministicSource(operations.Sum(static operation => Math.Max(operation, 0)));
 
-		foreach (int operation in operations)
+		// All reads have the same length, including a final read after the last operation.
+		private readonly int _readCount = operations.Count(static operation => operation is Read or ReadAndReset) + 1;
+
+		public byte[] RunHash<TCore>(bool appendEmpty) where TCore : unmanaged, IHashCore<TCore>
 		{
-			if (appendEmpty)
-			{
-				append(ReadOnlySpan<byte>.Empty);
-			}
+			using HashAlgorithm<TCore> hasher = HashAlgorithm<TCore>.Create();
+			return Run(hasher.Append, hasher.GetCurrentHash, hasher.GetHashAndReset, HashAlgorithm<TCore>.HashLength, appendEmpty);
+		}
 
-			switch (operation)
+		public byte[] RunHmac<TCore>(byte[] key, bool appendEmpty) where TCore : unmanaged, IHmacHashCore<TCore>
+		{
+			using HmacAlgorithm<TCore> mac = HmacAlgorithm<TCore>.Create(key);
+			return Run(mac.Append, mac.GetCurrentMac, mac.GetMacAndReset, HmacAlgorithm<TCore>.MacLength, appendEmpty);
+		}
+
+		public byte[] Run(Action<ReadOnlySpan<byte>> append, Func<Span<byte>, int> getCurrent, Func<Span<byte>, int> getAndReset, int outputLength, bool appendEmpty, Action<int>? observe = null)
+		{
+			byte[] output = new byte[_readCount * outputLength];
+			Span<byte> remaining = output;
+			int offset = 0;
+
+			foreach (int operation in operations)
 			{
-				case Read:
+				if (appendEmpty)
 				{
-					outputs.Add(Write(getCurrent, outputLength));
-					break;
+					append(ReadOnlySpan<byte>.Empty);
 				}
-				case ReadAndReset:
+
+				if (operation is Read or ReadAndReset)
 				{
-					outputs.Add(Write(getAndReset, outputLength));
-					break;
+					Func<Span<byte>, int> write = operation is Read ? getCurrent : getAndReset;
+					write(remaining.Slice(0, outputLength));
+					remaining = remaining.Slice(outputLength);
 				}
-				default:
+				else
 				{
-					append(source.AsSpan(offset, operation));
+					append(_source.AsSpan(offset, operation));
 					offset += operation;
-					break;
+				}
+
+				if (appendEmpty)
+				{
+					append(ReadOnlySpan<byte>.Empty);
+					observe?.Invoke(operation);
 				}
 			}
 
-			if (appendEmpty)
-			{
-				append(ReadOnlySpan<byte>.Empty);
-				observe?.Invoke(operation);
-			}
+			getCurrent(remaining);
+			return output;
 		}
-
-		outputs.Add(Write(getCurrent, outputLength));
-		return outputs;
-	}
-
-	private static byte[] Write(WriteOutput write, int outputLength)
-	{
-		byte[] output = new byte[outputLength];
-		write(output);
-		return output;
-	}
-
-	private static async Task AssertSameOutputs(List<byte[]> actual, List<byte[]> expected)
-	{
-		await Assert.That(actual.Count).IsEqualTo(expected.Count);
-
-		for (int i = 0; i < expected.Count; ++i)
-		{
-			await Assert.That(actual[i]).IsEquivalentTo(expected[i], CollectionOrdering.Matching);
-		}
-	}
-
-	private static IEnumerable<Type> ImplementationsOfSelf(Type genericInterface)
-	{
-		return typeof(Sha256Core).Assembly.GetTypes()
-			.Where(type => type is { IsValueType: true, IsGenericTypeDefinition: false }
-				&& type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == genericInterface && i.GenericTypeArguments[0] == type))
-			.OrderBy(static type => type.FullName, StringComparer.Ordinal);
 	}
 }

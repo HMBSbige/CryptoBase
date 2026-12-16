@@ -7,6 +7,6 @@ public class SignatureAlgorithmTest
 	[Test]
 	public async Task EveryMemberHasItsOwnValue()
 	{
-		await Assert.That(Enum.GetValues<SignatureAlgorithm>().Distinct().Count()).IsEqualTo(Enum.GetNames<SignatureAlgorithm>().Length);
+		await Assert.That(Enum.GetValues<SignatureAlgorithm>()).HasDistinctItems();
 	}
 }

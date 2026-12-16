@@ -6,15 +6,25 @@ namespace CryptoBase.Tests.Ciphers.Streams;
 
 public class SnuffleCipherBlocksTest
 {
+	public static IEnumerable<int> BoundaryLengths()
+	{
+		yield return 0;
+
+		int[] blockCounts = [.. Enumerable.Range(1, 17), 20, 24, 31, 32];
+		foreach (int blocks in blockCounts)
+		{
+			int length = blocks * 64;
+			yield return length - 1;
+			yield return length;
+			yield return length + 1;
+		}
+
+		yield return 8192;
+	}
+
 	[Test]
 	[CombinedDataSources]
-	public async Task UnalignedBulkAndSegmentedInPlacePreserveSurroundingBytes
-	(
-		[MethodDataSource(typeof(SnuffleCipherTestUtils), nameof(CipherCases))]
-		SnuffleCase cipher,
-		[Arguments(0, 63, 64, 65, 127, 128, 129, 191, 192, 193, 255, 256, 257, 319, 320, 321, 383, 384, 385, 447, 448, 449, 511, 512, 513, 575, 576, 577, 639, 640, 641, 703, 704, 705, 767, 768, 769, 831, 832, 833, 895, 896, 897, 959, 960, 961, 1023, 1024, 1025, 1087, 1088, 1089, 1279, 1280, 1281, 1535, 1536, 1537, 1983, 1984, 1985, 2047, 2048, 2049, 8192)]
-		int length
-	)
+	public async Task UnalignedBulkAndSegmentedInPlacePreserveSurroundingBytes([MethodDataSource(typeof(SnuffleCipherTestUtils), nameof(CipherCases))] SnuffleCase cipher, [MethodDataSource(nameof(BoundaryLengths))] int length)
 	{
 		byte[] source = CreateDeterministicSource(length + 3);
 		byte[] expected = new byte[length];

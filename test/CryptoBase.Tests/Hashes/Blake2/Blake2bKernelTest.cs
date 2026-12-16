@@ -35,36 +35,30 @@ public class Blake2bKernelTest
 	{
 		SkipUnlessSupported(kernel);
 
-		List<string> failures = [];
-
-		foreach (int blockCount in BlockCounts)
+		using (Assert.Multiple())
 		{
-			byte[] buffer = CreateDeterministicSource(blockCount * BlockSize + 1);
-			ReadOnlySpan<byte> unalignedBlocks = buffer.AsSpan(1);
-
-			foreach (UInt128 counter in Counters)
+			foreach (int blockCount in BlockCounts)
 			{
-				foreach (ulong finalFlag in FinalFlags)
+				ReadOnlyMemory<byte> unalignedBlocks = CreateDeterministicSource(blockCount * BlockSize + 1).AsMemory(1);
+
+				foreach (UInt128 counter in Counters)
 				{
-					ulong[] expected = CreateState(blockCount, counter, finalFlag);
-					ulong[] actual = (ulong[])expected.Clone();
-
-					for (int i = 0; i < blockCount; ++i)
+					foreach (ulong finalFlag in FinalFlags)
 					{
-						Blake2bReference.Compress(expected, unalignedBlocks.Slice(i * BlockSize, BlockSize), counter + (uint)(i * BlockSize), finalFlag);
-					}
+						ulong[] expected = CreateState(blockCount, counter, finalFlag);
+						ulong[] actual = (ulong[])expected.Clone();
 
-					kernel.Compress(actual, unalignedBlocks, counter, finalFlag);
+						for (int i = 0; i < blockCount; ++i)
+						{
+							Blake2bReference.Compress(expected, unalignedBlocks.Span.Slice(i * BlockSize, BlockSize), counter + (uint)(i * BlockSize), finalFlag);
+						}
 
-					if (!actual.AsSpan().SequenceEqual(expected))
-					{
-						failures.Add($"{blockCount} blocks, counter {counter:X}, final flag {finalFlag:X}");
+						kernel.Compress(actual, unalignedBlocks.Span, counter, finalFlag);
+						await Assert.That(actual).IsEquivalentTo(expected, CollectionOrdering.Matching).Because($"{blockCount} blocks, counter {counter:X}, final flag {finalFlag:X}");
 					}
 				}
 			}
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	private static ulong[] CreateState(int blockCount, UInt128 counter, ulong finalFlag)

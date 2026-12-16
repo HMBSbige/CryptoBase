@@ -18,11 +18,15 @@ internal sealed class MLKemBclTest<T> where T : class, IKem<T>, IDerKey<T>
 {
 	private const int Iterations = 8;
 
+	[Before(Test)]
+	public void CheckSupport()
+	{
+		Skip.Unless(BclMLKem.IsSupported, "The platform does not support ML-KEM.");
+	}
+
 	[Test]
 	public async Task ImportsPlatformGeneratedKeys()
 	{
-		SkipUnlessSupported();
-
 		for (int i = 0; i < Iterations; ++i)
 		{
 			using BclMLKem bcl = BclMLKem.GenerateKey(BclAlgorithm<T>());
@@ -55,8 +59,6 @@ internal sealed class MLKemBclTest<T> where T : class, IKem<T>, IDerKey<T>
 	[Test]
 	public async Task EachImportsTheEncodingsOfTheOther()
 	{
-		SkipUnlessSupported();
-
 		using BclMLKem bcl = BclMLKem.GenerateKey(BclAlgorithm<T>());
 		using BclMLKem bclWithoutSeed = BclMLKem.ImportDecapsulationKey(BclAlgorithm<T>(), bcl.ExportDecapsulationKey());
 		byte[] subjectPublicKeyInfo = bcl.ExportSubjectPublicKeyInfo();
@@ -84,10 +86,5 @@ internal sealed class MLKemBclTest<T> where T : class, IKem<T>, IDerKey<T>
 			await Assert.That(bclFromPkcs8.ExportPrivateSeed()).IsEquivalentTo(bcl.ExportPrivateSeed(), CollectionOrdering.Matching);
 			await Assert.That(bclFromExpandedPkcs8.ExportDecapsulationKey()).IsEquivalentTo(bcl.ExportDecapsulationKey(), CollectionOrdering.Matching);
 		}
-	}
-
-	private static void SkipUnlessSupported()
-	{
-		Skip.Unless(BclMLKem.IsSupported, "The platform does not support ML-KEM.");
 	}
 }

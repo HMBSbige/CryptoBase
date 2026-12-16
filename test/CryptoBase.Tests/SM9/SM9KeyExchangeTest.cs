@@ -64,12 +64,12 @@ public class SM9KeyExchangeTest
 		{
 			await Assert.That(keyA).IsEquivalentTo(keyB, CollectionOrdering.Matching);
 			await Assert.That(confirmed).IsTrue();
-			await Assert.That(carolA).IsNotEquivalentTo(carolB);
+			await Assert.That(carolA).IsNotEquivalentTo(carolB, CollectionOrdering.Matching);
 			await Assert.That(carolConfirmed).IsFalse();
-			await Assert.That(otherA).IsNotEquivalentTo(otherKeyB);
+			await Assert.That(otherA).IsNotEquivalentTo(otherKeyB, CollectionOrdering.Matching);
 			await Assert.That(otherConfirmed).IsFalse();
 			await Assert.That(firstDerived && secondDerived).IsTrue();
-			await Assert.That(firstKey).IsNotEquivalentTo(secondKey);
+			await Assert.That(firstKey).IsNotEquivalentTo(secondKey, CollectionOrdering.Matching);
 		}
 	}
 
@@ -182,9 +182,9 @@ public class SM9KeyExchangeTest
 		{
 			await Assert.That(derivedB).IsTrue();
 			await Assert.That(derivedA).IsTrue();
-			await Assert.That(buffer.AsSpan(0, 48).ToArray()).IsEquivalentTo(keyB, CollectionOrdering.Matching);
-			await Assert.That(buffer.AsSpan(48, 32).ToArray()).IsEquivalentTo(s2, CollectionOrdering.Matching);
-			await Assert.That(buffer.AsSpan(80, 32).ToArray()).IsEquivalentTo(sB, CollectionOrdering.Matching);
+			await Assert.That(buffer.AsMemory(0, 48)).IsEquivalentTo(keyB, CollectionOrdering.Matching);
+			await Assert.That(buffer.AsMemory(48, 32)).IsEquivalentTo(s2, CollectionOrdering.Matching);
+			await Assert.That(buffer.AsMemory(80, 32)).IsEquivalentTo(sB, CollectionOrdering.Matching);
 		}
 	}
 
@@ -213,35 +213,34 @@ public class SM9KeyExchangeTest
 	// The KGC may choose any hid for the key exchange: keys of one hid agree, with and without confirmation, and import only with it.
 	// With keys of two hids, each party takes the user public key of its peer under its own hid, so the keys and the confirmations differ.
 	[Test]
-	public async Task OtherHidsAgree()
+	[MatrixDataSource]
+	public async Task OtherHidsAgree([Matrix((byte)0x00, (byte)0x03, (byte)0x05, (byte)0x80, (byte)0xFF)] byte hid)
 	{
 		using SM9EncryptionMasterKey master = SM9EncryptionMasterKey.GenerateKey();
 		byte[] publicKey = ExportPublicKey(master);
-		List<string> failures = [];
+		using SM9KeyExchangeKey a = master.ExtractKeyExchangeKey(Alice, hid);
+		using SM9KeyExchangeKey b = master.ExtractKeyExchangeKey(Bob, hid);
+		byte[] privateKeyB = ExportPrivateKey(b);
+		using SM9KeyExchangeKey importedB = SM9KeyExchangeKey.ImportPrivateKey(privateKeyB, publicKey, Bob, hid);
+		using SM9KeyExchangeKey otherB = master.ExtractKeyExchangeKey(Bob, (byte)(hid ^ 1));
+		(byte[] keyA, byte[] keyB, bool confirmed) = Exchange(a, Alice, importedB, Bob, 16);
+		(byte[] otherA, byte[] otherKeyB, bool otherConfirmed) = Exchange(a, Alice, otherB, Bob, 16);
+		using SM9KeyExchange initiator = SM9KeyExchange.Create(a, Bob, SM9KeyExchangeRole.Initiator);
+		using SM9KeyExchange responder = SM9KeyExchange.Create(b, Alice, SM9KeyExchangeRole.Responder);
+		byte[] unconfirmedA = new byte[24];
+		byte[] unconfirmedB = new byte[24];
 
-		foreach (byte hid in (byte[])[0x00, 0x03, 0x05, 0x80, 0xFF])
+		using (Assert.Multiple())
 		{
-			using SM9KeyExchangeKey a = master.ExtractKeyExchangeKey(Alice, hid);
-			using SM9KeyExchangeKey b = master.ExtractKeyExchangeKey(Bob, hid);
-			byte[] privateKeyB = ExportPrivateKey(b);
-			using SM9KeyExchangeKey importedB = SM9KeyExchangeKey.ImportPrivateKey(privateKeyB, publicKey, Bob, hid);
-			using SM9KeyExchangeKey otherB = master.ExtractKeyExchangeKey(Bob, (byte)(hid ^ 1));
-			(byte[] keyA, byte[] keyB, bool confirmed) = Exchange(a, Alice, importedB, Bob, 16);
-			(byte[] otherA, byte[] otherKeyB, bool otherConfirmed) = Exchange(a, Alice, otherB, Bob, 16);
-			using SM9KeyExchange initiator = SM9KeyExchange.Create(a, Bob, SM9KeyExchangeRole.Initiator);
-			using SM9KeyExchange responder = SM9KeyExchange.Create(b, Alice, SM9KeyExchangeRole.Responder);
-			byte[] unconfirmedA = new byte[24];
-			byte[] unconfirmedB = new byte[24];
-
-			if (!keyA.AsSpan().SequenceEqual(keyB) || !confirmed || otherA.AsSpan().SequenceEqual(otherKeyB) || otherConfirmed
-				|| !responder.TryDeriveKey(ExportEphemeral(initiator), unconfirmedB) || !initiator.TryDeriveKey(ExportEphemeral(responder), unconfirmedA) || !unconfirmedA.AsSpan().SequenceEqual(unconfirmedB)
-				|| !ImportThrows(() => SM9KeyExchangeKey.ImportPrivateKey(privateKeyB, publicKey, Bob, (byte)(hid ^ 1))))
-			{
-				failures.Add($"hid {hid:X2}");
-			}
+			await Assert.That(keyA).IsEquivalentTo(keyB, CollectionOrdering.Matching);
+			await Assert.That(confirmed).IsTrue();
+			await Assert.That(otherA).IsNotEquivalentTo(otherKeyB, CollectionOrdering.Matching);
+			await Assert.That(otherConfirmed).IsFalse();
+			await Assert.That(responder.TryDeriveKey(ExportEphemeral(initiator), unconfirmedB)).IsTrue();
+			await Assert.That(initiator.TryDeriveKey(ExportEphemeral(responder), unconfirmedA)).IsTrue();
+			await Assert.That(unconfirmedA).IsEquivalentTo(unconfirmedB, CollectionOrdering.Matching);
+			await Assert.That(() => SM9KeyExchangeKey.ImportPrivateKey(privateKeyB, publicKey, Bob, (byte)(hid ^ 1)).Dispose()).Throws<ArgumentException>().WithParameterName("privateKey");
 		}
-
-		await Assert.That(failures).IsEmpty();
 	}
 
 	// A disposed instance throws, as does a derivation once its key exchange key has been disposed.

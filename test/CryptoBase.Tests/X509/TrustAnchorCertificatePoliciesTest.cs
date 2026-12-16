@@ -26,9 +26,14 @@ public class TrustAnchorCertificatePoliciesTest
 		return await validator.ValidateAsync(new CertificateValidationContext(presented, CertificateUsage.ServerAuthentication));
 	}
 
-	private static Task AssertRejected(CertificateValidationResult result, params Certificate[] path)
+	private static async Task AssertAccepted(Authority root, Certificate[] presented, string[]? initial = null, bool explicitPolicy = false)
 	{
-		return AssertInvalid(result, NotValid, CertificatePathEnd.TrustAnchor, path);
+		await AssertValid(await ValidateWith(root, presented, initial, explicitPolicy), [.. presented, root.Certificate]);
+	}
+
+	private static async Task AssertRejected(Authority root, Certificate[] presented, string[]? initial = null, bool explicitPolicy = false, bool inhibitMapping = false, bool inhibitAny = false)
+	{
+		await AssertInvalid(await ValidateWith(root, presented, initial, explicitPolicy, inhibitMapping, inhibitAny), NotValid, CertificatePathEnd.TrustAnchor, [.. presented, root.Certificate]);
 	}
 
 	// RFC 5280, Sec. 6.1.5: without a requirement for an explicit policy, the policies do not matter, even if they have no intersection; a requirement takes a policy of every certificate.
@@ -44,11 +49,11 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await ValidateWith(root, [disjoint, issuing.Certificate]), disjoint, issuing.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [disjoint, issuing.Certificate], explicitPolicy: true), disjoint, issuing.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [same, issuing.Certificate], explicitPolicy: true), same, issuing.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [leafWithoutPolicies, noPolicies.Certificate]), leafWithoutPolicies, noPolicies.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [leafWithoutPolicies, noPolicies.Certificate], explicitPolicy: true), leafWithoutPolicies, noPolicies.Certificate, root.Certificate);
+			await AssertAccepted(root, [disjoint, issuing.Certificate]);
+			await AssertRejected(root, [disjoint, issuing.Certificate], explicitPolicy: true);
+			await AssertAccepted(root, [same, issuing.Certificate], explicitPolicy: true);
+			await AssertAccepted(root, [leafWithoutPolicies, noPolicies.Certificate]);
+			await AssertRejected(root, [leafWithoutPolicies, noPolicies.Certificate], explicitPolicy: true);
 		}
 	}
 
@@ -62,11 +67,11 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await ValidateWith(root, [leaf, issuing.Certificate], [P2], explicitPolicy: true), leaf, issuing.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [leaf, issuing.Certificate], [P2, P3], explicitPolicy: true), leaf, issuing.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [leaf, issuing.Certificate], [P3], explicitPolicy: true), leaf, issuing.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [leaf, issuing.Certificate], [P3]), leaf, issuing.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [leaf, issuing.Certificate], [P3, AnyPolicyOid], explicitPolicy: true), leaf, issuing.Certificate, root.Certificate);
+			await AssertAccepted(root, [leaf, issuing.Certificate], [P2], explicitPolicy: true);
+			await AssertAccepted(root, [leaf, issuing.Certificate], [P2, P3], explicitPolicy: true);
+			await AssertRejected(root, [leaf, issuing.Certificate], [P3], explicitPolicy: true);
+			await AssertAccepted(root, [leaf, issuing.Certificate], [P3]);
+			await AssertAccepted(root, [leaf, issuing.Certificate], [P3, AnyPolicyOid], explicitPolicy: true);
 		}
 	}
 
@@ -85,11 +90,11 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await ValidateWith(root, [leafP1, any.Certificate], [P1], explicitPolicy: true), leafP1, any.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [leafP1, any.Certificate], [P2], explicitPolicy: true), leafP1, any.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [leafAny, any.Certificate], [P1], explicitPolicy: true), leafAny, any.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [p1Leaf, anyBelowP1.Certificate, p1.Certificate], [P1], explicitPolicy: true), p1Leaf, anyBelowP1.Certificate, p1.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [p2Leaf, anyBelowP1.Certificate, p1.Certificate], explicitPolicy: true), p2Leaf, anyBelowP1.Certificate, p1.Certificate, root.Certificate);
+			await AssertAccepted(root, [leafP1, any.Certificate], [P1], explicitPolicy: true);
+			await AssertRejected(root, [leafP1, any.Certificate], [P2], explicitPolicy: true);
+			await AssertAccepted(root, [leafAny, any.Certificate], [P1], explicitPolicy: true);
+			await AssertAccepted(root, [p1Leaf, anyBelowP1.Certificate, p1.Certificate], [P1], explicitPolicy: true);
+			await AssertRejected(root, [p2Leaf, anyBelowP1.Certificate, p1.Certificate], explicitPolicy: true);
 		}
 	}
 
@@ -108,11 +113,11 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await ValidateWith(root, [mapped, mapping.Certificate], [P1], explicitPolicy: true), mapped, mapping.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [mapped, mapping.Certificate], [P2], explicitPolicy: true), mapped, mapping.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [unmapped, mapping.Certificate], explicitPolicy: true), unmapped, mapping.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [splitLeaf, split.Certificate], [P1], explicitPolicy: true), splitLeaf, split.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [keptLeaf, keeping.Certificate], [P1], explicitPolicy: true), keptLeaf, keeping.Certificate, root.Certificate);
+			await AssertAccepted(root, [mapped, mapping.Certificate], [P1], explicitPolicy: true);
+			await AssertRejected(root, [mapped, mapping.Certificate], [P2], explicitPolicy: true);
+			await AssertRejected(root, [unmapped, mapping.Certificate], explicitPolicy: true);
+			await AssertAccepted(root, [splitLeaf, split.Certificate], [P1], explicitPolicy: true);
+			await AssertAccepted(root, [keptLeaf, keeping.Certificate], [P1], explicitPolicy: true);
 		}
 	}
 
@@ -133,7 +138,7 @@ public class TrustAnchorCertificatePoliciesTest
 		Certificate current = bridge.Issue(new Template { Subject = name, SubjectPublicKeyInfo = keyInfo, Extensions = [.. CaExtensions(keyInfo), CertificatePolicies(P2), AlternativeNames(newName)] });
 		Certificate leaf = ca.IssueLeaf(more: [CertificatePolicies(P2)]);
 
-		await AssertValid(await ValidateWith(root, [leaf, current, bridge.Certificate, old], [P1], explicitPolicy: true), leaf, current, bridge.Certificate, old, root.Certificate);
+		await AssertAccepted(root, [leaf, current, bridge.Certificate, old], [P1], explicitPolicy: true);
 	}
 
 	// The alternative names are a set, compared by the rules of RFC 5280, Sec. 7: a name given twice, or with ASCII letters in another case where those rules ignore it, changes nothing.
@@ -159,7 +164,7 @@ public class TrustAnchorCertificatePoliciesTest
 	// Alternative names, as TheSameAlternativeNamesMakeNoOtherCertificateOfTheCa writes them.
 	private static CertificateExtension AlternativeNames(params string[] names)
 	{
-		return SubjectAlternativeNames(false, [.. names.Select(static name => Tlv(name.Contains("://") ? (byte)0x86 : name.Contains('@') ? (byte)0x81 : (byte)0x82, Encoding.ASCII.GetBytes(name)))]);
+		return SubjectAlternativeNames(false, [.. names.Select(static name => name.Contains("://") ? UniformResourceIdentifier(name) : name.Contains('@') ? Rfc822Name(name) : DnsName(name))]);
 	}
 
 	// A trust anchor takes no part in policy processing, so an intermediate CA that is one too maps no policy of a path that ends at it; its certificate then leads to its root, under which it does.
@@ -200,11 +205,11 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await ValidateWith(root, [unmappedLeaf, any.Certificate], [P1], explicitPolicy: true), unmappedLeaf, any.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [mappedLeaf, any.Certificate], [P1], explicitPolicy: true), mappedLeaf, any.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [mappedLeaf, any.Certificate], [P3], explicitPolicy: true), mappedLeaf, any.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [belowP2, mapsBelow.Certificate, p1.Certificate], [P1], explicitPolicy: true), belowP2, mapsBelow.Certificate, p1.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [belowP1, mapsBelow.Certificate, p1.Certificate], explicitPolicy: true), belowP1, mapsBelow.Certificate, p1.Certificate, root.Certificate);
+			await AssertAccepted(root, [unmappedLeaf, any.Certificate], [P1], explicitPolicy: true);
+			await AssertAccepted(root, [mappedLeaf, any.Certificate], [P1], explicitPolicy: true);
+			await AssertRejected(root, [mappedLeaf, any.Certificate], [P3], explicitPolicy: true);
+			await AssertAccepted(root, [belowP2, mapsBelow.Certificate, p1.Certificate], [P1], explicitPolicy: true);
+			await AssertRejected(root, [belowP1, mapsBelow.Certificate, p1.Certificate], explicitPolicy: true);
 		}
 	}
 
@@ -225,11 +230,11 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertRejected(await ValidateWith(root, [mappedLeaf, belowInhibited.Certificate, inhibited.Certificate], explicitPolicy: true), mappedLeaf, belowInhibited.Certificate, inhibited.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [unmappedLeaf, belowInhibited.Certificate, inhibited.Certificate], explicitPolicy: true), unmappedLeaf, belowInhibited.Certificate, inhibited.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [allowedLeaf, belowOneMore.Certificate, oneMore.Certificate], explicitPolicy: true), allowedLeaf, belowOneMore.Certificate, oneMore.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [directLeaf, direct.Certificate], explicitPolicy: true), directLeaf, direct.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [directLeaf, direct.Certificate], explicitPolicy: true, inhibitMapping: true), directLeaf, direct.Certificate, root.Certificate);
+			await AssertRejected(root, [mappedLeaf, belowInhibited.Certificate, inhibited.Certificate], explicitPolicy: true);
+			await AssertRejected(root, [unmappedLeaf, belowInhibited.Certificate, inhibited.Certificate], explicitPolicy: true);
+			await AssertAccepted(root, [allowedLeaf, belowOneMore.Certificate, oneMore.Certificate], explicitPolicy: true);
+			await AssertAccepted(root, [directLeaf, direct.Certificate], explicitPolicy: true);
+			await AssertRejected(root, [directLeaf, direct.Certificate], explicitPolicy: true, inhibitMapping: true);
 		}
 	}
 
@@ -251,13 +256,13 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertRejected(await ValidateWith(root, [anyLeaf, none.Certificate], explicitPolicy: true), anyLeaf, none.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [policyLeaf, none.Certificate], explicitPolicy: true), policyLeaf, none.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [bothLeaf, none.Certificate], explicitPolicy: true), bothLeaf, none.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [belowAnyPolicy, any.Certificate, one.Certificate], explicitPolicy: true), belowAnyPolicy, any.Certificate, one.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [belowAnyAny, any.Certificate, one.Certificate], explicitPolicy: true), belowAnyAny, any.Certificate, one.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [belowAnyPolicy, any.Certificate, one.Certificate], explicitPolicy: true, inhibitAny: true), belowAnyPolicy, any.Certificate, one.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [belowSelfIssued, selfIssued.Certificate, one.Certificate], explicitPolicy: true), belowSelfIssued, selfIssued.Certificate, one.Certificate, root.Certificate);
+			await AssertRejected(root, [anyLeaf, none.Certificate], explicitPolicy: true);
+			await AssertAccepted(root, [policyLeaf, none.Certificate], explicitPolicy: true);
+			await AssertAccepted(root, [bothLeaf, none.Certificate], explicitPolicy: true);
+			await AssertAccepted(root, [belowAnyPolicy, any.Certificate, one.Certificate], explicitPolicy: true);
+			await AssertRejected(root, [belowAnyAny, any.Certificate, one.Certificate], explicitPolicy: true);
+			await AssertRejected(root, [belowAnyPolicy, any.Certificate, one.Certificate], explicitPolicy: true, inhibitAny: true);
+			await AssertAccepted(root, [belowSelfIssued, selfIssued.Certificate, one.Certificate], explicitPolicy: true);
 		}
 	}
 
@@ -282,14 +287,14 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertRejected(await ValidateWith(root, [leafWithoutPolicies, requiresNow.Certificate]), leafWithoutPolicies, requiresNow.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [leafWithPolicy, requiresNow.Certificate]), leafWithPolicy, requiresNow.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [leafWithPolicy, requiresNow.Certificate], [P1]), leafWithPolicy, requiresNow.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [leafWithPolicy, requiresNow.Certificate], [P2]), leafWithPolicy, requiresNow.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [belowNoPolicy, noPolicy.Certificate, requiresLater.Certificate]), belowNoPolicy, noPolicy.Certificate, requiresLater.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [twoLeaf, twoSelfIssued.Certificate, requiresTwo.Certificate]), twoLeaf, twoSelfIssued.Certificate, requiresTwo.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [twoReencodedLeaf, twoReencoded.Certificate, requiresTwo.Certificate]), twoReencodedLeaf, twoReencoded.Certificate, requiresTwo.Certificate, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [twoFar, twoIntermediate.Certificate, requiresTwo.Certificate]), twoFar, twoIntermediate.Certificate, requiresTwo.Certificate, root.Certificate);
+			await AssertRejected(root, [leafWithoutPolicies, requiresNow.Certificate]);
+			await AssertAccepted(root, [leafWithPolicy, requiresNow.Certificate]);
+			await AssertAccepted(root, [leafWithPolicy, requiresNow.Certificate], [P1]);
+			await AssertRejected(root, [leafWithPolicy, requiresNow.Certificate], [P2]);
+			await AssertRejected(root, [belowNoPolicy, noPolicy.Certificate, requiresLater.Certificate]);
+			await AssertAccepted(root, [twoLeaf, twoSelfIssued.Certificate, requiresTwo.Certificate]);
+			await AssertAccepted(root, [twoReencodedLeaf, twoReencoded.Certificate, requiresTwo.Certificate]);
+			await AssertRejected(root, [twoFar, twoIntermediate.Certificate, requiresTwo.Certificate]);
 		}
 	}
 
@@ -305,9 +310,9 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertRejected(await ValidateWith(root, [atZero, issuing.Certificate]), atZero, issuing.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [atOne, issuing.Certificate]), atOne, issuing.Certificate, root.Certificate);
-			await AssertValid(await ValidateWith(root, [inhibitingLeaf, issuing.Certificate]), inhibitingLeaf, issuing.Certificate, root.Certificate);
+			await AssertRejected(root, [atZero, issuing.Certificate]);
+			await AssertAccepted(root, [atOne, issuing.Certificate]);
+			await AssertAccepted(root, [inhibitingLeaf, issuing.Certificate]);
 		}
 	}
 
@@ -321,8 +326,8 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
-			await AssertValid(await ValidateWith(root, [leaf]), leaf, root.Certificate);
-			await AssertValid(await ValidateWith(root, [anyLeaf], [P1], explicitPolicy: true), anyLeaf, root.Certificate);
+			await AssertAccepted(root, [leaf]);
+			await AssertAccepted(root, [anyLeaf], [P1], explicitPolicy: true);
 			await AssertValid(await ValidateWith(root, [root.Certificate], explicitPolicy: true), root.Certificate);
 		}
 	}
@@ -340,7 +345,7 @@ public class TrustAnchorCertificatePoliciesTest
 		Template leafTemplate = new()
 		{
 			Subject = Name("CN=Leaf"),
-			SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(intermediateKey),
+			SubjectPublicKeyInfo = spki,
 			Extensions = [SubjectAlternativeNames("example.com"), CertificatePolicies(P1), PolicyConstraints(requireExplicitPolicy: 0)]
 		};
 		Certificate leaf = Sign(leafTemplate, subject, intermediateKey, SignatureAlgorithm.EcdsaSha256);
@@ -349,7 +354,7 @@ public class TrustAnchorCertificatePoliciesTest
 		{
 			await AssertValid(await ValidateWith(root, [leaf, failing, passing]), leaf, passing, root.Certificate);
 			await AssertValid(await ValidateWith(root, [leaf, passing, failing]), leaf, passing, root.Certificate);
-			await AssertRejected(await ValidateWith(root, [leaf, failing]), leaf, failing, root.Certificate);
+			await AssertRejected(root, [leaf, failing]);
 		}
 	}
 
@@ -403,7 +408,7 @@ public class TrustAnchorCertificatePoliciesTest
 		using Authority issuing = root.CreateIntermediate(more: [withQualifier, large, largeAny, PolicyMappings((P3, P2))]);
 		Certificate leaf = issuing.IssueLeaf(more: [withQualifier]);
 
-		await AssertValid(await ValidateWith(root, [leaf, issuing.Certificate], explicitPolicy: true), leaf, issuing.Certificate, root.Certificate);
+		await AssertAccepted(root, [leaf, issuing.Certificate], explicitPolicy: true);
 	}
 
 	// A PolicyQualifierInfo of id-qt-unotice whose UserNotice has these fields.
@@ -501,7 +506,7 @@ public class TrustAnchorCertificatePoliciesTest
 		string longPolicy = string.Join('.', Enumerable.Repeat("1", 70));
 		Certificate leaf = root.IssueLeaf(more: [CertificatePolicies(P1)]);
 
-		await AssertRejected(await ValidateWith(root, [leaf], [longPolicy], explicitPolicy: true), leaf, root.Certificate);
+		await AssertRejected(root, [leaf], [longPolicy], explicitPolicy: true);
 	}
 
 	// RFC 5280, Secs. 4.2.1.11 and 4.2.1.14: a certificate that takes part in policy processing must mark these extensions critical.
@@ -528,37 +533,18 @@ public class TrustAnchorCertificatePoliciesTest
 	public async Task StopsBeforeThePolicyGraphGrowsTooLarge()
 	{
 		string[] policies = [.. Enumerable.Range(0, 1 << 13).Select(static i => $"1.3.6.1.4.1.55738.88.{i}")];
-		using Authority root = Authority.CreateRoot();
-		Authority[] intermediates = new Authority[8];
-		intermediates[0] = root.CreateIntermediate("CN=Top", more: [CertificatePolicies(policies)]);
+		using AuthorityList chain = [Authority.CreateRoot()];
+		chain.Add(chain[0].CreateIntermediate("CN=Top", more: [CertificatePolicies(policies)]));
 
-		for (int i = 1; i < intermediates.Length; ++i)
+		for (int i = 1; i < 8; ++i)
 		{
-			intermediates[i] = intermediates[i - 1].CreateIntermediate($"CN=Below {i}", more: [CertificatePolicies(AnyPolicyOid)]);
+			chain.Add(chain[^1].CreateIntermediate($"CN=Below {i}", more: [CertificatePolicies(AnyPolicyOid)]));
 		}
 
-		Certificate leaf = intermediates[^1].IssueLeaf(more: [CertificatePolicies(AnyPolicyOid)]);
-		Certificate[] presented = [leaf, .. intermediates.Reverse().Select(static authority => authority.Certificate)];
-		long start = Stopwatch.GetTimestamp();
+		Certificate leaf = chain[^1].IssueLeaf(more: [CertificatePolicies(AnyPolicyOid)]);
+		CertificateValidationResult result = await ValidateLargeGraph(chain, leaf);
 
-		try
-		{
-			CertificateValidationResult result = await ValidateWith(root, presented, explicitPolicy: true);
-			TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
-
-			using (Assert.Multiple())
-			{
-				await Assert.That(result.Errors).Contains(CertificateValidationError.Unspecified);
-				await Assert.That(elapsed).IsLessThan(TimeSpan.FromSeconds(30));
-			}
-		}
-		finally
-		{
-			foreach (Authority intermediate in intermediates)
-			{
-				intermediate.Dispose();
-			}
-		}
+		await Assert.That(result.Errors).Contains(CertificateValidationError.Unspecified);
 	}
 
 	// The mapping of every policy to every other on each of several certificates multiplies a tree of RFC 5280, but only adds to the graph of RFC 9618.
@@ -567,38 +553,28 @@ public class TrustAnchorCertificatePoliciesTest
 	{
 		string[] policies = [.. Enumerable.Range(0, 24).Select(static i => $"1.3.6.1.4.1.55738.89.{i}")];
 		(string Issuer, string Subject)[] crossProduct = [.. from issuer in policies from subject in policies select (issuer, subject)];
-		using Authority root = Authority.CreateRoot();
-		Authority[] intermediates = new Authority[8];
-		Authority parent = root;
+		using AuthorityList chain = [Authority.CreateRoot()];
+		CertificateExtension[] extensions = [CertificatePolicies(policies), PolicyMappings(crossProduct)];
 
-		for (int i = 0; i < intermediates.Length; ++i)
+		for (int i = 0; i < 8; ++i)
 		{
-			intermediates[i] = parent.CreateIntermediate($"CN=Level {i}", more: [CertificatePolicies(policies), PolicyMappings(crossProduct)]);
-			parent = intermediates[i];
+			chain.Add(chain[^1].CreateIntermediate($"CN=Level {i}", more: extensions));
 		}
 
-		Certificate leaf = intermediates[^1].IssueLeaf(more: [CertificatePolicies(policies)]);
-		Certificate[] presented = [leaf, .. intermediates.Reverse().Select(static authority => authority.Certificate)];
+		Certificate leaf = chain[^1].IssueLeaf(more: [CertificatePolicies(policies)]);
+		CertificateValidationResult result = await ValidateLargeGraph(chain, leaf);
+
+		await Assert.That(result.IsValid).IsTrue().Because($"[{string.Join(", ", result.Errors)}] {result.Message}");
+	}
+
+	private static async Task<CertificateValidationResult> ValidateLargeGraph(AuthorityList chain, Certificate leaf)
+	{
+		Certificate[] presented = [leaf, .. chain.Skip(1).Reverse().Select(static authority => authority.Certificate)];
 		long start = Stopwatch.GetTimestamp();
+		CertificateValidationResult result = await ValidateWith(chain[0], presented, explicitPolicy: true);
 
-		try
-		{
-			CertificateValidationResult result = await ValidateWith(root, presented, explicitPolicy: true);
-			TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
-
-			using (Assert.Multiple())
-			{
-				await Assert.That(result.IsValid).IsTrue().Because($"[{string.Join(", ", result.Errors)}] {result.Message}");
-				await Assert.That(elapsed).IsLessThan(TimeSpan.FromSeconds(30));
-			}
-		}
-		finally
-		{
-			foreach (Authority intermediate in intermediates)
-			{
-				intermediate.Dispose();
-			}
-		}
+		await Assert.That(Stopwatch.GetElapsedTime(start)).IsLessThan(TimeSpan.FromSeconds(30));
+		return result;
 	}
 
 	[Test]

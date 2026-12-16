@@ -62,7 +62,7 @@ public class ChunkedDecryptionStreamTest
 		int intactChunks = (length - HeaderSize) / EncryptedChunkSize;
 		using MemoryStream inner = new(ciphertext, 0, length);
 
-		await AssertFailsAfter(inner, key, plaintext.AsSpan(0, intactChunks * ChunkSize).ToArray(), useAsync);
+		await AssertFailsAfter(inner, key, plaintext.AsMemory(0, intactChunks * ChunkSize), useAsync);
 	}
 
 	// An empty read returns zero without reading on, so it does not mark the end: the damaged empty last chunk is found only by a non-empty read.
@@ -94,30 +94,29 @@ public class ChunkedDecryptionStreamTest
 		}
 	}
 
-	public static IEnumerable<Func<DamageCase>> DamagedMessages()
+	public static IEnumerable<DamageCase> DamagedMessages()
 	{
-		yield return static () => new DamageCase("chunks 0 and 1 swapped", static ciphertext => SwapChunks(ciphertext, 0, 1), 0);
-		yield return static () => new DamageCase("chunk 0 in place of chunk 1", static ciphertext => [.. ciphertext.AsSpan(0, GetChunkOffset(1)), .. ciphertext.AsSpan(GetChunkOffset(0), EncryptedChunkSize), .. ciphertext.AsSpan(GetChunkOffset(2))], ChunkSize);
-		yield return static () => new DamageCase("chunk 0 body modified", static ciphertext => Flip(ciphertext, GetChunkOffset(0) + 100), 0);
-		yield return static () => new DamageCase("chunk 1 tag modified", static ciphertext => Flip(ciphertext, GetChunkOffset(2) - 1), ChunkSize);
-		yield return static () => new DamageCase("last chunk modified", static ciphertext => Flip(ciphertext, ciphertext.Length - 1), 2 * ChunkSize);
-		yield return static () => new DamageCase("one byte appended", static ciphertext => [.. ciphertext, 0], 2 * ChunkSize);
-		yield return static () => new DamageCase("a tag-sized tail appended", static ciphertext => [.. ciphertext, .. ciphertext.AsSpan(ciphertext.Length - TagSize, TagSize)], 2 * ChunkSize);
+		return
+		[
+			new("chunks 0 and 1 swapped", static ciphertext => SwapChunks(ciphertext, 0, 1)),
+			new("chunk 0 in place of chunk 1", static ciphertext => [.. ciphertext.AsSpan(0, GetChunkOffset(1)), .. ciphertext.AsSpan(GetChunkOffset(0), EncryptedChunkSize), .. ciphertext.AsSpan(GetChunkOffset(2))], ChunkSize),
+			new("chunk 0 body modified", static ciphertext => Flip(ciphertext, GetChunkOffset(0) + 100)),
+			new("chunk 1 tag modified", static ciphertext => Flip(ciphertext, GetChunkOffset(2) - 1), ChunkSize),
+			new("last chunk modified", static ciphertext => Flip(ciphertext, ciphertext.Length - 1), 2 * ChunkSize),
+			new("one byte appended", static ciphertext => [.. ciphertext, 0], 2 * ChunkSize),
+			new("a tag-sized tail appended", static ciphertext => [.. ciphertext, .. ciphertext.AsSpan(ciphertext.Length - TagSize, TagSize)], 2 * ChunkSize)
+		];
 	}
 
 	[Test]
-	[MethodDataSource(nameof(DamagedMessages))]
-	public async Task ModifiedReorderedOrExtendedMessagesFail(DamageCase scenario)
+	[MatrixDataSource]
+	public async Task ModifiedReorderedOrExtendedMessagesFail([MatrixMethod<ChunkedDecryptionStreamTest>(nameof(DamagedMessages))] DamageCase scenario, [Matrix] bool useAsync)
 	{
 		byte[] key = NewKey();
 		byte[] plaintext = CreateDeterministicSource(MessageLength);
-		byte[] damaged = scenario.Damage(Encrypt(key, plaintext));
+		using MemoryStream inner = new(scenario.Damage(Encrypt(key, plaintext)));
 
-		foreach (bool useAsync in (bool[])[false, true])
-		{
-			using MemoryStream inner = new(damaged);
-			await AssertFailsAfter(inner, key, plaintext.AsSpan(0, scenario.IntactLength).ToArray(), useAsync);
-		}
+		await AssertFailsAfter(inner, key, plaintext.AsMemory(0, scenario.IntactLength), useAsync);
 	}
 
 	// The header is checked before the stream exists, so no chunk is ever decrypted with another key or context.
@@ -235,18 +234,12 @@ public class ChunkedDecryptionStreamTest
 		await Assert.That(stream.Read(new byte[20])).IsEqualTo(10);
 	}
 
-	/// <summary>Checks that the stream returns <paramref name="intact" /> and then fails for good, with each read size and both read paths.</summary>
-	private static async Task AssertFailsAfter(MemoryStream inner, byte[] key, byte[] intact, bool useAsync)
+	/// <summary>Checks that the stream returns <paramref name="intact" /> and then fails for good with each read size.</summary>
+	private static async Task AssertFailsAfter(MemoryStream inner, byte[] key, ReadOnlyMemory<byte> intact, bool useAsync)
 	{
 		foreach (int readSize in (int[])[1, 4099, ChunkSize, 100000])
 		{
 			inner.Position = 0;
-
-			if (inner.Length < HeaderSize)
-			{
-				await Assert.That(Task () => CreateAsync(inner, key, useAsync)).ThrowsExactly<AuthenticationTagMismatchException>();
-				return;
-			}
 
 			await using ChunkedDecryptionStream<Cobblestone128Cipher> stream = await CreateAsync(inner, key, useAsync);
 			(byte[] output, Exception? failure) = await ReadUntilEndOrFailure(stream, [readSize], useAsync);
@@ -264,7 +257,7 @@ public class ChunkedDecryptionStreamTest
 }
 
 /// <summary>A way to damage an encrypted message, and how much plaintext authenticates before the damage.</summary>
-public sealed record DamageCase(string Name, Func<byte[], byte[]> Damage, int IntactLength)
+public sealed record DamageCase(string Name, Func<byte[], byte[]> Damage, int IntactLength = 0)
 {
 	public override string ToString()
 	{

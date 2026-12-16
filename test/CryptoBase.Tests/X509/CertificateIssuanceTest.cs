@@ -21,6 +21,7 @@ internal sealed class CertificateIssuanceTest
 
 	private static readonly DateTimeOffset NotBefore = Now.AddDays(-1);
 	private static readonly DateTimeOffset NotAfter = Now.AddDays(30);
+	private static readonly SubjectPublicKeyInfo LeafKey = SubjectPublicKeyInfo.Decode(LeafPublicKey);
 
 	// A root of each algorithm issues an intermediate, which issues a leaf, and the path validates.
 	[Test]
@@ -28,11 +29,7 @@ internal sealed class CertificateIssuanceTest
 	public async Task IssuesAChainThatValidates(KeyType type, SignatureAlgorithm algorithm)
 	{
 		using ISignatureKey rootKey = type.GenerateKey();
-		using EcdsaP256 intermediateKey = EcdsaP256.GenerateKey();
-		using EcdsaP256 leafKey = EcdsaP256.GenerateKey();
-		Certificate root = CreateCa(rootKey, algorithm);
-		Certificate intermediate = CreateIntermediate(root, rootKey, algorithm, intermediateKey);
-		Certificate leaf = CreateLeaf(intermediate, intermediateKey, leafKey);
+		(Certificate root, Certificate intermediate, Certificate leaf) = CreateChain(rootKey, algorithm);
 		using ISignatureKey rootPublicKey = SignatureKey.ImportSubjectPublicKeyInfo(root.PublicKeyInfo.Encoded.Span);
 
 		CertificateValidationResult result = await Validate([root], [leaf, intermediate], hostName: "example.com");
@@ -59,12 +56,8 @@ internal sealed class CertificateIssuanceTest
 		}
 
 		using ISignatureKey rootKey = algorithm is SignatureAlgorithm.EcdsaSha256 ? EcdsaP256.GenerateKey() : RsaTestUtils.ImportKey();
-		using EcdsaP256 intermediateKey = EcdsaP256.GenerateKey();
-		using EcdsaP256 leafKey = EcdsaP256.GenerateKey();
 		using EcdsaP256 otherKey = EcdsaP256.GenerateKey();
-		Certificate root = CreateCa(rootKey, algorithm);
-		Certificate intermediate = CreateIntermediate(root, rootKey, algorithm, intermediateKey);
-		Certificate leaf = CreateLeaf(intermediate, intermediateKey, leafKey);
+		(Certificate root, Certificate intermediate, Certificate leaf) = CreateChain(rootKey, algorithm);
 		using X509Certificate2 bclRoot = X509CertificateLoader.LoadCertificate(root.Encoded.Span);
 		using X509Certificate2 bclIntermediate = X509CertificateLoader.LoadCertificate(intermediate.Encoded.Span);
 		using X509Certificate2 bclLeaf = X509CertificateLoader.LoadCertificate(leaf.Encoded.Span);
@@ -93,7 +86,7 @@ internal sealed class CertificateIssuanceTest
 	{
 		using Authority authority = Authority.CreateRoot();
 		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
+		SubjectPublicKeyInfo subjectPublicKeyInfo = SubjectPublicKeyInfo.Decode(ExportSubjectPublicKeyInfo(subjectKey));
 		CertificateBuilder builder = new(Name("CN=Subject")) { SerialNumber = (byte[])[0x00, 0x80, 0x01] };
 		builder.Extensions.Add(new CertificateExtension("1.3.6.1.4.1.99999.1", true, [0x05, 0x00]));
 
@@ -119,15 +112,14 @@ internal sealed class CertificateIssuanceTest
 	public async Task RandomSerialNumbersDiffer()
 	{
 		using Authority authority = Authority.CreateRoot();
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
 		CertificateBuilder builder = new(Name("CN=Serial"));
-		Certificate first = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, PublicKeyInfoOf(subjectKey), NotBefore, NotAfter);
-		Certificate second = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, PublicKeyInfoOf(subjectKey), NotBefore, NotAfter);
+		Certificate first = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter);
+		Certificate second = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter);
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(first.SerialNumber.Length).IsEqualTo(16);
-			await Assert.That(first.SerialNumber.ToArray()).IsNotEquivalentTo(second.SerialNumber.ToArray());
+			await Assert.That(first.SerialNumber.ToArray()).IsNotEquivalentTo(second.SerialNumber.ToArray(), CollectionOrdering.Matching);
 		}
 	}
 
@@ -137,15 +129,13 @@ internal sealed class CertificateIssuanceTest
 	public async Task TheAuthorityKeyIdentifierIsTheIssuersSubjectKeyIdentifier()
 	{
 		using Authority authority = Authority.CreateRoot();
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 
-		Certificate certificate = new CertificateBuilder(Name("CN=With SKI")).CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter);
+		Certificate certificate = new CertificateBuilder(Name("CN=With SKI")).CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(authority.KeyIdentifier).IsNotEquivalentTo(SHA1.HashData(authority.Certificate.PublicKeyInfo.PublicKey.Span));
-			await AssertKeyIdentifiers(certificate, authority.KeyIdentifier, subjectPublicKeyInfo);
+			await Assert.That(authority.KeyIdentifier).IsNotEquivalentTo(SHA1.HashData(authority.Certificate.PublicKeyInfo.PublicKey.Span), CollectionOrdering.Matching);
+			await AssertKeyIdentifiers(certificate, authority.KeyIdentifier);
 		}
 	}
 
@@ -154,15 +144,13 @@ internal sealed class CertificateIssuanceTest
 	public async Task TheAuthorityKeyIdentifierIsTheHashOfAKeyWithoutOne()
 	{
 		using Authority authority = Authority.CreateRoot(extensions: [BasicConstraints(true), KeyUsage(CaKeyUsage)]);
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 
-		Certificate certificate = new CertificateBuilder(Name("CN=Without SKI")).CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter);
+		Certificate certificate = new CertificateBuilder(Name("CN=Without SKI")).CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter);
 
 		PublicKey issuerPublicKey = PublicKey.CreateFromSubjectPublicKeyInfo(authority.Certificate.PublicKeyInfo.Encoded.Span, out _);
 		byte[] expected = new X509SubjectKeyIdentifierExtension(issuerPublicKey, X509SubjectKeyIdentifierHashAlgorithm.Sha1, false).SubjectKeyIdentifierBytes.ToArray();
 
-		await AssertKeyIdentifiers(certificate, expected, subjectPublicKeyInfo);
+		await AssertKeyIdentifiers(certificate, expected);
 	}
 
 	[Test]
@@ -172,8 +160,6 @@ internal sealed class CertificateIssuanceTest
 	public async Task KeepsTheKeyIdentifiersOfTheCaller(bool authority, bool subject)
 	{
 		using Authority issuer = Authority.CreateRoot();
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 		byte[] authorityKeyIdentifier = [0xA1, 0xA2];
 		byte[] subjectKeyIdentifier = [0xB1, 0xB2];
 		CertificateBuilder builder = new(Name("CN=Caller"));
@@ -188,7 +174,7 @@ internal sealed class CertificateIssuanceTest
 			builder.Extensions.Add(AuthorityKeyIdentifier(authorityKeyIdentifier, critical: true));
 		}
 
-		Certificate certificate = builder.CreateSigned(issuer.Certificate, issuer.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter);
+		Certificate certificate = builder.CreateSigned(issuer.Certificate, issuer.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter);
 		string[] expectedOrder = subject ? [SubjectKeyIdentifierOid, AuthorityKeyIdentifierOid] : [AuthorityKeyIdentifierOid, SubjectKeyIdentifierOid];
 		ReadOnlyMemory<byte>? writtenAuthority = certificate.GetAuthorityKeyIdentifier()?.KeyIdentifier;
 		ReadOnlyMemory<byte>? writtenSubject = certificate.GetSubjectKeyIdentifier();
@@ -197,7 +183,7 @@ internal sealed class CertificateIssuanceTest
 		{
 			await Assert.That(certificate.Extensions.Select(static extension => extension.Oid)).IsEquivalentTo(expectedOrder, CollectionOrdering.Matching);
 			await Assert.That(writtenAuthority?.ToArray()).IsEquivalentTo(authority ? authorityKeyIdentifier : issuer.KeyIdentifier, CollectionOrdering.Matching);
-			await Assert.That(writtenSubject?.ToArray()).IsEquivalentTo(subject ? subjectKeyIdentifier : SHA1.HashData(subjectPublicKeyInfo.PublicKey.Span), CollectionOrdering.Matching);
+			await Assert.That(writtenSubject?.ToArray()).IsEquivalentTo(subject ? subjectKeyIdentifier : SHA1.HashData(LeafKey.PublicKey.Span), CollectionOrdering.Matching);
 			await Assert.That(certificate.Extensions.First(static extension => extension.Oid is AuthorityKeyIdentifierOid).Critical).IsEqualTo(authority);
 			await Assert.That(certificate.Extensions.First(static extension => extension.Oid is SubjectKeyIdentifierOid).Critical).IsEqualTo(subject);
 		}
@@ -208,51 +194,37 @@ internal sealed class CertificateIssuanceTest
 	public async Task AMalformedIssuerSubjectKeyIdentifierMattersOnlyWhenUsed()
 	{
 		using Authority authority = Authority.CreateRoot(extensions: [BasicConstraints(true), KeyUsage(CaKeyUsage), new CertificateExtension(SubjectKeyIdentifierOid, false, [0x05, 0x00])]);
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 		CertificateBuilder withAuthorityKeyIdentifier = new(Name("CN=Caller"));
 		withAuthorityKeyIdentifier.Extensions.Add(AuthorityKeyIdentifier([0xA1]));
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => new CertificateBuilder(Name("CN=Auto")).CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuer");
-			await Assert.That(withAuthorityKeyIdentifier.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter).VerifySignature(authority.Key)).IsTrue();
+			await Assert.That(() => new CertificateBuilder(Name("CN=Auto")).CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuer");
+			await Assert.That(withAuthorityKeyIdentifier.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter).VerifySignature(authority.Key)).IsTrue();
 		}
 	}
 
-	public static IEnumerable<Func<(string Reason, Template Template, byte[] IssuerName)>> IssuersThatMayNotSign()
+	public static IEnumerable<Func<(string Reason, int Version, bool EmptySubject, CertificateExtension[] Extensions)>> IssuersThatMayNotSign()
 	{
-		using EcdsaP256 key = EcdsaP256.GenerateKey();
-		byte[] subject = Name("CN=Not a CA");
-		byte[] subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key);
-		Template template = new() { Subject = subject, SubjectPublicKeyInfo = subjectPublicKeyInfo };
-
-		(string, Template, byte[])[] cases =
-		[
-			("version 1", template with { Version = 1 }, subject),
-			("no basic constraints", template, subject),
-			("cA false", template with { Extensions = [BasicConstraints(false)] }, subject),
-			("basic constraints that do not decode", template with { Extensions = [new CertificateExtension("2.5.29.19", true, [0x02, 0x01, 0x01])] }, subject),
-			("no keyCertSign", template with { Extensions = [BasicConstraints(true), KeyUsage(X509KeyUsageFlags.CrlSign | X509KeyUsageFlags.DigitalSignature)] }, subject),
-			("empty subject", template with { Subject = Sequence(), Extensions = [BasicConstraints(true), KeyUsage(CaKeyUsage)] }, Name("CN=Above")),
-		];
-
-		foreach ((string reason, Template certificate, byte[] issuerName) in cases)
-		{
-			yield return () => (reason, certificate, issuerName);
-		}
+		yield return static () => ("version 1", 1, false, []);
+		yield return static () => ("no basic constraints", 3, false, []);
+		yield return static () => ("cA false", 3, false, [BasicConstraints(false)]);
+		yield return static () => ("basic constraints that do not decode", 3, false, [new CertificateExtension("2.5.29.19", true, [0x02, 0x01, 0x01])]);
+		yield return static () => ("no keyCertSign", 3, false, [BasicConstraints(true), KeyUsage(X509KeyUsageFlags.CrlSign | X509KeyUsageFlags.DigitalSignature)]);
+		yield return static () => ("empty subject", 3, true, [BasicConstraints(true), KeyUsage(CaKeyUsage)]);
 	}
 
 	[Test]
 	[MethodDataSource(nameof(IssuersThatMayNotSign))]
-	public async Task RejectsIssuersThatMayNotSign(string reason, Template template, byte[] issuerName)
+	public async Task RejectsIssuersThatMayNotSign(string reason, int version, bool emptySubject, CertificateExtension[] extensions)
 	{
-		using EcdsaP256 generated = EcdsaP256.GenerateKey();
-		using EcdsaP256 issuerKey = EcdsaP256.ImportPkcs8PrivateKey(ExportPkcs8PrivateKey(generated));
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		Certificate issuer = Sign(template with { SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(issuerKey) }, issuerName, issuerKey, SignatureAlgorithm.EcdsaSha256);
+		using EcdsaP256 issuerKey = EcdsaP256.GenerateKey();
+		byte[] issuerName = Name(emptySubject ? "CN=Above" : "CN=Not a CA");
+		Template template = new() { Version = version, Subject = emptySubject ? Sequence() : issuerName, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(issuerKey), Extensions = extensions };
+		Certificate issuer = Sign(template, issuerName, issuerKey, SignatureAlgorithm.EcdsaSha256);
 
-		await Assert.That(() => new CertificateBuilder(Name("CN=Subject")).CreateSigned(issuer, issuerKey, SignatureAlgorithm.EcdsaSha256, PublicKeyInfoOf(subjectKey), NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuer").Because(reason);
+		CertificateBuilder builder = new(Name("CN=Subject"));
+		await Assert.That(() => builder.CreateSigned(issuer, issuerKey, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuer").Because(reason);
 	}
 
 	// A CA may leave out the key usage extension, which then allows any use (RFC 5280, Sec. 4.2.1.3).
@@ -260,9 +232,8 @@ internal sealed class CertificateIssuanceTest
 	public async Task AcceptsAnIssuerWithoutKeyUsage()
 	{
 		using Authority authority = Authority.CreateRoot(extensions: [BasicConstraints(true)]);
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
 
-		Certificate certificate = new CertificateBuilder(Name("CN=Subject")).CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, PublicKeyInfoOf(subjectKey), NotBefore, NotAfter);
+		Certificate certificate = new CertificateBuilder(Name("CN=Subject")).CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter);
 
 		await Assert.That(certificate.VerifySignature(authority.Key)).IsTrue();
 	}
@@ -271,23 +242,21 @@ internal sealed class CertificateIssuanceTest
 	public async Task RejectsKeysThatAreNotTheIssuers()
 	{
 		using Authority authority = Authority.CreateRoot();
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
 		using EcdsaP256 otherKey = EcdsaP256.GenerateKey();
 		using Ed25519 ed25519 = Ed25519.GenerateKey();
 		using RsaKey rsaKey = RsaTestUtils.ImportKey();
 		Certificate rsaRoot = CreateCa(rsaKey, SignatureAlgorithm.RsaPkcs1Sha256);
 		using RsaKey rsassaPssKey = RsaKey.ImportPkcs8PrivateKey(RsaTestUtils.PrivateKeyInfo(RsassaPssIdentifier(withParameters: false), RsaTestUtils.ExportRsaPrivateKey(rsaKey)));
 		CertificateBuilder builder = new(Name("CN=Subject"));
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, otherKey, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuerKey");
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, ed25519, SignatureAlgorithm.Ed25519, subjectPublicKeyInfo, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuerKey");
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, otherKey, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuerKey");
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, ed25519, SignatureAlgorithm.Ed25519, LeafKey, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuerKey");
 
 			// The same subjectPublicKey under another algorithm identifier.
 			await Assert.That(rsassaPssKey.Supports(SignatureAlgorithm.RsaPssSha256)).IsTrue();
-			await Assert.That(() => builder.CreateSigned(rsaRoot, rsassaPssKey, SignatureAlgorithm.RsaPssSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuerKey");
+			await Assert.That(() => builder.CreateSigned(rsaRoot, rsassaPssKey, SignatureAlgorithm.RsaPssSha256, LeafKey, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuerKey");
 		}
 	}
 
@@ -299,22 +268,20 @@ internal sealed class CertificateIssuanceTest
 		byte[] privateKey = RsaTestUtils.ExportRsaPrivateKey(rsaEncryptionKey);
 		using RsaKey limitedKey = RsaKey.ImportPkcs8PrivateKey(RsaTestUtils.PrivateKeyInfo(RsassaPssIdentifier(), privateKey));
 		using RsaKey unlimitedKey = RsaKey.ImportPkcs8PrivateKey(RsaTestUtils.PrivateKeyInfo(RsassaPssIdentifier(withParameters: false), privateKey));
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
 		Certificate limited = CreateCa(limitedKey, SignatureAlgorithm.RsaPssSha256);
 		Certificate unlimited = CreateCa(unlimitedKey, SignatureAlgorithm.RsaPssSha384, "CN=Unlimited");
 		CertificateBuilder builder = new(Name("CN=Subject"));
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 		using RsaKey limitedPublicKey = RsaKey.ImportSubjectPublicKeyInfo(limited.PublicKeyInfo.Encoded.Span);
 
 		await Assert.That(unlimitedKey.Supports(SignatureAlgorithm.RsaPssSha384)).IsTrue();
 
-		Certificate issued = builder.CreateSigned(limited, unlimitedKey, SignatureAlgorithm.RsaPssSha256, subjectPublicKeyInfo, NotBefore, NotAfter);
+		Certificate issued = builder.CreateSigned(limited, unlimitedKey, SignatureAlgorithm.RsaPssSha256, LeafKey, NotBefore, NotAfter);
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => builder.CreateSigned(limited, unlimitedKey, SignatureAlgorithm.RsaPssSha384, subjectPublicKeyInfo, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("algorithm");
+			await Assert.That(() => builder.CreateSigned(limited, unlimitedKey, SignatureAlgorithm.RsaPssSha384, LeafKey, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("algorithm");
 			await Assert.That(issued.VerifySignature(limitedPublicKey)).IsTrue();
-			await Assert.That(builder.CreateSigned(unlimited, unlimitedKey, SignatureAlgorithm.RsaPssSha384, subjectPublicKeyInfo, NotBefore, NotAfter).SignatureAlgorithm.Oid).IsEqualTo(AlgorithmIdentifier.RsassaPssOid);
+			await Assert.That(builder.CreateSigned(unlimited, unlimitedKey, SignatureAlgorithm.RsaPssSha384, LeafKey, NotBefore, NotAfter).SignatureAlgorithm.Oid).IsEqualTo(AlgorithmIdentifier.RsassaPssOid);
 		}
 	}
 
@@ -323,27 +290,21 @@ internal sealed class CertificateIssuanceTest
 	{
 		using Authority authority = Authority.CreateRoot();
 		using EcdsaP256 publicOnly = EcdsaP256.ImportSubjectPublicKeyInfo(authority.Certificate.PublicKeyInfo.Encoded.Span);
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 		CertificateBuilder builder = new(Name("CN=Subject"));
-		CertificateBuilder duplicate = new(Name("CN=Duplicate"));
-		duplicate.Extensions.Add(new CertificateExtension("2.5.29.19", false, [0x30, 0x00]));
-		duplicate.Extensions.Add(new CertificateExtension("2.5.29.19", false, [0x30, 0x00]));
-		CertificateBuilder withNull = new(Name("CN=Null"));
-		withNull.Extensions.Add(null!);
-		CertificateBuilder notDer = new(Name("CN=Key usage"));
-		notDer.Extensions.Add(new CertificateExtension("2.5.29.15", true, [0x03, 0x02, 0x00, 0x80]));
+		CertificateBuilder duplicate = new(Name("CN=Duplicate")) { Extensions = { BasicConstraints(false, critical: false), BasicConstraints(false, critical: false) } };
+		CertificateBuilder withNull = new(Name("CN=Null")) { Extensions = { null! } };
+		CertificateBuilder notDer = new(Name("CN=Key usage")) { Extensions = { new CertificateExtension("2.5.29.15", true, [0x03, 0x02, 0x00, 0x80]) } };
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(() => builder.CreateSigned(null!, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).ThrowsExactly<ArgumentNullException>();
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, null!, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => builder.CreateSigned(null!, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, null!, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, null!, NotBefore, NotAfter)).ThrowsExactly<ArgumentNullException>();
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.MLDsa44, subjectPublicKeyInfo, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("algorithm");
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, publicOnly, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => duplicate.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => withNull.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
-			await Assert.That(() => notDer.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.MLDsa44, LeafKey, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("algorithm");
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, publicOnly, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => duplicate.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => withNull.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => notDer.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
 		}
 	}
 
@@ -351,15 +312,13 @@ internal sealed class CertificateIssuanceTest
 	public async Task TheValidityPeriodMustBeWithinTheIssuers()
 	{
 		using Authority authority = Authority.CreateRoot();
-		using EcdsaP256 subjectKey = EcdsaP256.GenerateKey();
-		SubjectPublicKeyInfo subjectPublicKeyInfo = PublicKeyInfoOf(subjectKey);
 		CertificateBuilder builder = new(Name("CN=Validity"));
 		DateTimeOffset start = authority.Certificate.NotBefore;
 		DateTimeOffset end = authority.Certificate.NotAfter;
 		TimeSpan halfSecond = TimeSpan.FromMilliseconds(500);
 
-		Certificate exact = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, start, end);
-		Certificate truncated = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, start.Add(halfSecond), end.Add(halfSecond));
+		Certificate exact = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, start, end);
+		Certificate truncated = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, start.Add(halfSecond), end.Add(halfSecond));
 
 		using (Assert.Multiple())
 		{
@@ -367,10 +326,10 @@ internal sealed class CertificateIssuanceTest
 			await Assert.That(exact.NotAfter).IsEqualTo(end);
 			await Assert.That(truncated.NotBefore).IsEqualTo(start);
 			await Assert.That(truncated.NotAfter).IsEqualTo(end);
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, start.AddSeconds(-1), end)).Throws<ArgumentException>().WithParameterName("notBefore");
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, start.Subtract(halfSecond), end)).Throws<ArgumentException>().WithParameterName("notBefore");
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, start, end.AddSeconds(1))).Throws<ArgumentException>().WithParameterName("notAfter");
-			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, subjectPublicKeyInfo, end, start)).Throws<ArgumentException>().WithParameterName("notAfter");
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, start.AddSeconds(-1), end)).Throws<ArgumentException>().WithParameterName("notBefore");
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, start.Subtract(halfSecond), end)).Throws<ArgumentException>().WithParameterName("notBefore");
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, start, end.AddSeconds(1))).Throws<ArgumentException>().WithParameterName("notAfter");
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, end, start)).Throws<ArgumentException>().WithParameterName("notAfter");
 		}
 	}
 
@@ -380,20 +339,11 @@ internal sealed class CertificateIssuanceTest
 	{
 		using Authority authority = Authority.CreateRoot();
 		using EcdsaP256 requesterKey = EcdsaP256.GenerateKey();
-		CertificationRequestBuilder requestBuilder = new(Name("CN=Requester"));
-		requestBuilder.Extensions.Add(SubjectAlternativeNames("example.com"));
-		requestBuilder.Extensions.Add(BasicConstraints(true));
+		CertificationRequestBuilder requestBuilder = new(Name("CN=Requester")) { Extensions = { SubjectAlternativeNames("example.com"), BasicConstraints(true) } };
 		CertificationRequest received = CertificationRequest.Decode(requestBuilder.Create(requesterKey, SignatureAlgorithm.EcdsaSha256).Encoded.Span);
 		using ISignatureKey publicKey = SignatureKey.ImportSubjectPublicKeyInfo(received.PublicKeyInfo.Encoded.Span);
-		CertificateBuilder builder = new(received.Subject.Span);
-
-		foreach (CertificateExtension extension in received.RequestedExtensions)
-		{
-			if (extension.Oid is "2.5.29.17")
-			{
-				builder.Extensions.Add(extension);
-			}
-		}
+		CertificateExtension san = received.RequestedExtensions.Single(static extension => extension.Oid is "2.5.29.17");
+		CertificateBuilder builder = new(received.Subject.Span) { Extensions = { san } };
 
 		Certificate certificate = builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, received.PublicKeyInfo, NotBefore, NotAfter);
 
@@ -405,9 +355,9 @@ internal sealed class CertificateIssuanceTest
 		}
 	}
 
-	private static async Task AssertKeyIdentifiers(Certificate certificate, byte[] expectedAuthorityKeyIdentifier, SubjectPublicKeyInfo subjectPublicKeyInfo)
+	private static async Task AssertKeyIdentifiers(Certificate certificate, byte[] expectedAuthorityKeyIdentifier)
 	{
-		PublicKey publicKey = PublicKey.CreateFromSubjectPublicKeyInfo(subjectPublicKeyInfo.Encoded.Span, out _);
+		PublicKey publicKey = PublicKey.CreateFromSubjectPublicKeyInfo(LeafKey.Encoded.Span, out _);
 		X509SubjectKeyIdentifierExtension subjectKeyIdentifier = new(publicKey, X509SubjectKeyIdentifierHashAlgorithm.Sha1, false);
 		X509AuthorityKeyIdentifierExtension authorityKeyIdentifier = X509AuthorityKeyIdentifierExtension.CreateFromSubjectKeyIdentifier(expectedAuthorityKeyIdentifier);
 		CertificateExtension writtenAuthority = certificate.Extensions.First(static extension => extension.Oid is AuthorityKeyIdentifierOid);
@@ -425,35 +375,17 @@ internal sealed class CertificateIssuanceTest
 
 	private static Certificate CreateCa(ISignatureKey key, SignatureAlgorithm algorithm, string name = "CN=Root")
 	{
-		CertificateBuilder builder = new(Name(name));
-		builder.Extensions.Add(BasicConstraints(true));
-		builder.Extensions.Add(KeyUsage(CaKeyUsage));
-		builder.Extensions.Add(SubjectKeyIdentifierFor(key));
-		return builder.CreateSelfSigned(key, algorithm, NotBefore, NotAfter);
+		return SelfSigned(key, algorithm, name, CaExtensions(ExportSubjectPublicKeyInfo(key)));
 	}
 
-	private static Certificate CreateIntermediate(Certificate issuer, ISignatureKey issuerKey, SignatureAlgorithm algorithm, ISignatureKey key)
+	private static (Certificate Root, Certificate Intermediate, Certificate Leaf) CreateChain(ISignatureKey rootKey, SignatureAlgorithm algorithm)
 	{
-		CertificateBuilder builder = new(Name("CN=Intermediate"));
-		builder.Extensions.Add(BasicConstraints(true));
-		builder.Extensions.Add(KeyUsage(CaKeyUsage));
-		return builder.CreateSigned(issuer, issuerKey, algorithm, PublicKeyInfoOf(key), NotBefore, NotAfter);
-	}
-
-	private static Certificate CreateLeaf(Certificate issuer, ISignatureKey issuerKey, ISignatureKey key)
-	{
-		CertificateBuilder builder = new(Name("CN=Leaf"));
-		builder.Extensions.Add(SubjectAlternativeNames("example.com"));
-		return builder.CreateSigned(issuer, issuerKey, SignatureAlgorithm.EcdsaSha256, PublicKeyInfoOf(key), NotBefore, NotAfter);
-	}
-
-	private static CertificateExtension SubjectKeyIdentifierFor(ISignatureKey key)
-	{
-		return SubjectKeyIdentifier(KeyIdentifierOf(ExportSubjectPublicKeyInfo(key)));
-	}
-
-	private static SubjectPublicKeyInfo PublicKeyInfoOf(ISignatureKey key)
-	{
-		return SubjectPublicKeyInfo.Decode(ExportSubjectPublicKeyInfo(key));
+		using EcdsaP256 intermediateKey = EcdsaP256.GenerateKey();
+		Certificate root = CreateCa(rootKey, algorithm);
+		CertificateBuilder ca = new(Name("CN=Intermediate")) { Extensions = { BasicConstraints(true), KeyUsage(CaKeyUsage) } };
+		Certificate intermediate = ca.CreateSigned(root, rootKey, algorithm, SubjectPublicKeyInfo.Decode(ExportSubjectPublicKeyInfo(intermediateKey)), NotBefore, NotAfter);
+		CertificateBuilder server = new(Name("CN=Leaf")) { Extensions = { SubjectAlternativeNames("example.com") } };
+		Certificate leaf = server.CreateSigned(intermediate, intermediateKey, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter);
+		return (root, intermediate, leaf);
 	}
 }
