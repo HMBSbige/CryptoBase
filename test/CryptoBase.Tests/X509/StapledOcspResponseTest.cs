@@ -510,7 +510,6 @@ public class StapledOcspResponseTest
 		CertificateValidationResult garbage = await Validate(validator, Garbage, leaf, intermediate.Certificate);
 		int importsBeforeDisposal = log.Imports;
 		int disposalsBeforeDisposal = log.Disposals;
-		// ReSharper disable once DisposeOnUsingVariable
 		validator.Dispose();
 
 		using (Assert.Multiple())

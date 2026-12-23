@@ -286,7 +286,6 @@ internal readonly struct Blake3Vector128x2 : IBlake3LaneKernel
 
 	// Every call shares the one temporary t, since a temporary per call makes the JIT spill it between the two instructions of a rotation.
 	// Rotating by 8 shifts and inserts like the other rotations instead of looking up a table, whose indices would take one more vector register when the two groups already need more than ARM64 has.
-	// ReSharper disable once RedundantAssignment
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void Half
 	(

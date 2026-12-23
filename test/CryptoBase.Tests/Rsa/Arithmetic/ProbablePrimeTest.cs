@@ -143,7 +143,6 @@ internal sealed class ProbablePrimeTest
 	// Each search takes candidates of its own; the one after its prime may be drawn while the prime is pending, and is not kept.
 	[Test]
 	[MethodDataSource(nameof(Lengths))]
-	[SuppressMessage("ReSharper", "AccessToModifiedClosure", Justification = "Source reads the candidates and the prime that each turn of the loop sets.")]
 	public async Task FindsOnePrimeAfterAnother(int bits)
 	{
 		(BigInteger[] primes, BigInteger[] composites) = Values[bits];

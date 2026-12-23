@@ -6,7 +6,6 @@ namespace CryptoBase.EllipticCurves.Curve448;
 internal partial struct Field448x4AdvSimd : IField448Lanes<Field448x4AdvSimd>
 {
 	internal Vector128<uint> L0;
-	// ReSharper disable UnassignedField.Compiler
 	internal Vector128<uint> L1;
 	internal Vector128<uint> L2;
 	internal Vector128<uint> L3;
@@ -22,7 +21,6 @@ internal partial struct Field448x4AdvSimd : IField448Lanes<Field448x4AdvSimd>
 	internal Vector128<uint> L13;
 	internal Vector128<uint> L14;
 	internal Vector128<uint> L15;
-	// ReSharper restore UnassignedField.Compiler
 
 	private const int Bits = 28;
 	private const uint Mask = (1u << Bits) - 1;

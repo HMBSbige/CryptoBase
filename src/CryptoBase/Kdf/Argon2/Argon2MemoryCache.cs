@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using static CryptoBase.Internal.ThreadInterrupts;
 using Region = (nint Address, nuint Length, long ReturnedAt);
 
@@ -58,7 +57,6 @@ internal sealed unsafe class Argon2MemoryCache(nuint maxCachedBytes, int trimPer
 	// The memory must already be wiped.
 	// Every region ends up cached or freed even if an allocation throws.
 	// Chaining an evicted region cannot fail, and the timer starts and the array makes room before the returned region joins it.
-	[SuppressMessage("ReSharper", "InconsistentlySynchronizedField", Justification = "_gate is entered through Uninterruptibly instead of a lock statement.")]
 	internal void Return(nint address, nuint length)
 	{
 		if (length > maxCachedBytes)
@@ -137,7 +135,6 @@ internal sealed unsafe class Argon2MemoryCache(nuint maxCachedBytes, int trimPer
 	}
 
 	// The timer calls this on a pool thread, where an exception would end the process, so an interrupt must not cut short its waits.
-	[SuppressMessage("ReSharper", "InconsistentlySynchronizedField", Justification = "_gate is entered through Uninterruptibly instead of a lock statement.")]
 	internal void Trim(bool all)
 	{
 		nint idle = 0;

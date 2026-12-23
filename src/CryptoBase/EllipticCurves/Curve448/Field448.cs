@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using static CryptoBase.EllipticCurves.LimbArithmetic;
 
 namespace CryptoBase.EllipticCurves.Curve448;
@@ -509,7 +508,6 @@ internal struct Field448
 	// The parentheses balance the sums, which the JIT adds in that order.
 	// ARM64 adds them row by row instead, which on x64 would spill the eight sums that the rows keep live.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	[SuppressMessage("ReSharper", "ArrangeRedundantParentheses", Justification = "The parentheses balance the column sums, and the JIT adds in the order they give.")]
 	private static void HalfProduct(ulong a0, ulong a1, ulong a2, ulong a3, ulong b0, ulong b1, ulong b2, ulong b3, out ulong s0, out ulong s1, out ulong s2, out ulong s3, out ulong s4, out ulong s5, out ulong s6, out ulong s7)
 	{
 		if (ArmBase.Arm64.IsSupported)
@@ -549,7 +547,6 @@ internal struct Field448
 
 	// HalfProduct of four limbs by themselves, with the doubled cross products from d_i = 2a_i, row by row on ARM64 as there.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	[SuppressMessage("ReSharper", "ArrangeRedundantParentheses", Justification = "The parentheses balance the column sums, and the JIT adds in the order they give.")]
 	private static void HalfSquare(ulong a0, ulong a1, ulong a2, ulong a3, out ulong s0, out ulong s1, out ulong s2, out ulong s3, out ulong s4, out ulong s5, out ulong s6, out ulong s7)
 	{
 		ulong d0 = a0 << 1;

@@ -47,13 +47,11 @@ internal readonly unsafe struct MontgomeryPairKernelAvx512<TWindow> : IMontgomer
 
 		Debug.Assert(words >= 2 * MinDigitCount && words <= row && result.Length == words && left.Length == words && right.Length == words && scratch.Length >= Rows * row);
 
-		// ReSharper disable UnusedVariable
 		fixed (ulong* resultPointer = &MemoryMarshal.GetReference(result))
 		fixed (ulong* leftPointer = &MemoryMarshal.GetReference(left))
 		fixed (ulong* rightPointer = &MemoryMarshal.GetReference(right))
 		fixed (ulong* moduliPointer = &MemoryMarshal.GetReference(moduli))
 		fixed (ulong* scratchPointer = &MemoryMarshal.GetReference(scratch))
-		// ReSharper restore UnusedVariable
 		{
 			ref ulong x = ref MemoryMarshal.GetReference(left);
 			ref ulong n = ref MemoryMarshal.GetReference(moduli);

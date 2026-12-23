@@ -1,5 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace CryptoBase.Hashes.MD5;
 
 public partial struct MD5Core
@@ -11,7 +9,6 @@ public partial struct MD5Core
 		return Volatile.Read(ref Unsafe.As<byte, uint>(ref Unsafe.Add(ref source, wordIndex * sizeof(uint))));
 	}
 
-	[SuppressMessage("ReSharper", "RedundantAssignment")]
 	private void ProcessBlocksX64(ref byte source, int blockCount)
 	{
 		Debug.Assert(X86Base.X64.IsSupported);

@@ -244,7 +244,6 @@ internal static partial class SM9Lanes<TVector> where TVector : unmanaged, ISM9V
 		Split(in value.A1, ref Unsafe.Add(ref rows, ComponentLength + lane));
 	}
 
-	// ReSharper disable once RedundantAssignment
 	private static void Split(in SM9Fp value, ref ulong rows)
 	{
 		rows = value.L0 & Mask;

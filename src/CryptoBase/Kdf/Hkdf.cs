@@ -115,7 +115,6 @@ public static class Hkdf
 					continue;
 				}
 
-				// ReSharper disable once StackAllocInsideLoop
 				using CryptoBuffer<byte> lastBlock = new(stackalloc byte[hashLength]);
 				hmac.GetMacDestructive(lastBlock.Span);
 				lastBlock.Span.Slice(0, remainingOutput.Length).CopyTo(remainingOutput);

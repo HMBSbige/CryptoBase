@@ -13,7 +13,6 @@ internal struct KeccakBatchSponge<TRate> where TRate : IKeccakRate
 
 	// Room for the widest kernel, in the layout of IKeccakP1600Kernel: word _lanes * i + j is lane i of stream j.
 	// Row i, lane i of every stream, is one vector to the kernel.
-	// ReSharper disable once UnassignedField.Compiler
 	private InlineArray25<InlineArray8<ulong>> _state;
 
 	// The Lanes of the kernel chosen in Reset; lanes from Count up to it are permuted but unused, or hold guests during Permute.

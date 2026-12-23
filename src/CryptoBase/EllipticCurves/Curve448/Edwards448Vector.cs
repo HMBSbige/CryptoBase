@@ -50,7 +50,6 @@ internal static class Edwards448Vector<TField> where TField : unmanaged, IEdward
 	}
 
 	// The value of comb 0 at the top offset, (4x : 4y : 4 : 4xy) by FromNiels, in point and in lanes.
-	// ReSharper disable once RedundantAssignment
 	private static void Start(ReadOnlySpan<ulong> digits, out EdwardsPoint point, ref TField lanes)
 	{
 		const int teeth = TwistedBaseTable.Teeth;

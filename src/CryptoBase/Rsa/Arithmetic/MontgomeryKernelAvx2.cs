@@ -64,11 +64,9 @@ internal readonly unsafe struct MontgomeryKernelAvx2<TWindow> : IMontgomeryKerne
 
 		Debug.Assert(count <= MaxDigitCount && result.Length == count && left.Length == count && right.Length == count && scratch.Length >= GetScratchLength(count));
 
-		// ReSharper disable UnusedVariable
 		fixed (ulong* leftPointer = &MemoryMarshal.GetReference(left))
 		fixed (ulong* rightPointer = &MemoryMarshal.GetReference(right))
 		fixed (ulong* modulusPointer = &MemoryMarshal.GetReference(modulus))
-		// ReSharper restore UnusedVariable
 		{
 			ref ulong x = ref MemoryMarshal.GetReference(left);
 			ref ulong n = ref MemoryMarshal.GetReference(modulus);

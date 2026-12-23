@@ -162,7 +162,6 @@ internal partial struct Field448x4Sse41
 
 	// The columns of lane D of the products times u, two at a time: lane D, the second lane of pair CD, in both lanes times the factors of columns 2g and 2g + 1 and of columns 2g + 8 and 2g + 9, in two rounds of carries in that form, through columns in the scratch;
 	// then column k goes into lane D of limb k.
-	// ReSharper disable once RedundantAssignment
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void MultiplyLaneD(ref Vector128<ulong> products, ref Vector128<ulong> multiplier, ref Field448x4Sse41 state, ref Vector128<ulong> columns)
 	{

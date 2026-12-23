@@ -6,25 +6,6 @@ charset = utf-8
 end_of_line = lf
 insert_final_newline = true
 
-resharper_blank_lines_around_single_line_auto_property = 1
-resharper_blank_lines_before_block_statements = 1
-resharper_braces_redundant = false
-resharper_csharp_alignment_tab_fill_style = use_tabs_only
-resharper_csharp_extra_spaces = leave_all
-resharper_csharp_space_before_trailing_comment = false
-resharper_csharp_wrap_lines = false
-resharper_csharp_wrap_multiple_declaration_style = wrap_if_long
-resharper_for_simple_types = use_explicit_type
-resharper_instance_members_qualify_declared_in =
-resharper_keep_existing_attribute_arrangement = true
-resharper_keep_existing_initializer_arrangement = false
-resharper_max_initializer_elements_on_line = 1
-resharper_place_accessorholder_attribute_on_same_line = false
-resharper_place_expr_property_on_single_line = true
-resharper_place_field_attribute_on_same_line = false
-resharper_wrap_object_and_collection_initializer_style = wrap_if_long
-resharper_xmldoc_indent_text = ZeroIndent
-
 [*.csproj]
 indent_size = 2
 
@@ -230,15 +211,7 @@ dotnet_naming_style.camel_case.capitalization = camel_case
 dotnet_naming_style.underscore_camel_case.required_prefix = _
 dotnet_naming_style.underscore_camel_case.capitalization = camel_case
 
-# 命名由 IDE1006 检查，ReSharper 更严，会误报
-resharper_inconsistent_naming_highlighting = none
-# 与 CA1857 重复
-resharper_constant_expected_highlighting = none
-resharper_static_member_in_generic_type_highlighting = none
-
-# TUnit 的 Assert.That 在 await 时运行委托，那时测试的 using 变量还没释放，这项检查在测试中都是误报
 [test/**.cs]
-resharper_access_to_disposed_closure_highlighting = none
 # 测试要在异步测试方法中调用同步 API 来覆盖同步路径
 dotnet_diagnostic.CA1849.severity = none
 

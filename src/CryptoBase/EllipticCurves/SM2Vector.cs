@@ -656,7 +656,6 @@ internal static class SM2Vector<TField> where TField : unmanaged, ISM2Field29Lan
 	// The other lanes hold sums that the later folds and the result do not read.
 	// other and total are work points, total in scratch 0 to 2, which Add writes after its last reads of them.
 	// Not inlined, so that one copy serves one table and two, and optimized from the first call, as profile-guided inlining of Add would leave the selects calls.
-	// ReSharper disable once RedundantAssignment
 	[MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
 	private static void Fold(int distance, ref SM2JacobianLanes<TField> point, ref SM2JacobianLanes<TField> other, ref SM2JacobianLanes<TField> total, Span<ulong> infinity, Span<ulong> otherInfinity, ref TField scratch)
 	{

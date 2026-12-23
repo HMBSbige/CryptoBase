@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using static CryptoBase.EllipticCurves.LimbArithmetic;
 
 namespace CryptoBase.EllipticCurves.Curve25519;
@@ -110,11 +109,11 @@ internal struct Field25519
 		MultiplyCore(in left, in right, out result, true);
 	}
 
+	// The parentheses balance the sums, which the JIT adds in that order.
 	// Multiply inlined, for formulas that keep the values between their products in registers.
 	// With a = x_i·2^6 and b = y_j·2^7, a·b = x_i·y_j·2^13 splits at bit 51 of x_i·y_j: the high word is x_i·y_j >> 51 and the low word is (x_i·y_j mod 2^51)·2^13.
 	// For limbs below 2^54 the high words are below 2^57, so the columns t_k of the product, each a sum of at most nine halves, stay below 5·2^57 + 2^53, and the folded t_k + 19·t_(k+5) below 97·2^57 < 2^64.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	[SuppressMessage("ReSharper", "ArrangeRedundantParentheses", Justification = "The parentheses balance the column sums, and the JIT adds in the order they give.")]
 	internal static void MultiplyCore(in Field25519 left, in Field25519 right, out Field25519 result, bool outOfLine = false)
 	{
 		// The product inlines only where its high word is one instruction, mulx or umulh.
@@ -174,7 +173,6 @@ internal struct Field25519
 	// Square inlined where MultiplyCore is, and with outOfLine set; as MultiplyCore with right = value, a square takes a_i·b_i, and the doubled cross product 2·x_i·x_j takes b_i·b_j = x_i·x_j·2^14.
 	// The high words of those are below 2^58, and the columns keep the bounds of Multiply.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	[SuppressMessage("ReSharper", "ArrangeRedundantParentheses", Justification = "The parentheses balance the column sums, and the JIT adds in the order they give.")]
 	internal static void SquareCore(in Field25519 value, out Field25519 result, bool outOfLine = false)
 	{
 		if (!outOfLine && !(Bmi2.X64.IsSupported || ArmBase.Arm64.IsSupported))

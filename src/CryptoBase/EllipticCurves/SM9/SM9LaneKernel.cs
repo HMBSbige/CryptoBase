@@ -455,7 +455,6 @@ internal static class SM9LaneKernel<TVector> where TVector : unmanaged, ISM9Vect
 	}
 
 	// value^t for value in the cyclotomic subgroup, by the NAF of t, which is public; inverse is overwritten.
-	// ReSharper disable once RedundantAssignment
 	private static void PowerT(ref SM9Fp12Lanes value, ref SM9Fp12Lanes result, ref SM9Fp12Lanes inverse, ref SM9LaneScratch scratch)
 	{
 		SM9Lanes<TVector>.Conjugate(ulong.MaxValue, ref value, ref inverse);
@@ -477,7 +476,6 @@ internal static class SM9LaneKernel<TVector> where TVector : unmanaged, ISM9Vect
 	}
 
 	// The eight products x·Π_(j≥1) (x^(p^j))^(u_j) of SM9GTPower, u_j bit j − 1 of the index; x may be entry 0 of table, and frobenius is overwritten.
-	// ReSharper disable once RedundantAssignment
 	private static void BuildTable(ref SM9Fp12Lanes x, ref SM9Fp12Lanes table, ref SM9Fp12Lanes frobenius, ref SM9LaneScratch scratch)
 	{
 		table = x;
@@ -496,7 +494,6 @@ internal static class SM9LaneKernel<TVector> where TVector : unmanaged, ISM9Vect
 
 	// The entry of digit, conjugated if the digit is negative.
 	// Every entry is read, so neither the time nor the addresses depend on the digit.
-	// ReSharper disable once RedundantAssignment
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void Select(ref SM9Fp12Lanes table, byte digit, ref SM9Fp12Lanes result)
 	{
