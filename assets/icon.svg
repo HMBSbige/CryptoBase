@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>CryptoBase</title>
+  <defs>
+    <linearGradient id="coral" x2="0" y2="1">
+      <stop stop-color="#ff8265"/>
+      <stop offset="0.49" stop-color="#ff5253"/>
+      <stop offset="0.58" stop-color="#cc2c3b"/>
+      <stop offset="0.77" stop-color="#a81335"/>
+      <stop offset="0.89" stop-color="#fc494a"/>
+      <stop offset="1" stop-color="#ff6953"/>
+    </linearGradient>
+    <linearGradient id="orange" x2="0" y2="1">
+      <stop stop-color="#ff7c30"/>
+      <stop offset="0.15" stop-color="#ff6426"/>
+      <stop offset="0.24" stop-color="#d24013"/>
+      <stop offset="0.42" stop-color="#a1290c"/>
+      <stop offset="0.53" stop-color="#ff7324"/>
+      <stop offset="1" stop-color="#f75a1d"/>
+    </linearGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="8" x2="120">
+      <stop stop-color="#f69214"/>
+      <stop offset="0.14" stop-color="#ff9e0b"/>
+      <stop offset="0.23" stop-color="#de680b"/>
+      <stop offset="0.42" stop-color="#c14b09"/>
+      <stop offset="0.54" stop-color="#fbad10"/>
+      <stop offset="1" stop-color="#f79d08"/>
+    </linearGradient>
+    <linearGradient id="rose">
+      <stop stop-color="#fa306e"/>
+      <stop offset="0.49" stop-color="#e21660"/>
+      <stop offset="0.58" stop-color="#ba1350"/>
+      <stop offset="0.77" stop-color="#991343"/>
+      <stop offset="0.89" stop-color="#e92162"/>
+      <stop offset="1" stop-color="#fc376d"/>
+    </linearGradient>
+  </defs>
+  <g transform="matrix(1 0 -.2 1 12.8 0)">
+    <rect x="8" y="32" width="112" height="24" rx="12" fill="url(#gold)"/>
+    <rect x="32" y="6" width="24" height="116" rx="12" fill="url(#coral)"/>
+    <rect x="8" y="72" width="112" height="24" rx="12" fill="url(#rose)"/>
+    <rect x="72" y="6" width="24" height="116" rx="12" fill="url(#orange)"/>
+    <path d="M69 32h30v24H69z" fill="url(#gold)"/>
+  </g>
+</svg>
