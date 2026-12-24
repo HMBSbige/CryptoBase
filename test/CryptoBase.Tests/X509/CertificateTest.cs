@@ -255,6 +255,18 @@ internal sealed class CertificateTest
 		}
 	}
 
+	[Test]
+	public async Task TheWidestValidityPeriodStartsAtTheEarliestTime()
+	{
+		Certificate certificate = Certificate.Decode(new CertificateParts { Validity = Sequence(EarliestTime, [0x18, 0x0F, .. "99991231235959Z"u8]) }.Encode());
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(certificate.NotBefore).IsEqualTo(DateTimeOffset.MinValue);
+			await Assert.That(certificate.NotAfter).IsEqualTo(new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero));
+		}
+	}
+
 	public static IEnumerable<Func<(string Case, byte[] Encoding)>> MalformedCases()
 	{
 		CertificateParts parts = new();
@@ -280,6 +292,8 @@ internal sealed class CertificateTest
 		yield return () => ("UTCTime without seconds", (parts with { Validity = Sequence([0x17, 0x0B, .. "4901010000Z"u8], Time(Now)) }).Encode());
 		yield return () => ("UTCTime with an offset", (parts with { Validity = Sequence([0x17, 0x11, .. "491231235959+0000"u8], Time(Now)) }).Encode());
 		yield return () => ("GeneralizedTime with fractional seconds", (parts with { Validity = Sequence(Time(Now), [0x18, 0x11, .. "20500101000000.5Z"u8]) }).Encode());
+		yield return () => ("notBefore a second after the earliest time", (parts with { Validity = Sequence([0x18, 0x0F, .. "00000101000001Z"u8], Time(Now)) }).Encode());
+		yield return () => ("notAfter at the earliest time", (parts with { Validity = Sequence(EarliestTime, EarliestTime) }).Encode());
 		yield return () => ("time of another type", (parts with { Validity = Sequence([0x02, 0x01, 0x01], Time(Now)) }).Encode());
 		yield return () => ("validity with three times", (parts with { Validity = Sequence(Time(Now), Time(Now), Time(Now)) }).Encode());
 		yield return () => ("subjectPublicKey with unused bits", (parts with { SubjectPublicKeyInfo = Sequence(EcdsaTestUtils.AlgorithmIdentifier("1.2.840.10045.3.1.7"), [0x03, 0x02, 0x01, 0x80]) }).Encode());

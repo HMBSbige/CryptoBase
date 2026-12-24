@@ -289,10 +289,11 @@ public class OcspTest
 		SingleEntry unknownTag = new() { CertificateId = certificateId, Status = [0x83, 0x00] };
 		SingleEntry badReason = new() { CertificateId = certificateId, Status = Revoked(Now, 7) };
 		SingleEntry utcThisUpdate = new() { CertificateId = certificateId, ThisUpdate = Time(Now) };
+		SingleEntry thisUpdateInTheYear0000 = new() { CertificateId = certificateId, ThisUpdate = EarliestTime };
 
 		using (Assert.Multiple())
 		{
-			foreach (SingleEntry single in (SingleEntry[])[unknownTag, badReason, utcThisUpdate])
+			foreach (SingleEntry single in (SingleEntry[])[unknownTag, badReason, utcThisUpdate, thisUpdateInTheYear0000])
 			{
 				await Assert.That(() => OcspResponse.Decode(new Basic { ResponderId = responderId, Responses = [single.Encode()] }.Encode(key))).Throws<ArgumentException>();
 			}

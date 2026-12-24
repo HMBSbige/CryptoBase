@@ -118,6 +118,9 @@ internal static class X509TestUtils
 		return writer.Encode();
 	}
 
+	// The GeneralizedTime 00000101000000Z, the earliest that there is, in a year that DateTimeOffset and so Time do not have.
+	public static byte[] EarliestTime => [0x18, 0x0F, .. "00000101000000Z"u8];
+
 	public static byte[] Extension(string oid, byte[] value, byte[]? critical = null)
 	{
 		return Sequence(Oid(oid), critical ?? [], Tlv(0x04, value));

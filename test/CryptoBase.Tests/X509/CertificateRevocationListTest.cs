@@ -337,6 +337,24 @@ public class CertificateRevocationListTest
 		}
 	}
 
+	// DateTimeOffset has no year 0000, and only the notBefore of a certificate may be the earliest time of it.
+	[Test]
+	public async Task NoTimeMayBeInTheYear0000()
+	{
+		byte[] thisUpdate = Signed(Minimal() with { ThisUpdate = EarliestTime });
+		byte[] nextUpdate = Signed(Minimal() with { NextUpdate = EarliestTime });
+		byte[] revocationDate = Signed(Minimal([Sequence(Tlv(0x02, [0x01]), EarliestTime)]));
+		byte[] invalidityDate = Signed(Minimal([Entry([0x01], null, Extension(InvalidityDateOid, EarliestTime))]));
+
+		using (Assert.Multiple())
+		{
+			foreach (byte[] invalid in (byte[][])[thisUpdate, nextUpdate, revocationDate, invalidityDate])
+			{
+				await Assert.That(() => CertificateRevocationList.Decode(invalid)).Throws<ArgumentException>();
+			}
+		}
+	}
+
 	[Test]
 	public async Task ExtensionsDecodeOnFirstUse()
 	{

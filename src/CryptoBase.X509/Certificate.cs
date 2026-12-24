@@ -67,7 +67,7 @@ public sealed class Certificate
 
 		Issuer = X509Name.Read(ref tbs);
 		DerReader validity = tbs.ReadSequence();
-		NotBefore = X509Time.Read(ref validity);
+		NotBefore = ReadNotBefore(ref validity);
 		NotAfter = X509Time.Read(ref validity);
 		validity.ThrowIfNotEmpty();
 		Subject = X509Name.Read(ref tbs);
@@ -136,6 +136,7 @@ public sealed class Certificate
 	/// <summary>
 	/// Gets the start of the validity period, in UTC.
 	/// </summary>
+	/// <remarks>It is <see cref="DateTimeOffset.MinValue" /> for 00000101000000Z, the earliest time that a certificate can have; one with any other time in the year 0000 does not decode.</remarks>
 	public DateTimeOffset NotBefore { get; }
 
 	/// <summary>
@@ -487,6 +488,18 @@ public sealed class Certificate
 		{
 			throw new ArgumentException("The certificate is invalid.", parameterName, e);
 		}
+	}
+
+	// The notBefore, which X509Time reads but for the GeneralizedTime 00000101000000Z, as DateTimeOffset has no year 0000.
+	private static DateTimeOffset ReadNotBefore(ref DerReader validity)
+	{
+		if (!validity.GetRemaining().Span.StartsWith("\u0018\u000F00000101000000Z"u8))
+		{
+			return X509Time.Read(ref validity);
+		}
+
+		validity.ReadEncodedValue();
+		return DateTimeOffset.MinValue;
 	}
 
 	// Checks that each extnID appears at most once and that a key usage extension decodes, as strict DER only with derKeyUsage.
