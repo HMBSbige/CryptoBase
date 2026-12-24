@@ -26,6 +26,7 @@ defaults:
 
 jobs:
   check_format:
+    if: &run_ci ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'renovate/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -54,6 +55,7 @@ jobs:
         run: bash .github/test.sh shards
 
   test:
+    if: *run_ci
     name: test (${{ matrix.os }}${{ matrix.part && format(', part {0}', matrix.part) }}${{ matrix.tfm && format(', {0}', matrix.tfm) }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -104,6 +106,7 @@ jobs:
         run: artifacts/publish/aot/CryptoBase.Tests --minimum-expected-tests 1
 
   debug:
+    if: *run_ci
     name: debug (${{ matrix.os }}, ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -129,6 +132,7 @@ jobs:
 
   # Linux x64 runners differ in CPU, and only some have every instruction set that the AVX-512 paths take. These jobs each try for one, and run the tests natively if they get one; avx512_sde runs them under Intel SDE, sharded since emulation is slow, if none does.
   avx512:
+    if: *run_ci
     name: avx512 (try ${{ matrix.try }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -169,7 +173,7 @@ jobs:
   avx512_sde:
     name: avx512 sde (${{ matrix.disable && format('no {0}, ', matrix.disable) }}${{ matrix.shard }})
     needs: avx512
-    if: ${{ !cancelled() && !needs.avx512.outputs.native }}
+    if: ${{ !cancelled() && needs.avx512.result != 'skipped' && !needs.avx512.outputs.native }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
