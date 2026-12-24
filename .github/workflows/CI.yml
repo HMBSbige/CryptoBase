@@ -98,11 +98,11 @@ jobs:
         run: bash .github/test.sh tiered
 
       - name: Publish (Native AOT)
-        if: matrix.part != 2 && !matrix.tfm
+        if: matrix.part != 2
         run: bash .github/test.sh publish
 
       - name: Test (Native AOT)
-        if: matrix.part != 2 && !matrix.tfm
+        if: matrix.part != 2
         run: artifacts/publish/aot/CryptoBase.Tests --minimum-expected-tests 1
 
   debug:
