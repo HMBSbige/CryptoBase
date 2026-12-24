@@ -13,6 +13,7 @@ public class ThreadInterruptsTest
 	[MatrixDataSource]
 	public async Task InterruptedWaitThrowsHoldingTheLock([Matrix] bool pulsed)
 	{
+		TestUtils.SkipUnlessThreadInterruptSupported();
 		object gate = new();
 		bool waiting = false;
 		bool? heldWhenThrown = null;
@@ -82,6 +83,7 @@ public class ThreadInterruptsTest
 	[Test]
 	public async Task PulseReachesTheThreadAfterAnInterruptedWait()
 	{
+		TestUtils.SkipUnlessThreadInterruptSupported();
 		object gate = new();
 		bool done = false;
 		int waits = 0;

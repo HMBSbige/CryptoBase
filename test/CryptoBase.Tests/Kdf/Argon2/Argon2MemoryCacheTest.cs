@@ -80,6 +80,7 @@ public class Argon2MemoryCacheTest
 	[Test]
 	public async Task ReturnKeepsTheRegionDespiteAnInterrupt()
 	{
+		SkipUnlessThreadInterruptSupported();
 		Argon2MemoryCache cache = new(1 << 20, TrimPeriodMilliseconds);
 		Lock gate = Gate(cache);
 		Exception? failure = null;

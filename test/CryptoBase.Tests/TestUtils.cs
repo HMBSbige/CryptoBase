@@ -48,6 +48,11 @@ public static class TestUtils
 		destination.Fill(DestinationSentinel);
 	}
 
+	public static void SkipUnlessThreadInterruptSupported(bool required = true)
+	{
+		Skip.When(required && OperatingSystem.IsWindows() && !RuntimeFeature.IsDynamicCodeSupported && Environment.Version.Major == 10, "Thread.Interrupt is not supported on Windows with .NET 10 Native AOT.");
+	}
+
 	public static bool ConsumePendingInterrupt()
 	{
 		try

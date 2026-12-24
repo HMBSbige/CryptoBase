@@ -292,6 +292,7 @@ public class Blake3ParallelTest
 	[NotInParallel]
 	public async Task PendingInterruptSurvivesParallelHashing()
 	{
+		SkipUnlessThreadInterruptSupported();
 		byte[] source = CreateDeterministicSource(4 * 1048576 + 1);
 		byte[] expected = Blake3TestUtils.HashData(Blake3Mode.Hash, source, OutputLength);
 		byte[] oneShot = new byte[OutputLength];
@@ -341,6 +342,7 @@ public class Blake3ParallelTest
 	[Arguments(true)]
 	public async Task InterruptedCallerWaitsForHelpers(bool whileBlocked)
 	{
+		SkipUnlessThreadInterruptSupported();
 		HeldJob job = new();
 		Exception? callerFailure = null;
 		Exception? helperFailure = null;
@@ -410,6 +412,7 @@ public class Blake3ParallelTest
 	[Test]
 	public async Task HelperWithPendingInterruptWakesBlockedCaller()
 	{
+		SkipUnlessThreadInterruptSupported();
 		HeldJob job = new();
 		Exception? callerFailure = null;
 		Exception? helperFailure = null;

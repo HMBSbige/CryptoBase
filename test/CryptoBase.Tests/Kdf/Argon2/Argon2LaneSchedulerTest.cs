@@ -12,11 +12,13 @@ public class Argon2LaneSchedulerTest
 	private const int HelperThreadCount = LaneCount - 1;
 	private const int PhaseCount = 8;
 	private const int TimeoutMilliseconds = 10_000;
+	private const int HoldMilliseconds = 100;
 
 	[Test]
 	[MatrixDataSource]
 	public async Task EachPhaseProcessesEveryLaneOnceBeforeTheNextStarts([Matrix] bool interruptHelpers)
 	{
+		SkipUnlessThreadInterruptSupported(interruptHelpers);
 		RecordingScheduler scheduler = new(interruptHelpers);
 		scheduler.Run();
 		bool helpersLeft = scheduler.JoinHelperThreads();
@@ -36,6 +38,7 @@ public class Argon2LaneSchedulerTest
 	[MatrixDataSource]
 	public async Task FailureWaitsForHelpersToLeaveTheirLanes([Matrix] bool interrupt)
 	{
+		SkipUnlessThreadInterruptSupported(interrupt);
 		using FailingScheduler scheduler = new(interrupt);
 		Exception? failure = null;
 		int activeLanes = -1;
@@ -67,8 +70,9 @@ public class Argon2LaneSchedulerTest
 
 		try
 		{
-			bool waitingOrStopped = SpinWait.SpinUntil(() => !thread.IsAlive || scheduler.Stopping && thread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin), TimeoutMilliseconds);
-			waitedForHelpers = waitingOrStopped && thread.IsAlive;
+			// StopHelpers spins, which need not put the caller in WaitSleepJoin.
+			bool stopping = SpinWait.SpinUntil(() => scheduler.Stopping || !thread.IsAlive, TimeoutMilliseconds);
+			waitedForHelpers = stopping && !thread.Join(HoldMilliseconds);
 			lanesWhileWaiting = scheduler.ActiveLanes;
 		}
 		finally
