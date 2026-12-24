@@ -26,7 +26,7 @@ public class CertificateDecodeBenchmark
 		request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension(["http://ocsp.example.org/"], ["http://certs.example.org/ca.cer"]));
 		request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(["http://crl.example.org/ca.crl"]));
 
-		using X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+		using X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(1));
 		_encoded = certificate.RawData;
 	}
 

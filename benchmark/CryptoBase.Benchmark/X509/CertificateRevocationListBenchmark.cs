@@ -56,7 +56,7 @@ public class CertificateRevocationListBenchmark
 	private static byte[] Encode(byte[][] serialNumbers)
 	{
 		AsnWriter writer = new(AsnEncodingRules.DER);
-		DateTimeOffset now = DateTimeOffset.UtcNow;
+		DateTimeOffset thisUpdate = DateTimeOffset.UnixEpoch;
 
 		using (writer.PushSequence())
 		{
@@ -69,8 +69,8 @@ public class CertificateRevocationListBenchmark
 				{
 				}
 
-				writer.WriteUtcTime(now);
-				writer.WriteUtcTime(now.AddDays(7));
+				writer.WriteUtcTime(thisUpdate);
+				writer.WriteUtcTime(thisUpdate.AddDays(7));
 
 				using (writer.PushSequence())
 				{
@@ -79,7 +79,7 @@ public class CertificateRevocationListBenchmark
 						using (writer.PushSequence())
 						{
 							writer.WriteIntegerUnsigned(serialNumbers[i]);
-							writer.WriteUtcTime(now.AddSeconds(-i));
+							writer.WriteUtcTime(thisUpdate.AddSeconds(-i));
 
 							if ((i & 1) is 0)
 							{
