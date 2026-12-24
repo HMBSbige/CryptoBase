@@ -244,7 +244,7 @@ internal sealed class CertificateTest
 		DateTimeOffset first = new(1950, 1, 1, 0, 0, 0, TimeSpan.Zero);
 		DateTimeOffset later = new(2050, 1, 1, 0, 0, 0, TimeSpan.Zero);
 		Certificate utc = Certificate.Decode((parts with { Validity = Sequence(Time(first), Time(last)) }).Encode());
-		Certificate generalized = Certificate.Decode((parts with { Validity = Sequence(Time(last, generalized: true), Time(later, generalized: true)) }).Encode());
+		Certificate generalized = Certificate.Decode((parts with { Validity = Sequence(Time(last, generalized: true), Time(later)) }).Encode());
 
 		using (Assert.Multiple())
 		{

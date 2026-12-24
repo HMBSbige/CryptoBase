@@ -265,7 +265,7 @@ public class OcspTest
 		byte[] notBasic = Successful(BasicOid, Sequence());
 		byte[] version = (basic with { Version = [0x02, 0x01, 0x00] }).Encode(key);
 		byte[] trailing = [.. basic.Encode(key), 0x00];
-		byte[] badTime = (basic with { ProducedAt = Time(Now) }).Encode(key);
+		byte[] badTime = (basic with { ProducedAt = Time(VectorTime) }).Encode(key);
 		byte[] emptyExtensions = (basic with { Extensions = [] }).Encode(key);
 		byte[] repeatedExtensions = (basic with { Extensions = [Nonce([0x01]), Nonce([0x02])] }).Encode(key);
 		byte[] signatureWithUnusedBits = Successful(BasicOid, Sequence(basic.ResponseData(), EcdsaSha256, Tlv(0x03, [0x01, 0x02])));
@@ -288,7 +288,7 @@ public class OcspTest
 		byte[] responderId = ResponderByName(Name("CN=Responder"));
 		SingleEntry unknownTag = new() { CertificateId = certificateId, Status = [0x83, 0x00] };
 		SingleEntry badReason = new() { CertificateId = certificateId, Status = Revoked(Now, 7) };
-		SingleEntry utcThisUpdate = new() { CertificateId = certificateId, ThisUpdate = Time(Now) };
+		SingleEntry utcThisUpdate = new() { CertificateId = certificateId, ThisUpdate = Time(VectorTime) };
 		SingleEntry thisUpdateInTheYear0000 = new() { CertificateId = certificateId, ThisUpdate = EarliestTime };
 
 		using (Assert.Multiple())

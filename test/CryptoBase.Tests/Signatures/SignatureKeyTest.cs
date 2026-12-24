@@ -448,7 +448,7 @@ internal sealed class SignatureKeyTest
 		MLDsa.MLDsaTestUtils.SkipUnlessSupported();
 
 		using BclMLDsa platform = BclMLDsa.GenerateKey(MLDsa.MLDsaTestUtils.BclAlgorithm<T>());
-		using X509Certificate2 created = new CertificateRequest("CN=Test", platform).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+		using X509Certificate2 created = SelfSigned(new CertificateRequest("CN=Test", platform));
 		using X509Certificate2 certificate = LoadPkcs12(created, exportable: true);
 
 		await Assert.That(SignatureKey.TryImportPrivateKey(certificate, out ISignatureKey? imported)).IsTrue();
@@ -471,7 +471,7 @@ internal sealed class SignatureKeyTest
 		MLDsa.MLDsaTestUtils.SkipUnlessSupported();
 
 		using BclMLDsa key = BclMLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
-		using X509Certificate2 certificate = new CertificateRequest("CN=ML-DSA", key).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+		using X509Certificate2 certificate = SelfSigned(new CertificateRequest("CN=ML-DSA", key));
 
 		await Assert.That(() => SignatureKey.TryImportPrivateKey(certificate, out _)).ThrowsExactly<NotSupportedException>();
 	}
@@ -479,12 +479,17 @@ internal sealed class SignatureKeyTest
 
 	private static X509Certificate2 SelfSigned(ECDsa key)
 	{
-		return new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+		return SelfSigned(new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256));
 	}
 
 	private static X509Certificate2 SelfSigned(RSA key)
 	{
-		return new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+		return SelfSigned(new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+	}
+
+	private static X509Certificate2 SelfSigned(CertificateRequest request)
+	{
+		return request.CreateSelfSigned(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddDays(1));
 	}
 
 	// A self-signed certificate with key as its private key, from a PKCS #12 file as a server loads one; macOS has no ephemeral key sets.

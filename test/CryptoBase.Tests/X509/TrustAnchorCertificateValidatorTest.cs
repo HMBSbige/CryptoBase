@@ -1610,7 +1610,7 @@ public class TrustAnchorCertificateValidatorTest
 		Certificate leaf = root.IssueLeaf();
 		using TrustAnchorCertificateValidator validator = new([root.Certificate], SignatureKey.ImportSubjectPublicKeyInfo);
 
-		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication) { Deadline = DateTimeOffset.UtcNow.AddDays(-1) });
+		CertificateValidationResult result = await validator.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication) { Deadline = Now.AddDays(-1), TimeProvider = new FixedTimeProvider(Now) });
 
 		await AssertValid(result, leaf, root.Certificate);
 	}
@@ -1629,7 +1629,7 @@ public class TrustAnchorCertificateValidatorTest
 	internal static async Task<CertificateValidationResult> Validate(IEnumerable<Certificate> anchors, Certificate[] presented, CertificateUsage usage = CertificateUsage.ServerAuthentication, string? hostName = null, string? emailAddress = null, int maxPathLength = 8, DateTimeOffset? time = null, KeyLog? log = null, Func<ReadOnlySpan<byte>, ISignatureKey>? importPublicKey = null, CertificateAlgorithmPolicy? algorithmPolicy = null)
 	{
 		using TrustAnchorCertificateValidator validator = new(anchors, importPublicKey ?? (log is null ? SignatureKey.ImportSubjectPublicKeyInfo : log.Import)) { MaxPathLength = maxPathLength, AlgorithmPolicy = algorithmPolicy ?? CertificateAlgorithmPolicy.Default };
-		return await validator.ValidateAsync(new CertificateValidationContext(presented, usage) { HostName = hostName, EmailAddress = emailAddress, TimeProvider = time is { } at ? new FixedTimeProvider(at) : TimeProvider.System });
+		return await validator.ValidateAsync(new CertificateValidationContext(presented, usage) { HostName = hostName, EmailAddress = emailAddress, TimeProvider = new FixedTimeProvider(time ?? Now) });
 	}
 
 	internal static async Task AssertValid(CertificateValidationResult result, params Certificate[] path)

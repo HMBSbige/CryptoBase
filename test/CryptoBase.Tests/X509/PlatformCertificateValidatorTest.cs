@@ -353,7 +353,7 @@ public class PlatformCertificateValidatorTest
 	{
 		using TestPki pki = scenario switch
 		{
-			"expired intermediate" => new TestPki(intermediateNotAfter: Now.AddDays(-1)),
+			"expired intermediate" => new TestPki(intermediateNotAfter: DateTimeOffset.UnixEpoch),
 			"intermediate that is not a CA" => new TestPki(intermediateIsCa: false),
 			"name outside the permitted subtree" => new TestPki(configureIntermediate: static request => request.CertificateExtensions.Add(NameConstraints("example.com"))),
 			"name in an excluded subtree" => new TestPki(configureIntermediate: static request => request.CertificateExtensions.Add(NameConstraints("example.com", excluded: true))),

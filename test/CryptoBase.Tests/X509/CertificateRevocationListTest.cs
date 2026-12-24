@@ -286,7 +286,7 @@ public class CertificateRevocationListTest
 	{
 		byte[] reasonNotEnumerated = Signed(Minimal([Entry([0x01], null, Extension(ReasonCodeOid, [0x02, 0x01, 0x01]))]));
 		byte[] reasonWithExtra = Signed(Minimal([Entry([0x01], null, Extension(ReasonCodeOid, [0x0A, 0x01, 0x01, 0x00]))]));
-		byte[] invalidityUtc = Signed(Minimal([Entry([0x01], null, Extension(InvalidityDateOid, Time(Now)))]));
+		byte[] invalidityUtc = Signed(Minimal([Entry([0x01], null, Extension(InvalidityDateOid, Time(DateTimeOffset.UnixEpoch)))]));
 		byte[] invalidityFraction = Signed(Minimal([Entry([0x01], null, Extension(InvalidityDateOid, Tlv(0x18, "20260101000000.5Z"u8.ToArray())))]));
 
 		using (Assert.Multiple())
@@ -326,7 +326,7 @@ public class CertificateRevocationListTest
 	{
 		DateTimeOffset thisUpdate = new(2050, 1, 2, 3, 4, 5, TimeSpan.Zero);
 		DateTimeOffset nextUpdate = new(2051, 1, 2, 3, 4, 5, TimeSpan.Zero);
-		byte[] encoded = Signed(Minimal() with { ThisUpdate = Time(thisUpdate, generalized: true), NextUpdate = Time(nextUpdate, generalized: true) });
+		byte[] encoded = Signed(Minimal() with { ThisUpdate = Time(thisUpdate), NextUpdate = Time(nextUpdate) });
 
 		CertificateRevocationList crl = CertificateRevocationList.Decode(encoded);
 

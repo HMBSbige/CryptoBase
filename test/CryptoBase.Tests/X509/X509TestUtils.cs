@@ -88,7 +88,13 @@ internal static class X509TestUtils
 	// Trust in root alone, without revocation checks or certificate downloads.
 	public static X509ChainPolicy TrustOnly(X509Certificate2 root)
 	{
-		X509ChainPolicy policy = new() { TrustMode = X509ChainTrustMode.CustomRootTrust, RevocationMode = X509RevocationMode.NoCheck, DisableCertificateDownloads = true };
+		X509ChainPolicy policy = new()
+		{
+			TrustMode = X509ChainTrustMode.CustomRootTrust,
+			RevocationMode = X509RevocationMode.NoCheck,
+			DisableCertificateDownloads = true,
+			VerificationTime = Now.UtcDateTime
+		};
 		policy.CustomTrustStore.Add(root);
 		return policy;
 	}
@@ -112,7 +118,7 @@ internal static class X509TestUtils
 		}
 		else
 		{
-			writer.WriteUtcTime(value, 2049);
+			X509Time.Write(writer, X509Time.TruncateToSeconds(value));
 		}
 
 		return writer.Encode();

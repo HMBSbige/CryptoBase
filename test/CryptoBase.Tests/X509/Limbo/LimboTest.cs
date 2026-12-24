@@ -236,7 +236,7 @@ public class LimboTest
 		CertificateValidationContext context = new([peer, .. intermediates], usage)
 		{
 			HostName = usage is CertificateUsage.ServerAuthentication ? testcase.ExpectedPeerName?.Value : null,
-			TimeProvider = new FixedTimeProvider(testcase.ValidationTime ?? DateTimeOffset.UtcNow)
+			TimeProvider = new FixedTimeProvider(testcase.ValidationTime ?? new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))
 		};
 
 		CertificateValidationResult result = await validator.ValidateAsync(context);
