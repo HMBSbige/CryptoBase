@@ -105,6 +105,10 @@ jobs:
         if: matrix.part != 2
         run: artifacts/publish/aot/CryptoBase.Tests --minimum-expected-tests 1
 
+      - name: Test (Debug)
+        if: runner.os == 'macOS'
+        run: bash .github/test.sh debug
+
   debug:
     if: *run_ci
     name: debug (${{ matrix.os }}, ${{ matrix.shard }})
@@ -113,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-26.04-arm, windows-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-26.04-arm, windows-latest]
         # Two halves that take about as long.
         shard: [ec, 'hashes,ciphers,rest']
 
