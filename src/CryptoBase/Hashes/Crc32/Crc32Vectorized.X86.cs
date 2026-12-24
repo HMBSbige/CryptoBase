@@ -335,8 +335,8 @@ internal static partial class Crc32Vectorized
 		Vector128<byte> sequence = Vector128.Create((byte)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
 		Vector128<byte> shiftLeft = sequence + Vector128.Create((byte)(length - Vector128<byte>.Count));
 		Vector128<byte> shiftRight = shiftLeft ^ Vector128.Create((byte)0x80);
-		Vector128<ulong> overflow = Vector128.ShuffleNative(state.AsByte(), shiftLeft).AsUInt64();
-		Vector128<ulong> shiftedState = Vector128.ShuffleNative(state.AsByte(), shiftRight).AsUInt64();
+		Vector128<ulong> overflow = Ssse3.Shuffle(state.AsByte(), shiftLeft).AsUInt64();
+		Vector128<ulong> shiftedState = Ssse3.Shuffle(state.AsByte(), shiftRight).AsUInt64();
 
 		ref byte tailStart = ref Unsafe.Add(ref source, length - Vector128<byte>.Count);
 		Vector128<byte> tail = Load(ref tailStart, 0).AsByte();
