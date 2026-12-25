@@ -6,9 +6,10 @@
 
 | Package | Contents |
 | --- | --- |
-| `CryptoBase` | Algorithms and implementations; includes `CryptoBase.Abstractions`. |
-| `CryptoBase.Abstractions` | Interfaces only, for libraries that take an algorithm as a type argument. |
-| `CryptoBase.IO` | Stream and file helpers; depends only on `CryptoBase.Abstractions`, so add `CryptoBase` for the algorithms. |
+| `CryptoBase` | All algorithms. |
+| `CryptoBase.Hashes` | Hashes, XOFs and CRCs only. |
+| `CryptoBase.Abstractions` | Algorithm interfaces and `SignatureAlgorithm`. |
+| `CryptoBase.IO` | Stream and file helpers. |
 | `CryptoBase.X509` | Certificates and path validation. |
 
 ```shell

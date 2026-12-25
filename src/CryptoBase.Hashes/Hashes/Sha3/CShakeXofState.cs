@@ -36,7 +36,7 @@ internal struct CShakeXofState<TRate> where TRate : IKeccakRate
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void Append(ReadOnlySpan<byte> source)
 	{
-		ThrowHelper.ThrowIfXofReading(_sponge.IsSqueezing);
+		XofGuard.ThrowIfReading(_sponge.IsSqueezing);
 		_sponge.Absorb(source);
 	}
 
@@ -57,7 +57,7 @@ internal struct CShakeXofState<TRate> where TRate : IKeccakRate
 
 	internal readonly void GetCurrentHash(Span<byte> destination)
 	{
-		ThrowHelper.ThrowIfXofReading(_sponge.IsSqueezing);
+		XofGuard.ThrowIfReading(_sponge.IsSqueezing);
 
 		if (!destination.IsEmpty)
 		{
@@ -67,7 +67,7 @@ internal struct CShakeXofState<TRate> where TRate : IKeccakRate
 
 	internal void GetHashAndReset(Span<byte> destination)
 	{
-		ThrowHelper.ThrowIfXofReading(_sponge.IsSqueezing);
+		XofGuard.ThrowIfReading(_sponge.IsSqueezing);
 
 		if (!destination.IsEmpty)
 		{

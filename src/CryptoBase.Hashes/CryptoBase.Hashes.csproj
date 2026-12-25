@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="../Package.props" />
+
+  <PropertyGroup>
+    <RootNamespace>CryptoBase</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>true</IsPackable>
+    <Description>Hash functions, extendable-output functions and checksums for CryptoBase.</Description>
+    <PackageTags>$(PackageTags);hash;xof;simd;blake2b;blake3;sha2;sha3;shake;cshake;sm3;crc32</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CryptoBase" />
+    <InternalsVisibleTo Include="CryptoBase.Benchmark" />
+    <InternalsVisibleTo Include="CryptoBase.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\PlatformGuard.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CryptoBase.Abstractions\CryptoBase.Abstractions.csproj" />
+    <ProjectReference Include="..\CryptoBase.Internal\CryptoBase.Internal.csproj" />
+  </ItemGroup>
+
+</Project>

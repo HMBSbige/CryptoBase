@@ -3,6 +3,7 @@ Package | NuGet
 -|-
 CryptoBase | [![NuGet.org](https://img.shields.io/nuget/v/CryptoBase.svg?logo=nuget)](https://www.nuget.org/packages/CryptoBase/)
 CryptoBase.Abstractions | [![NuGet.org](https://img.shields.io/nuget/v/CryptoBase.Abstractions.svg?logo=nuget)](https://www.nuget.org/packages/CryptoBase.Abstractions/)
+CryptoBase.Hashes | [![NuGet.org](https://img.shields.io/nuget/v/CryptoBase.Hashes.svg?logo=nuget)](https://www.nuget.org/packages/CryptoBase.Hashes/)
 CryptoBase.IO | [![NuGet.org](https://img.shields.io/nuget/v/CryptoBase.IO.svg?logo=nuget)](https://www.nuget.org/packages/CryptoBase.IO/)
 CryptoBase.X509 | [![NuGet.org](https://img.shields.io/nuget/v/CryptoBase.X509.svg?logo=nuget)](https://www.nuget.org/packages/CryptoBase.X509/)
 CryptoBase.SpeedTest | [![NuGet.org](https://img.shields.io/nuget/v/CryptoBase.SpeedTest.svg?logo=nuget)](https://www.nuget.org/packages/CryptoBase.SpeedTest/)

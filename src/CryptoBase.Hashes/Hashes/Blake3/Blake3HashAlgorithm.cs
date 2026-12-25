@@ -227,7 +227,7 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 	public void Append(ReadOnlySpan<byte> source)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		ThrowHelper.ThrowIfXofReading(_reading);
+		XofGuard.ThrowIfReading(_reading);
 
 		if (_chunkMode)
 		{
@@ -256,7 +256,7 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		ThreadPoolHelper.ThrowIfInvalidParallelism(maxDegreeOfParallelism);
-		ThrowHelper.ThrowIfXofReading(_reading);
+		XofGuard.ThrowIfReading(_reading);
 
 		AppendCore(source, maxDegreeOfParallelism, budget);
 	}
@@ -271,7 +271,7 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 	public void GetCurrentHash(Span<byte> destination)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		ThrowHelper.ThrowIfXofReading(_reading);
+		XofGuard.ThrowIfReading(_reading);
 
 		if (!destination.IsEmpty)
 		{
@@ -358,7 +358,7 @@ public sealed class Blake3HashAlgorithm : IHashAlgorithm<Blake3HashAlgorithm>, I
 	public void GetHashAndReset(Span<byte> destination)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		ThrowHelper.ThrowIfXofReading(_reading);
+		XofGuard.ThrowIfReading(_reading);
 
 		if (destination.IsEmpty)
 		{

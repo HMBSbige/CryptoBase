@@ -29,7 +29,7 @@ public sealed class Xof<TCore> : IXof<Xof<TCore>> where TCore : unmanaged, IXofC
 	public void Append(ReadOnlySpan<byte> source)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		ThrowHelper.ThrowIfXofReading(_reading);
+		XofGuard.ThrowIfReading(_reading);
 		_state.Append(source);
 	}
 
@@ -52,7 +52,7 @@ public sealed class Xof<TCore> : IXof<Xof<TCore>> where TCore : unmanaged, IXofC
 	public void GetCurrentHash(Span<byte> destination)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		ThrowHelper.ThrowIfXofReading(_reading);
+		XofGuard.ThrowIfReading(_reading);
 
 		if (!destination.IsEmpty)
 		{
@@ -66,7 +66,7 @@ public sealed class Xof<TCore> : IXof<Xof<TCore>> where TCore : unmanaged, IXofC
 	public void GetHashAndReset(Span<byte> destination)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		ThrowHelper.ThrowIfXofReading(_reading);
+		XofGuard.ThrowIfReading(_reading);
 
 		if (!destination.IsEmpty)
 		{

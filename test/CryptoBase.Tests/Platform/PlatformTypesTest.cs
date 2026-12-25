@@ -1,4 +1,3 @@
-using CryptoBase.Platform;
 using System.Reflection;
 using static CryptoBase.Tests.TestUtils;
 
@@ -12,7 +11,7 @@ public class PlatformTypesTest
 	public async Task EveryPlatformTypeSaysWhereItIsPreferred()
 	{
 		SkipUnlessJit();
-		Type[] types = typeof(PlatformSha256).Assembly.GetTypes()
+		Type[] types = LibraryAssemblies.AllTypes
 			.Where(static type => type is { IsPublic: true, Namespace: "CryptoBase.Platform" })
 			.OrderBy(static type => type.FullName, StringComparer.Ordinal)
 			.ToArray();

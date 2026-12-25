@@ -58,7 +58,7 @@ public class SpeedTestCatalogTest
 	/// </summary>
 	private static IEnumerable<Type> LibraryTypes()
 	{
-		return typeof(SignatureKey).Assembly.GetExportedTypes().Where(static type => type is { IsEnum: false, IsInterface: false, IsNested: false } && !type.IsSubclassOf(typeof(Delegate)));
+		return LibraryAssemblies.CoreTypes.Where(static type => type is { IsEnum: false, IsInterface: false, IsNested: false } && !type.IsSubclassOf(typeof(Delegate)));
 	}
 
 	private static HashSet<Type> CatalogedTypes()

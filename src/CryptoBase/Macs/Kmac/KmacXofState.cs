@@ -1,3 +1,4 @@
+using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha3;
 
 namespace CryptoBase.Macs.Kmac;
@@ -21,7 +22,7 @@ internal struct KmacXofState<TRate> where TRate : IKeccakRate
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal void Append(ReadOnlySpan<byte> source)
 	{
-		ThrowHelper.ThrowIfXofReading(_sponge.IsSqueezing);
+		XofGuard.ThrowIfReading(_sponge.IsSqueezing);
 		_sponge.Absorb(source);
 	}
 
@@ -43,13 +44,13 @@ internal struct KmacXofState<TRate> where TRate : IKeccakRate
 
 	internal readonly void GetCurrentHash(Span<byte> destination)
 	{
-		ThrowHelper.ThrowIfXofReading(_sponge.IsSqueezing);
+		XofGuard.ThrowIfReading(_sponge.IsSqueezing);
 		_sponge.SqueezeCopy(0, destination);
 	}
 
 	internal void GetHashAndReset(Span<byte> destination)
 	{
-		ThrowHelper.ThrowIfXofReading(_sponge.IsSqueezing);
+		XofGuard.ThrowIfReading(_sponge.IsSqueezing);
 
 		KmacState<TRate>.Finish(ref _sponge, 0, destination);
 		_sponge.Reset();

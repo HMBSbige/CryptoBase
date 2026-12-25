@@ -7,7 +7,6 @@ using CryptoBase.Tests.Ciphers.Aead;
 using CryptoBase.Tests.Kems;
 using CryptoBase.Tests.KeyAgreements;
 using CryptoBase.Tests.Signatures;
-using System.Reflection;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests;
@@ -25,17 +24,12 @@ public class ContractRegistrationTest
 	public async Task EveryPublicImplementationIsListed(Type contract, Type contractTest)
 	{
 		SkipUnlessJit();
-		Type[] implementations = [.. LibraryAssemblies().SelectMany(static assembly => assembly.GetExportedTypes()).Where(type => type is { IsClass: true, IsAbstract: false } && type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == contract))];
+		Type[] implementations = [.. LibraryAssemblies.AllTypes.Where(type => type is { IsClass: true, IsAbstract: false } && type.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == contract))];
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(implementations).IsNotEmpty();
 			await Assert.That(GenericTestTypes(contractTest)).IsEquivalentTo(implementations);
 		}
-	}
-
-	private static IEnumerable<Assembly> LibraryAssemblies()
-	{
-		return typeof(ContractRegistrationTest).Assembly.GetReferencedAssemblies().Where(static name => name.Name?.StartsWith("CryptoBase", StringComparison.Ordinal) is true).Select(System.Reflection.Assembly.Load);
 	}
 }
