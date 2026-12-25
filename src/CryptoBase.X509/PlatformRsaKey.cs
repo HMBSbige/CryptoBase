@@ -1,5 +1,4 @@
 using CryptoBase.Internal;
-using System.Buffers.Binary;
 using System.Numerics;
 
 namespace CryptoBase.X509;

@@ -38,7 +38,7 @@ public sealed class PlatformHmacSha256 : IMacAlgorithm<PlatformHmacSha256>
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(length);
 
-		return PlatformSha256.HasShaExtensions && (OperatingSystem.IsWindows() || length >= MinPreferredLength);
+		return CpuIdUtils.IsSupportX86ShaEx() && (OperatingSystem.IsWindows() || length >= MinPreferredLength);
 	}
 
 	/// <inheritdoc />

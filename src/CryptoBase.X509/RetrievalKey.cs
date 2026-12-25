@@ -1,5 +1,6 @@
-using System.Buffers;
-using System.Buffers.Binary;
+using CryptoBase.Hashes;
+using CryptoBase.Hashes.Sha2;
+using CryptoBase.Internal;
 using System.Runtime.InteropServices;
 
 namespace CryptoBase.X509;
@@ -10,42 +11,30 @@ namespace CryptoBase.X509;
 // The fixed-length digest of the name keeps the two apart, so a collision, which would let one CA's answer stand for another's, is as hard to find as one of SHA-256.
 internal readonly record struct RetrievalKey(UInt128 First, UInt128 Second)
 {
-	// Most URIs fit, as UTF-16, after the digest of the name.
-	private const int MaxStackInput = 512;
-
 	private RetrievalKey(ReadOnlySpan<byte> digest) : this(BinaryPrimitives.ReadUInt128LittleEndian(digest), BinaryPrimitives.ReadUInt128LittleEndian(digest.Slice(16)))
 	{
 	}
 
-	// The digest of an issuer's name, which the keys of the URIs that one certificate names share.
-	public static byte[] DigestIssuer(ReadOnlySpan<byte> issuer)
+	// The URIs of one certificate share this digest, including across asynchronous retrievals.
+	public readonly struct IssuerDigest
 	{
-		return SHA256.HashData(issuer);
-	}
+		private readonly InlineArray32<byte> _digest;
 
-	public static RetrievalKey Create(ReadOnlySpan<byte> issuerDigest, Uri uri)
-	{
-		Debug.Assert(issuerDigest.Length == SHA256.HashSizeInBytes);
-
-		ReadOnlySpan<byte> text = MemoryMarshal.AsBytes(uri.AbsoluteUri.AsSpan());
-		int length = issuerDigest.Length + text.Length;
-		byte[]? rented = null;
-		Span<byte> input = length <= MaxStackInput ? stackalloc byte[MaxStackInput] : rented = ArrayPool<byte>.Shared.Rent(length);
-
-		try
+		public IssuerDigest(ReadOnlySpan<byte> issuer)
 		{
-			issuerDigest.CopyTo(input);
-			text.CopyTo(input.Slice(issuerDigest.Length));
-			Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
-			SHA256.HashData(input.Slice(0, length), digest);
-			return new RetrievalKey(digest);
+			PreferredHash.HashData<Sha256Core>(issuer, _digest);
 		}
-		finally
+
+		public RetrievalKey CreateKey(Uri uri)
 		{
-			if (rented is not null)
-			{
-				ArrayPool<byte>.Shared.Return(rented);
-			}
+			ReadOnlySpan<byte> digest = _digest;
+			ReadOnlySpan<byte> text = MemoryMarshal.AsBytes(uri.AbsoluteUri.AsSpan());
+			int length = digest.Length + text.Length;
+			using CryptoBuffer<byte> input = CryptoBuffer<byte>.ShouldUsePool(length) ? new(length) : new(stackalloc byte[length]);
+			digest.CopyTo(input.Span);
+			text.CopyTo(input.Span.Slice(digest.Length));
+			PreferredHash.HashData<Sha256Core>(input.Span, input.Span);
+			return new RetrievalKey(input.Span);
 		}
 	}
 }

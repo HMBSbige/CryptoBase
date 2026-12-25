@@ -1,3 +1,6 @@
+using CryptoBase.Hashes;
+using CryptoBase.Hashes.Sha2;
+
 namespace CryptoBase.X509;
 
 /// <summary>
@@ -82,7 +85,10 @@ public sealed class FingerprintCertificateValidator : ICertificateValidator
 
 		Certificate certificate = context.PresentedCertificates[0];
 		Span<byte> digest = stackalloc byte[MaxDigestLength];
-		digest = digest.Slice(0, CryptographicOperations.HashData(_hashAlgorithm, certificate.Encoded.Span, digest));
+		int written = _hashAlgorithm == HashAlgorithmName.SHA256
+			? PreferredHash.HashData<Sha256Core>(certificate.Encoded.Span, digest)
+			: CryptographicOperations.HashData(_hashAlgorithm, certificate.Encoded.Span, digest);
+		digest = digest.Slice(0, written);
 
 		foreach (byte[] expected in _digests)
 		{

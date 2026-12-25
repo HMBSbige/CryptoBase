@@ -1,5 +1,6 @@
+using CryptoBase.Hashes;
+using CryptoBase.Hashes.Sha2;
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Collections.Immutable;
 
 namespace CryptoBase.X509;
@@ -187,7 +188,7 @@ public sealed class SignedCertificateTimestamp
 		}
 
 		Span<byte> issuerKeyHash = stackalloc byte[SHA256.HashSizeInBytes];
-		SHA256.HashData(issuerKey.Encoded.Span, issuerKeyHash);
+		PreferredHash.HashData<Sha256Core>(issuerKey.Encoded.Span, issuerKeyHash);
 		AsnWriter? withoutTimestamps = WithoutTimestamps(certificate);
 		return Verify(logKey, algorithm, PrecertEntry, issuerKeyHash, withoutTimestamps is null ? certificate.TbsCertificate.Span : default, withoutTimestamps);
 	}

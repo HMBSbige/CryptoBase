@@ -357,7 +357,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 	private async ValueTask<RevocationResult> CheckDistributionPointsAsync(Certificate certificate, Certificate issuer, ISignatureKey key, CrlReasonFlags covered)
 	{
 		string? detail = null;
-		byte[]? issuerDigest = null;
+		RetrievalKey.IssuerDigest? issuerDigest = null;
 
 		foreach (CrlDistributionPoint point in certificate.DecodedExtensions.CrlDistributionPoints.Value ?? [])
 		{
@@ -379,7 +379,7 @@ internal sealed class PathRevocation(TrustAnchorCertificateValidator validator, 
 					return new RevocationResult(RevocationStatus.Unknown, detail ?? RequestLimitDetail);
 				}
 
-				RetrievalKey cacheKey = RetrievalKey.Create(issuerDigest ??= RetrievalKey.DigestIssuer(certificate.Issuer.Span), uri);
+				RetrievalKey cacheKey = (issuerDigest ??= new(certificate.Issuer.Span)).CreateKey(uri);
 
 				if (await GetCrlAsync(uri, cacheKey, certificate, issuer, key).ConfigureAwait(false) is not ({ } crl, var result))
 				{

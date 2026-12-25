@@ -18,7 +18,7 @@ public class DependencyTest
 			await AssertReferences(Library.Hashes, Library.Abstractions, Library.Internal);
 			await AssertReferences(Library.Main, Library.Abstractions, Library.Internal, Library.Hashes);
 			await AssertReferences(Library.IO, Library.Abstractions);
-			await AssertReferences(Library.X509, Library.Abstractions, Library.Internal);
+			await AssertReferences(Library.X509, Library.Abstractions, Library.Internal, Library.Hashes);
 		}
 	}
 

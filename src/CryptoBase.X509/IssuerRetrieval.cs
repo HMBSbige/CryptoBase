@@ -113,7 +113,7 @@ internal sealed class IssuerRetrieval(RetrievalCaches caches, RetrievalBudget bu
 		foreach (PathNode node in nodes)
 		{
 			IReadOnlyList<string> locations = node.Certificate.DecodedExtensions.AuthorityInformationAccess.Value?.CAIssuersUris ?? [];
-			byte[]? issuerDigest = null;
+			RetrievalKey.IssuerDigest? issuerDigest = null;
 
 			for (int i = 0; i < locations.Count; ++i)
 			{
@@ -122,7 +122,7 @@ internal sealed class IssuerRetrieval(RetrievalCaches caches, RetrievalBudget bu
 					continue;
 				}
 
-				RetrievalKey key = RetrievalKey.Create(issuerDigest ??= RetrievalKey.DigestIssuer(node.Certificate.Issuer.Span), uri);
+				RetrievalKey key = (issuerDigest ??= new(node.Certificate.Issuer.Span)).CreateKey(uri);
 
 				if ((_triedKeys ??= []).Contains(key))
 				{

@@ -23,10 +23,10 @@ public class PlatformSha256Test
 	}
 
 	[Test]
-	public async Task IsPreferredForNeedsX86ShaExtensionsAndOnWindows56OrElsewhere184Bytes()
+	public async Task IsPreferredForRequiresX86ShaExtensionsAndEnoughInputForThePlatform()
 	{
 		bool extensions = X86Base.IsSupported && (X86Base.CpuId(7, 0).Ebx & 1 << 29) is not 0;
-		int threshold = OperatingSystem.IsWindows() ? 56 : 184;
+		int threshold = OperatingSystem.IsWindows() ? 56 : OperatingSystem.IsLinux() ? 248 : 184;
 
 		using (Assert.Multiple())
 		{

@@ -2,6 +2,7 @@ using CryptoBase.Ciphers.Modes;
 using CryptoBase.Ciphers.Padding;
 using CryptoBase.Ciphers.Streams;
 using CryptoBase.Encodings;
+using CryptoBase.Hashes;
 using CryptoBase.Kdf;
 using CryptoBase.Otp;
 using CryptoBase.Signatures;
@@ -15,6 +16,7 @@ public class SpeedTestCatalogTest
 {
 	private static readonly Dictionary<Type, string> Excluded = new()
 	{
+		[typeof(PreferredHash)] = "Selects between the implementations measured by sha256 and platform-sha256.",
 		[typeof(Base32Encoding)] = "A text encoding, not cryptography.",
 		[typeof(SymmetricPadding)] = "Block padding, which costs nothing next to the ciphers it pads.",
 		[typeof(XtsMode)] = "Static helpers of XtsMode<TBlockCipher>, which aes-*-xts measure.",

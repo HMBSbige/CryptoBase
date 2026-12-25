@@ -20,30 +20,24 @@ public sealed class PlatformSha256 : IHashAlgorithm<PlatformSha256>
 	/// <inheritdoc />
 	public static int HashLength => SHA256.HashSizeInBytes;
 
-	// The shortest source whose padding takes it to two blocks.
-	// Below it, on Windows, the managed core finishes the single block faster than a call to the platform.
-	private const int MinPreferredLengthOnWindows = 64 - 8;
-
-	// The shortest source whose padding takes it to four blocks.
-	// Below it, off Windows, the fixed cost of a call to the platform outweighs the SHA extensions.
-	private const int MinPreferredLength = 3 * 64 - 8;
-
-	internal static bool HasShaExtensions { get; } = CpuIdUtils.IsSupportX86ShaEx();
-
 	/// <summary>
 	/// Returns a value that indicates whether this type is expected to be faster than the managed SHA-256 for a source of the specified length.
 	/// </summary>
 	/// <param name="length">The length of the source, in bytes.</param>
 	/// <returns><see langword="true" /> if this type is expected to be faster; otherwise, <see langword="false" />.</returns>
 	/// <remarks>
-	/// It is <see langword="true" /> only on x86 and x64 processors with the SHA extensions: on Windows from 56 bytes, elsewhere from 184 bytes.
+	/// It is <see langword="true" /> only on x86 and x64 processors with the SHA extensions: on Windows from 56 bytes, on Linux from 248 bytes, elsewhere from 184 bytes.
 	/// </remarks>
 	/// <exception cref="ArgumentOutOfRangeException"><paramref name="length" /> is negative.</exception>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static bool IsPreferredFor(int length)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(length);
 
-		return HasShaExtensions && length >= (OperatingSystem.IsWindows() ? MinPreferredLengthOnWindows : MinPreferredLength);
+		// The fixed cost of calling the platform pays off at different numbers of padded blocks.
+		// The 0x80 byte and the eight-byte length make k × 64 − 8 the first input length that needs k + 1 blocks.
+		int minPaddedBlocks = OperatingSystem.IsWindows() ? 2 : OperatingSystem.IsLinux() ? 5 : 4;
+		return CpuIdUtils.IsSupportX86ShaEx() && length >= (minPaddedBlocks - 1) * 64 - 8;
 	}
 
 	/// <inheritdoc />

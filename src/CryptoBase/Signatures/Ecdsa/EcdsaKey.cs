@@ -1,7 +1,6 @@
 using CryptoBase.EllipticCurves;
 using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha2;
-using CryptoBase.Platform;
 using System.Diagnostics.CodeAnalysis;
 
 namespace CryptoBase.Signatures.Ecdsa;
@@ -154,10 +153,9 @@ internal struct EcdsaKey<TCurve, TField, TOrder>
 	{
 		return algorithm switch
 		{
-			SignatureAlgorithm.EcdsaSha256 when PlatformSha256.IsPreferredFor(message.Length) => SHA256.HashData(message, destination),
-			SignatureAlgorithm.EcdsaSha256 => HashAlgorithm<Sha256Core>.HashData(message, destination),
-			SignatureAlgorithm.EcdsaSha384 => HashAlgorithm<Sha384Core>.HashData(message, destination),
-			_ => HashAlgorithm<Sha512Core>.HashData(message, destination)
+			SignatureAlgorithm.EcdsaSha256 => PreferredHash.HashData<Sha256Core>(message, destination),
+			SignatureAlgorithm.EcdsaSha384 => PreferredHash.HashData<Sha384Core>(message, destination),
+			_ => PreferredHash.HashData<Sha512Core>(message, destination)
 		};
 	}
 

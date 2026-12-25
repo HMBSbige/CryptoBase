@@ -1,3 +1,6 @@
+using CryptoBase.Hashes;
+using CryptoBase.Hashes.Sha2;
+
 namespace CryptoBase.X509;
 
 /// <summary>
@@ -131,7 +134,7 @@ public sealed class OcspCertificateId
 		written = oid switch
 		{
 			Sha1Oid => SHA1.HashData(source, destination),
-			Sha256Oid => SHA256.HashData(source, destination),
+			Sha256Oid => PreferredHash.HashData<Sha256Core>(source, destination),
 			Sha384Oid => SHA384.HashData(source, destination),
 			Sha512Oid => SHA512.HashData(source, destination),
 			_ => 0

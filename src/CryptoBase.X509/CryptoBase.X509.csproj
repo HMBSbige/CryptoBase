@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CryptoBase.Abstractions\CryptoBase.Abstractions.csproj" />
+    <ProjectReference Include="..\CryptoBase.Hashes\CryptoBase.Hashes.csproj" />
     <ProjectReference Include="..\CryptoBase.Internal\CryptoBase.Internal.csproj" />
   </ItemGroup>
 

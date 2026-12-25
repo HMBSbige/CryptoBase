@@ -92,24 +92,20 @@ byte[] sha3 = HashAll<HashAlgorithm<Sha3_256Core>>(chunks);
 
 To hash a stream or file, see [Stream and file helpers](io.md).
 
-## Platform-backed SHA-256
+## Choosing a SHA-256 implementation
+
+`PreferredHash` chooses between `Sha256Core` and `PlatformSha256` based on the CPU and input length.
 
 ```csharp
 using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha2;
 using CryptoBase.Platform;
 
-// SHA-256 through the operating system's cryptographic library.
-Span<byte> hash = stackalloc byte[PlatformSha256.HashLength];
-PlatformSha256.HashData("hello world"u8, hash);
+Span<byte> hash = stackalloc byte[Sha256Core.HashLength];
+PreferredHash.HashData<Sha256Core>("hello world"u8, hash);
 
-// IsPreferredFor: whether it is expected to be faster than the managed implementation for a source of that length.
-static int Sha256(ReadOnlySpan<byte> source, Span<byte> destination)
-{
-    return PlatformSha256.IsPreferredFor(source.Length)
-        ? PlatformSha256.HashData(source, destination)
-        : HashAlgorithm<Sha256Core>.HashData(source, destination);
-}
+// To require the operating system's cryptographic library instead:
+PlatformSha256.HashData("hello world"u8, hash);
 ```
 
 ## SHAKE128 and SHAKE256
