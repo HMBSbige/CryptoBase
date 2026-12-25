@@ -1,3 +1,4 @@
+using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha2;
 
 namespace CryptoBase.Rsa;
@@ -306,15 +307,10 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		ThrowIfUnsupported(algorithm);
 
-		return algorithm switch
-		{
-			SignatureAlgorithm.RsaPkcs1Sha256 => VerifyPkcs1Core<Sha256Core>(Pkcs1DigestInfo.Sha256, Pkcs1DigestInfo.Sha256WithoutParameters, message, signature),
-			SignatureAlgorithm.RsaPkcs1Sha384 => VerifyPkcs1Core<Sha384Core>(Pkcs1DigestInfo.Sha384, Pkcs1DigestInfo.Sha384WithoutParameters, message, signature),
-			SignatureAlgorithm.RsaPkcs1Sha512 => VerifyPkcs1Core<Sha512Core>(Pkcs1DigestInfo.Sha512, Pkcs1DigestInfo.Sha512WithoutParameters, message, signature),
-			SignatureAlgorithm.RsaPssSha256 => VerifyPssCore<Sha256Core>(message, signature, Sha256Core.HashLength),
-			SignatureAlgorithm.RsaPssSha384 => VerifyPssCore<Sha384Core>(message, signature, Sha384Core.HashLength),
-			_ => VerifyPssCore<Sha512Core>(message, signature, Sha512Core.HashLength)
-		};
+		// RSAVP1 (RFC 8017, Sec. 5.2.2) on a signature as long as the modulus, whose representative is below it.
+		Span<byte> encoded = stackalloc byte[_publicKey.ModulusLength];
+		return signature.Length == encoded.Length && _publicKey.TryApply(signature, encoded)
+			&& RsaSignatureEncoding.Verify(algorithm, message, encoded, _publicKey.ModulusBits);
 	}
 
 	/// <summary>
@@ -514,7 +510,7 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 	{
 		int length = privateKey.PublicKey.ModulusLength;
 		Span<byte> hash = stackalloc byte[RsaPadding.MaxHashLength].Slice(0, THash.HashLength);
-		RsaPadding.Hash<THash>(message, hash);
+		PreferredHash.HashData<THash>(message, hash);
 
 		Span<byte> encoded = stackalloc byte[length];
 		RsaPadding.EncodePkcs1(digestInfo, hash, encoded);
@@ -527,47 +523,12 @@ public sealed class RsaKey : ISignatureKey<RsaKey>
 	{
 		int length = privateKey.PublicKey.ModulusLength;
 		Span<byte> hash = stackalloc byte[RsaPadding.MaxHashLength].Slice(0, THash.HashLength);
-		RsaPadding.Hash<THash>(message, hash);
+		PreferredHash.HashData<THash>(message, hash);
 
 		Span<byte> encoded = stackalloc byte[length];
 		RsaPadding.EncodePss<THash>(hash, salt, privateKey.PublicKey.ModulusBits, encoded);
 		privateKey.Apply(encoded, destination.Slice(0, length));
 		return length;
-	}
-
-	// RSASSA-PKCS1-V1_5-VERIFY (RFC 8017, Sec. 8.2.2), for a DigestInfo with NULL parameters or without them.
-	private bool VerifyPkcs1Core<THash>(ReadOnlySpan<byte> digestInfo, ReadOnlySpan<byte> digestInfoWithoutParameters, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature) where THash : IOneShotHashAlgorithm
-	{
-		// Steps 1 and 2: RSAVP1 (Sec. 5.2.2) on a signature as long as the modulus, whose representative is below it.
-		int length = _publicKey.ModulusLength;
-		Span<byte> encoded = stackalloc byte[length];
-
-		if (signature.Length != length || !_publicKey.TryApply(signature, encoded))
-		{
-			return false;
-		}
-
-		// Steps 3 and 4.
-		Span<byte> hash = stackalloc byte[RsaPadding.MaxHashLength].Slice(0, THash.HashLength);
-		RsaPadding.Hash<THash>(message, hash);
-		return Pkcs1DigestInfo.IsEncoding(encoded, digestInfo, hash) || Pkcs1DigestInfo.IsEncoding(encoded, digestInfoWithoutParameters, hash);
-	}
-
-	// RSASSA-PSS-VERIFY (RFC 8017, Sec. 8.1.2).
-	private bool VerifyPssCore<THash>(ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature, int saltLength) where THash : IOneShotHashAlgorithm
-	{
-		// Steps 1 and 2a to 2b, as for RSASSA-PKCS1-v1_5; EMSA-PSS-VERIFY takes the I2OSP of step 2c.
-		int length = _publicKey.ModulusLength;
-		Span<byte> encoded = stackalloc byte[length];
-
-		if (signature.Length != length || !_publicKey.TryApply(signature, encoded))
-		{
-			return false;
-		}
-
-		Span<byte> hash = stackalloc byte[RsaPadding.MaxHashLength].Slice(0, THash.HashLength);
-		RsaPadding.Hash<THash>(message, hash);
-		return RsaPadding.IsPssEncoding<THash>(hash, encoded, _publicKey.ModulusBits, saltLength);
 	}
 
 	private RsaPrivateOperation GetPrivateKey()

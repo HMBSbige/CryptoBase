@@ -1,4 +1,4 @@
-namespace CryptoBase.Rsa;
+namespace CryptoBase.Internal;
 
 // The RSA signature algorithms, RsaPkcs1Sha256 to RsaPssSha512, as sets of bits of their values.
 internal static class RsaAlgorithms
@@ -29,10 +29,21 @@ internal static class RsaAlgorithms
 		};
 	}
 
+	// A key without RSASSA-PSS parameters allows all PSS algorithms. Otherwise saltLength is a minimum (RFC 4055, Sec. 3.3).
+	internal static int AllowedByPssParameters(ReadOnlySpan<byte> parameters)
+	{
+		if (parameters.IsEmpty)
+		{
+			return Pss;
+		}
+
+		return RsassaPssParameters.TryRead(parameters, out SignatureAlgorithm algorithm, out int hashLength, out int saltLength) && saltLength <= hashLength ? Bit(algorithm) : 0;
+	}
+
 	// The algorithms whose encoded message fits the modulus (RFC 8017): EMSA-PSS needs emLen ≥ hLen + sLen + 2 (Sec. 9.1.1, step 3), and EMSA-PKCS1-v1_5 needs k ≥ tLen + 11, where the DigestInfo T has 19 bytes before the hash (Sec. 9.2, step 3).
 	internal static int Fitting(int modulusBits)
 	{
-		int encodedLength = RsaPadding.GetPssEncodedLength(modulusBits);
+		int encodedLength = RsaSignatureEncoding.GetPssEncodedLength(modulusBits);
 		int modulusLength = (modulusBits + 7) / 8;
 		int fitting = 0;
 

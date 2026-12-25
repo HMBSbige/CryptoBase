@@ -173,14 +173,9 @@ public sealed class SubjectPublicKeyInfo
 	// Whether the parameters of an id-RSASSA-PSS key allow a signature algorithm, as the importers require: absent, or RSASSA-PSS-params that name one, with a saltLength no longer than the hash.
 	private static bool AllowsRsassaPss(ReadOnlySpan<byte> parameters)
 	{
-		if (parameters.IsEmpty)
-		{
-			return true;
-		}
-
 		try
 		{
-			return RsassaPssParameters.TryRead(parameters, out _, out int hashLength, out int saltLength) && saltLength <= hashLength;
+			return RsaAlgorithms.AllowedByPssParameters(parameters) is not 0;
 		}
 		catch (AsnContentException)
 		{

@@ -164,7 +164,7 @@ public class PlatformRsaKeyTest
 	{
 		using (Assert.Multiple())
 		{
-			foreach (SignatureAlgorithm algorithm in (SignatureAlgorithm[])[SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.MLDsa44, 0, (SignatureAlgorithm)7000])
+			foreach (SignatureAlgorithm algorithm in (SignatureAlgorithm[])[SignatureAlgorithm.EcdsaSha256, SignatureAlgorithm.MLDsa44, 0, SignatureAlgorithm.RsaPkcs1Sha256 + 32, (SignatureAlgorithm)7000])
 			{
 				using TestRsa platform = new(PrivateParameters());
 				await Assert.That(() => new PlatformRsaKey(platform, [SignatureAlgorithm.RsaPkcs1Sha256, algorithm])).Throws<ArgumentException>().WithParameterName("algorithms").Because(algorithm.ToString());

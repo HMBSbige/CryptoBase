@@ -62,8 +62,7 @@ internal static class RsaKeyDer
 			return RsaAlgorithms.All;
 		}
 
-		bool allowed;
-		SignatureAlgorithm algorithm;
+		int allowed;
 
 		try
 		{
@@ -76,21 +75,16 @@ internal static class RsaKeyDer
 				throw new ArgumentException("The key is not an RSA key with valid parameters.", SourceName);
 			}
 
-			if (!contents.HasData)
-			{
-				return RsaAlgorithms.Pss;
-			}
-
-			ReadOnlySpan<byte> parameters = contents.ReadEncodedValue();
+			ReadOnlySpan<byte> parameters = contents.HasData ? contents.ReadEncodedValue() : default;
 			contents.ThrowIfNotEmpty();
-			allowed = RsassaPssParameters.TryRead(parameters, out algorithm, out int hashLength, out int saltLength) && saltLength <= hashLength;
+			allowed = RsaAlgorithms.AllowedByPssParameters(parameters);
 		}
 		catch (AsnContentException e)
 		{
 			throw new ArgumentException("The key encoding is invalid.", SourceName, e);
 		}
 
-		return allowed ? RsaAlgorithms.Bit(algorithm) : throw new NotSupportedException("The RSASSA-PSS parameters of the key allow none of the signature algorithms.");
+		return allowed is not 0 ? allowed : throw new NotSupportedException("The RSASSA-PSS parameters of the key allow none of the signature algorithms.");
 	}
 
 	// RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }, whose INTEGERs are positive, filling source.

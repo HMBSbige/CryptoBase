@@ -29,18 +29,11 @@ public sealed class PlatformRsaKey : ISignatureKey
 	private const int MinModulusBits = 512;
 	private const int MaxModulusBits = 16384;
 	private const int MaxPublicExponentBits = 33;
-	private const int MaxHashLength = 64;
-
-	private static readonly SignatureAlgorithm[] Pkcs1Algorithms = [SignatureAlgorithm.RsaPkcs1Sha256, SignatureAlgorithm.RsaPkcs1Sha384, SignatureAlgorithm.RsaPkcs1Sha512];
-	private static readonly SignatureAlgorithm[] PssAlgorithms = [SignatureAlgorithm.RsaPssSha256, SignatureAlgorithm.RsaPssSha384, SignatureAlgorithm.RsaPssSha512];
-
-	// Static fields are initialized in the order of the text, so this one follows its parts.
-	private static readonly SignatureAlgorithm[] AllAlgorithms = [.. Pkcs1Algorithms, .. PssAlgorithms];
 
 	private readonly RSA? _key;
 	private readonly RsaPublicKey _publicKey;
 	private readonly byte[] _subjectPublicKeyInfo;
-	private readonly SignatureAlgorithm[] _algorithms;
+	private readonly int _algorithms;
 	private readonly Lock _signLock = new();
 	private bool _disposed;
 
@@ -100,12 +93,21 @@ public sealed class PlatformRsaKey : ISignatureKey
 	/// <exception cref="CryptographicException">The platform fails to export the public key.</exception>
 	public PlatformRsaKey(RSA key, ReadOnlySpan<SignatureAlgorithm> algorithms) : this(key, ExportPublicKey(key))
 	{
-		if (algorithms.ContainsAnyExcept(AllAlgorithms))
+		int allowed = 0;
+
+		foreach (SignatureAlgorithm algorithm in algorithms)
 		{
-			throw new ArgumentException("The algorithms include one that is not RSASSA-PKCS1-v1_5 or RSASSA-PSS with SHA-256, SHA-384 or SHA-512.", nameof(algorithms));
+			int bit = RsaAlgorithms.Bit(algorithm);
+
+			if (bit is 0)
+			{
+				throw new ArgumentException("The algorithms include one that is not RSASSA-PKCS1-v1_5 or RSASSA-PSS with SHA-256, SHA-384 or SHA-512.", nameof(algorithms));
+			}
+
+			allowed |= bit;
 		}
 
-		_algorithms = Supported(algorithms, _publicKey);
+		_algorithms = allowed & RsaAlgorithms.Fitting(_publicKey.ModulusBits);
 	}
 
 	// key stays with the caller until the public constructor returns.
@@ -113,14 +115,13 @@ public sealed class PlatformRsaKey : ISignatureKey
 	{
 		_key = key;
 		(_publicKey, _subjectPublicKeyInfo) = exported;
-		_algorithms = [];
 	}
 
-	private PlatformRsaKey(RsaPublicKey publicKey, byte[] subjectPublicKeyInfo, SignatureAlgorithm[] algorithms)
+	private PlatformRsaKey(RsaPublicKey publicKey, byte[] subjectPublicKeyInfo, int algorithms)
 	{
 		_publicKey = publicKey;
 		_subjectPublicKeyInfo = subjectPublicKeyInfo;
-		_algorithms = algorithms;
+		_algorithms = algorithms & RsaAlgorithms.Fitting(publicKey.ModulusBits);
 	}
 
 	/// <summary>
@@ -185,7 +186,7 @@ public sealed class PlatformRsaKey : ISignatureKey
 	{
 		byte[] encoded = source.ToArray();
 		SubjectPublicKeyInfo info = SubjectPublicKeyInfo.Decode(encoded, nameof(source));
-		SignatureAlgorithm[] algorithms = AllowedBy(info.Algorithm, nameof(source));
+		int algorithms = AllowedBy(info.Algorithm, nameof(source));
 		ReadOnlySpan<byte> modulus;
 		ReadOnlySpan<byte> exponent;
 
@@ -208,14 +209,14 @@ public sealed class PlatformRsaKey : ISignatureKey
 		}
 
 		RsaPublicKey publicKey = RsaPublicKey.Create(modulus, exponent, nameof(source));
-		return new PlatformRsaKey(publicKey, encoded, Supported(algorithms, publicKey));
+		return new PlatformRsaKey(publicKey, encoded, algorithms);
 	}
 
 	/// <inheritdoc />
 	public bool Supports(SignatureAlgorithm algorithm)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		return Array.IndexOf(_algorithms, algorithm) >= 0;
+		return (_algorithms & RsaAlgorithms.Bit(algorithm)) is not 0;
 	}
 
 	/// <inheritdoc />
@@ -334,11 +335,11 @@ public sealed class PlatformRsaKey : ISignatureKey
 	}
 
 	// The algorithms that the AlgorithmIdentifier of a SubjectPublicKeyInfo allows, whatever the modulus.
-	private static SignatureAlgorithm[] AllowedBy(AlgorithmIdentifier algorithm, string parameterName)
+	private static int AllowedBy(AlgorithmIdentifier algorithm, string parameterName)
 	{
 		if (algorithm is { Oid: AlgorithmIdentifier.RsaEncryptionOid, Parameters.Span: [0x05, 0x00] })
 		{
-			return AllAlgorithms;
+			return RsaAlgorithms.All;
 		}
 
 		if (algorithm.Oid is not AlgorithmIdentifier.RsassaPssOid)
@@ -346,34 +347,29 @@ public sealed class PlatformRsaKey : ISignatureKey
 			throw new ArgumentException("The key is not an RSA key with valid parameters.", parameterName);
 		}
 
-		if (algorithm.Parameters.IsEmpty)
-		{
-			return PssAlgorithms;
-		}
-
-		bool allowed;
-		SignatureAlgorithm pss;
+		int allowed;
 
 		try
 		{
-			allowed = RsassaPssParameters.TryRead(algorithm.Parameters.Span, out pss, out int hashLength, out int saltLength) && saltLength <= hashLength;
+			allowed = RsaAlgorithms.AllowedByPssParameters(algorithm.Parameters.Span);
 		}
 		catch (AsnContentException e)
 		{
 			throw new ArgumentException("The RSASSA-PSS parameters of the key are invalid.", parameterName, e);
 		}
 
-		return allowed ? [pss] : throw new NotSupportedException("The RSASSA-PSS parameters of the key allow none of the signature algorithms.");
+		return allowed is not 0 ? allowed : throw new NotSupportedException("The RSASSA-PSS parameters of the key allow none of the signature algorithms.");
 	}
 
 	// Signs once, as the constructor describes: RSASSA-PSS, then RSASSA-PKCS1-v1_5 if it fails or does not fit.
-	private static SignatureAlgorithm[] Probe(RSA key, RsaPublicKey publicKey)
+	private static int Probe(RSA key, RsaPublicKey publicKey)
 	{
 		Span<byte> signature = stackalloc byte[publicKey.Length];
+		int fitting = RsaAlgorithms.Fitting(publicKey.ModulusBits);
 
-		if (publicKey.Fits(SignatureAlgorithm.RsaPssSha256) && TrySign(key, publicKey, SignatureAlgorithm.RsaPssSha256, signature, out _))
+		if ((fitting & RsaAlgorithms.Bit(SignatureAlgorithm.RsaPssSha256)) is not 0 && TrySign(key, publicKey, SignatureAlgorithm.RsaPssSha256, signature, out _))
 		{
-			return Supported(AllAlgorithms, publicKey);
+			return fitting;
 		}
 
 		if (!TrySign(key, publicKey, SignatureAlgorithm.RsaPkcs1Sha256, signature, out Exception? error))
@@ -381,7 +377,7 @@ public sealed class PlatformRsaKey : ISignatureKey
 			throw new CryptographicException("The key failed to sign with RSASSA-PKCS1-v1_5 and SHA-256.", error);
 		}
 
-		return Supported(Pkcs1Algorithms, publicKey);
+		return fitting & RsaAlgorithms.Pkcs1;
 	}
 
 	// Whether the platform signs the probe message with algorithm, and the signature verifies.
@@ -405,7 +401,14 @@ public sealed class PlatformRsaKey : ISignatureKey
 	// signature is as long as the modulus.
 	private static void PlatformSign(RSA key, SignatureAlgorithm algorithm, ReadOnlySpan<byte> message, Span<byte> signature)
 	{
-		(HashAlgorithmName hash, _, RSASignaturePadding padding) = ParametersOf(algorithm);
+		HashAlgorithmName hash = algorithm switch
+		{
+			SignatureAlgorithm.RsaPkcs1Sha256 or SignatureAlgorithm.RsaPssSha256 => HashAlgorithmName.SHA256,
+			SignatureAlgorithm.RsaPkcs1Sha384 or SignatureAlgorithm.RsaPssSha384 => HashAlgorithmName.SHA384,
+			_ => HashAlgorithmName.SHA512
+		};
+
+		RSASignaturePadding padding = RsaAlgorithms.IsPss(algorithm) ? RSASignaturePadding.Pss : RSASignaturePadding.Pkcs1;
 
 		if (!key.TrySignData(message, signature, hash, padding, out int written) || written != signature.Length)
 		{
@@ -413,39 +416,9 @@ public sealed class PlatformRsaKey : ISignatureKey
 		}
 	}
 
-	// The members of AllAlgorithms that algorithms holds and the modulus fits, in that order.
-	private static SignatureAlgorithm[] Supported(ReadOnlySpan<SignatureAlgorithm> algorithms, RsaPublicKey publicKey)
-	{
-		SignatureAlgorithm[] supported = new SignatureAlgorithm[AllAlgorithms.Length];
-		int count = 0;
-
-		foreach (SignatureAlgorithm algorithm in AllAlgorithms)
-		{
-			if (algorithms.Contains(algorithm) && publicKey.Fits(algorithm))
-			{
-				supported[count++] = algorithm;
-			}
-		}
-
-		return count == supported.Length ? supported : supported.AsSpan(0, count).ToArray();
-	}
-
-	private static (HashAlgorithmName Hash, int HashLength, RSASignaturePadding Padding) ParametersOf(SignatureAlgorithm algorithm)
-	{
-		return algorithm switch
-		{
-			SignatureAlgorithm.RsaPkcs1Sha256 => (HashAlgorithmName.SHA256, 32, RSASignaturePadding.Pkcs1),
-			SignatureAlgorithm.RsaPkcs1Sha384 => (HashAlgorithmName.SHA384, 48, RSASignaturePadding.Pkcs1),
-			SignatureAlgorithm.RsaPkcs1Sha512 => (HashAlgorithmName.SHA512, 64, RSASignaturePadding.Pkcs1),
-			SignatureAlgorithm.RsaPssSha256 => (HashAlgorithmName.SHA256, 32, RSASignaturePadding.Pss),
-			SignatureAlgorithm.RsaPssSha384 => (HashAlgorithmName.SHA384, 48, RSASignaturePadding.Pss),
-			_ => (HashAlgorithmName.SHA512, 64, RSASignaturePadding.Pss)
-		};
-	}
-
 	private void ThrowIfUnsupported(SignatureAlgorithm algorithm)
 	{
-		if (Array.IndexOf(_algorithms, algorithm) < 0)
+		if ((_algorithms & RsaAlgorithms.Bit(algorithm)) is 0)
 		{
 			throw new ArgumentException("The key does not support the signature algorithm.", nameof(algorithm));
 		}
@@ -499,13 +472,6 @@ public sealed class PlatformRsaKey : ISignatureKey
 			return new RsaPublicKey(new BigInteger(modulus, isUnsigned: true, isBigEndian: true), new BigInteger(exponent, isUnsigned: true, isBigEndian: true), modulusBits);
 		}
 
-		// RFC 8017: EMSA-PSS needs emLen = ⌈(modBits − 1)/8⌉ ≥ hLen + sLen + 2 (Sec. 9.1.1, step 3), and EMSA-PKCS1-v1_5 needs k ≥ tLen + 11, where the DigestInfo T has 19 bytes before the hash (Sec. 9.2, step 3).
-		public bool Fits(SignatureAlgorithm algorithm)
-		{
-			(_, int hashLength, RSASignaturePadding padding) = ParametersOf(algorithm);
-			return padding == RSASignaturePadding.Pss ? (ModulusBits + 6) / 8 >= 2 * hashLength + 2 : Length >= 19 + hashLength + 11;
-		}
-
 		// RSASSA-PSS-VERIFY (RFC 8017, Sec. 8.1.2) or RSASSA-PKCS1-V1_5-VERIFY (Sec. 8.2.2) with an algorithm that fits.
 		public bool Verify(SignatureAlgorithm algorithm, ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature)
 		{
@@ -525,109 +491,13 @@ public sealed class PlatformRsaKey : ISignatureKey
 			}
 
 			BigInteger messageRepresentative = BigInteger.ModPow(representative, Exponent, Modulus);
-			(HashAlgorithmName hash, int hashLength, RSASignaturePadding padding) = ParametersOf(algorithm);
-			bool pss = padding == RSASignaturePadding.Pss;
 
-			// I2OSP (Sec. 4.1) into emLen = ⌈(modBits − 1)/8⌉ bytes for RSASSA-PSS, which may be one byte short of k, and into k bytes for RSASSA-PKCS1-v1_5.
-			Span<byte> encoded = stackalloc byte[pss ? (ModulusBits + 6) / 8 : Length];
-			int byteCount = messageRepresentative.GetByteCount(isUnsigned: true);
-
-			if (byteCount > encoded.Length)
-			{
-				return false;
-			}
-
-			encoded.Clear();
-			messageRepresentative.TryWriteBytes(encoded.Slice(encoded.Length - byteCount), out _, isUnsigned: true, isBigEndian: true);
-
-			Span<byte> digest = stackalloc byte[hashLength];
-			CryptographicOperations.HashData(hash, message, digest);
-
-			return pss ? IsPssEncoding(encoded, hash, digest) : IsPkcs1Encoding(encoded, algorithm, digest);
-		}
-
-		// EM = 0x00 || 0x01 || PS || 0x00 || T (RFC 8017, Sec. 9.2), compared with the encoded message byte for byte for each DigestInfo.
-		// The lengths of PS and T follow from k and the hash, so nothing is parsed.
-		private static bool IsPkcs1Encoding(ReadOnlySpan<byte> encoded, SignatureAlgorithm algorithm, ReadOnlySpan<byte> digest)
-		{
-			return algorithm switch
-			{
-				SignatureAlgorithm.RsaPkcs1Sha256 => Pkcs1DigestInfo.IsEncoding(encoded, Pkcs1DigestInfo.Sha256, digest) || Pkcs1DigestInfo.IsEncoding(encoded, Pkcs1DigestInfo.Sha256WithoutParameters, digest),
-				SignatureAlgorithm.RsaPkcs1Sha384 => Pkcs1DigestInfo.IsEncoding(encoded, Pkcs1DigestInfo.Sha384, digest) || Pkcs1DigestInfo.IsEncoding(encoded, Pkcs1DigestInfo.Sha384WithoutParameters, digest),
-				_ => Pkcs1DigestInfo.IsEncoding(encoded, Pkcs1DigestInfo.Sha512, digest) || Pkcs1DigestInfo.IsEncoding(encoded, Pkcs1DigestInfo.Sha512WithoutParameters, digest)
-			};
-		}
-
-		// EMSA-PSS-VERIFY (RFC 8017, Sec. 9.1.2) with emBits = modBits − 1, MGF1 with the hash, and sLen = hLen.
-		// Fits passed step 3.
-		// encoded is changed.
-		private bool IsPssEncoding(Span<byte> encoded, HashAlgorithmName hash, ReadOnlySpan<byte> digest)
-		{
-			int hashLength = digest.Length;
-			int zeroBits = 8 * encoded.Length - (ModulusBits - 1);
-
-			// Step 4.
-			if (encoded[^1] is not 0xBC)
-			{
-				return false;
-			}
-
-			// Steps 5 and 6.
-			Span<byte> db = encoded.Slice(0, encoded.Length - hashLength - 1);
-			ReadOnlySpan<byte> h = encoded.Slice(db.Length, hashLength);
-
-			if (db[0] >> 8 - zeroBits is not 0)
-			{
-				return false;
-			}
-
-			// Steps 7 to 9.
-			Mgf1Xor(hash, h, db);
-			db[0] &= (byte)(0xFF >> zeroBits);
-
-			// Step 10: PS, emLen − hLen − sLen − 2 zero bytes, then 0x01.
-			int paddingLength = db.Length - hashLength - 1;
-
-			if (db.Slice(0, paddingLength).ContainsAnyExcept((byte)0) || db[paddingLength] is not 0x01)
-			{
-				return false;
-			}
-
-			// Steps 11 to 14: H' = Hash(0x00 × 8 || mHash || salt).
-			Span<byte> prefixed = stackalloc byte[8 + 2 * hashLength];
-			prefixed.Slice(0, 8).Clear();
-			digest.CopyTo(prefixed.Slice(8));
-			db.Slice(db.Length - hashLength).CopyTo(prefixed.Slice(8 + hashLength));
-
-			Span<byte> expected = stackalloc byte[hashLength];
-			CryptographicOperations.HashData(hash, prefixed, expected);
-			return h.SequenceEqual(expected);
-		}
-
-		// destination ^= MGF1(seed, destination.Length) (RFC 8017, Appendix B.2.1), with a hash as long as seed.
-		private static void Mgf1Xor(HashAlgorithmName hash, ReadOnlySpan<byte> seed, Span<byte> destination)
-		{
-			Span<byte> input = stackalloc byte[MaxHashLength + 4].Slice(0, seed.Length + 4);
-			Span<byte> mask = stackalloc byte[MaxHashLength].Slice(0, seed.Length);
-			seed.CopyTo(input);
-
-			for (uint counter = 0; !destination.IsEmpty; ++counter)
-			{
-				BinaryPrimitives.WriteUInt32BigEndian(input.Slice(seed.Length), counter);
-				CryptographicOperations.HashData(hash, input, mask);
-
-				// Both slices have the length that bounds the loop, so that it indexes them without bounds checks.
-				int length = Math.Min(mask.Length, destination.Length);
-				Span<byte> block = destination.Slice(0, length);
-				ReadOnlySpan<byte> blockMask = mask.Slice(0, length);
-
-				for (int i = 0; i < block.Length; ++i)
-				{
-					block[i] ^= blockMask[i];
-				}
-
-				destination = destination.Slice(length);
-			}
+			// I2OSP (Sec. 4.1): the representative is below the modulus, so it fits in k bytes.
+			Span<byte> encoded = stackalloc byte[Length];
+			int start = encoded.Length - messageRepresentative.GetByteCount(isUnsigned: true);
+			encoded.Slice(0, start).Clear();
+			messageRepresentative.TryWriteBytes(encoded.Slice(start), out _, isUnsigned: true, isBigEndian: true);
+			return RsaSignatureEncoding.Verify(algorithm, message, encoded, ModulusBits);
 		}
 
 		private static ReadOnlySpan<byte> TrimLeadingZeros(ReadOnlySpan<byte> value)

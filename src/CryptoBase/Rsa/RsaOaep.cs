@@ -1,3 +1,5 @@
+using CryptoBase.Hashes;
+
 namespace CryptoBase.Rsa;
 
 // EME-OAEP of RFC 8017 (Sec. 7.1.1, step 2, and Sec. 7.1.2, step 3): THash hashes the label and TMgfHash drives MGF1.
@@ -21,7 +23,7 @@ internal static class RsaOaep
 		Span<byte> db = encoded.Slice(1 + hashLength);
 
 		// Steps a to c.
-		RsaPadding.Hash<THash>(label, db);
+		PreferredHash.HashData<THash>(label, db);
 		int separator = db.Length - message.Length - 1;
 		db.Slice(hashLength, separator - hashLength).Clear();
 		db[separator] = 0x01;
@@ -51,7 +53,7 @@ internal static class RsaOaep
 
 		// Steps a and g: Y = 0 and lHash' = lHash.
 		Span<byte> difference = stackalloc byte[RsaPadding.MaxHashLength].Slice(0, hashLength);
-		RsaPadding.Hash<THash>(label, difference);
+		PreferredHash.HashData<THash>(label, difference);
 		FastUtils.Xor(db, difference, difference, hashLength);
 		ulong invalid = encoded[0] | FixedTime.Accumulate(difference);
 		difference.ZeroMemory();
