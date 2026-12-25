@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="../Package.props" />
+
+  <PropertyGroup>
+    <RootNamespace>CryptoBase</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>true</IsPackable>
+    <Description>Shared implementation details for CryptoBase. This package has no public API.</Description>
+    <PackageTags>$(PackageTags);simd</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CryptoBase" />
+    <InternalsVisibleTo Include="CryptoBase.Hashes" />
+    <InternalsVisibleTo Include="CryptoBase.X509" />
+    <InternalsVisibleTo Include="CryptoBase.Benchmark" />
+    <InternalsVisibleTo Include="CryptoBase.SpeedTest" />
+    <InternalsVisibleTo Include="CryptoBase.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Polyfills\*.cs" LinkBase="Polyfills" />
+  </ItemGroup>
+
+</Project>

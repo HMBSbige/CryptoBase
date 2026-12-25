@@ -6,14 +6,8 @@ public sealed class SM4Cipher : IBlockCipher<SM4Cipher>
 	/// <summary>The required key size, in bytes.</summary>
 	public const int KeySize = 16;
 
-	[InlineArray(32)]
-	private struct RoundKeys
-	{
-		private uint _element0;
-	}
-
-	private RoundKeys _roundKeys;
-	private RoundKeys _reverseRoundKeys;
+	private InlineArray32<uint> _roundKeys;
+	private InlineArray32<uint> _reverseRoundKeys;
 	private bool _disposed;
 
 	/// <inheritdoc />

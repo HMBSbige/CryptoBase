@@ -1,3 +1,5 @@
+using System.Formats.Asn1;
+
 namespace CryptoBase.Internal;
 
 // Reads that ValueAsnReader lacks.

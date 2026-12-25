@@ -1,3 +1,4 @@
+using CryptoBase.Internal;
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics.X86;
 using System.Text;

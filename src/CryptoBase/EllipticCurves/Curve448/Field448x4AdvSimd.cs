@@ -43,8 +43,8 @@ internal partial struct Field448x4AdvSimd : IField448Lanes<Field448x4AdvSimd>
 	// As Field448x4Avx2.Create, lanes A and B in one vector of 64-bit lanes and C and D in another.
 	public static void Create(in Field448 a, in Field448 b, in Field448 c, in Field448 d, out Field448x4AdvSimd result)
 	{
-		Unsafe.SkipInit(out Wide low);
-		Unsafe.SkipInit(out Wide high);
+		Unsafe.SkipInit(out InlineArray16<Vector128<ulong>> low);
+		Unsafe.SkipInit(out InlineArray16<Vector128<ulong>> high);
 		Field448.ToRadix28(Vector128.Create(a.L0, b.L0), Vector128.Create(a.L1, b.L1), Vector128.Create(a.L2, b.L2), Vector128.Create(a.L3, b.L3), Vector128.Create(a.L4, b.L4), Vector128.Create(a.L5, b.L5), Vector128.Create(a.L6, b.L6), Vector128.Create(a.L7, b.L7), ref low[0]);
 		Field448.ToRadix28(Vector128.Create(c.L0, d.L0), Vector128.Create(c.L1, d.L1), Vector128.Create(c.L2, d.L2), Vector128.Create(c.L3, d.L3), Vector128.Create(c.L4, d.L4), Vector128.Create(c.L5, d.L5), Vector128.Create(c.L6, d.L6), Vector128.Create(c.L7, d.L7), ref high[0]);
 		Unsafe.SkipInit(out result);
@@ -366,12 +366,5 @@ internal partial struct Field448x4AdvSimd : IField448Lanes<Field448x4AdvSimd>
 		Unsafe.Add(ref result, first + 1) = AdvSimd.Arm64.InsertSelectedScalar(Unsafe.Add(ref products, first + 1), 3, columns, 1);
 		Unsafe.Add(ref result, first + 2) = AdvSimd.Arm64.InsertSelectedScalar(Unsafe.Add(ref products, first + 2), 3, columns, 2);
 		Unsafe.Add(ref result, first + 3) = AdvSimd.Arm64.InsertSelectedScalar(Unsafe.Add(ref products, first + 3), 3, columns, 3);
-	}
-
-	// Sixteen limbs of two lanes in 64-bit lanes.
-	[InlineArray(16)]
-	private struct Wide
-	{
-		private Vector128<ulong> _element0;
 	}
 }

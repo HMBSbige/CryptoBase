@@ -1,18 +1,18 @@
 using System.Text;
 
-namespace CryptoBase;
+namespace CryptoBase.Internal;
 
 /// <summary>
 /// https://en.wikipedia.org/wiki/CPUID
 /// </summary>
-public static class CpuIdUtils
+internal static class CpuIdUtils
 {
 	private const string Unknown = @"Unknown";
 
 	/// <summary>
 	/// Gets the CPU vendor identification string.
 	/// </summary>
-	public static string GetVendor()
+	internal static string GetVendor()
 	{
 		if (X86Base.IsSupported)
 		{
@@ -32,7 +32,7 @@ public static class CpuIdUtils
 	/// <summary>
 	/// Gets the CPU brand string.
 	/// </summary>
-	public static string GetBrand()
+	internal static string GetBrand()
 	{
 		if (X86Base.IsSupported)
 		{
@@ -65,10 +65,12 @@ public static class CpuIdUtils
 	/// <summary>
 	/// Gets a value indicating whether the processor supports Intel SHA extensions.
 	/// </summary>
-	public static bool IsSupportX86ShaEx()
+	internal static bool IsSupportX86ShaEx()
 	{
-		return X86Base.IsSupported && ((uint)X86Base.CpuId(7, 0).Ebx >> 29 & 1) is 1;
+		return HasShaExtensions;
 	}
+
+	private static readonly bool HasShaExtensions = X86Base.IsSupported && ((uint)X86Base.CpuId(7, 0).Ebx >> 29 & 1) is 1;
 
 #if NET11_0_OR_GREATER
 	// Whether Keccak-p[1600] and the CRC-32 folds take the ARMv8.2 SHA3 instructions.

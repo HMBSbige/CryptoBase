@@ -106,8 +106,8 @@ internal readonly struct Blake3Vector256 : IBlake3XofKernel, IBlake3LaneKernel
 		}
 
 		Vector256<uint> counterHigh = Vector256.Create((uint)(counter >> 32)) - Vector256.LessThan(counterLow, Vector256.Create((uint)counter));
-		Unsafe.SkipInit(out MessageBuffer storage);
-		Vector256<uint>* message = (Vector256<uint>*)Unsafe.AsPointer(ref AlignedScratch.Start<MessageBuffer, Vector256<uint>>(ref storage, (nuint)sizeof(Vector256<uint>)));
+		Unsafe.SkipInit(out AlignedScratch<InlineArray16<Vector256<uint>>> storage);
+		Vector256<uint>* message = (Vector256<uint>*)Unsafe.AsPointer(ref AlignedScratch.Start(ref storage));
 		uint blockFlags = flags | startFlags;
 
 		// Near its end, an input would prefetch the start of the next input, which another lane has already read; it prefetches the input that its lane hashes in the next batch instead.
@@ -201,8 +201,8 @@ internal readonly struct Blake3Vector256 : IBlake3XofKernel, IBlake3LaneKernel
 	{
 		Debug.Assert(count is > 4 and <= 8);
 
-		Unsafe.SkipInit(out MessageBuffer storage);
-		Vector256<uint>* message = (Vector256<uint>*)Unsafe.AsPointer(ref AlignedScratch.Start<MessageBuffer, Vector256<uint>>(ref storage, (nuint)sizeof(Vector256<uint>)));
+		Unsafe.SkipInit(out AlignedScratch<InlineArray16<Vector256<uint>>> storage);
+		Vector256<uint>* message = (Vector256<uint>*)Unsafe.AsPointer(ref AlignedScratch.Start(ref storage));
 
 		for (int i = 0; i < 16; ++i)
 		{
@@ -478,11 +478,5 @@ internal readonly struct Blake3Vector256 : IBlake3XofKernel, IBlake3LaneKernel
 		b2 = scratch >>> 7 | scratch << 25;
 		scratch = b3 ^ c3;
 		b3 = scratch >>> 7 | scratch << 25;
-	}
-
-	[InlineArray(17)]
-	private struct MessageBuffer
-	{
-		private Vector256<uint> _element;
 	}
 }

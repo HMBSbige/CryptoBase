@@ -1,3 +1,4 @@
+using CryptoBase.Internal;
 using Microsoft.Win32;
 using System.Runtime.Versioning;
 

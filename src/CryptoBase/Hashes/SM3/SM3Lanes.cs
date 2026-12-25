@@ -10,8 +10,6 @@ internal static class SM3Lanes<TLanes, TVector> where TLanes : ISM3Lanes<TVector
 {
 	internal const int BlockLength = 32;
 
-	private const int ScheduleLength = 68;
-
 	// With 16 vector registers, the two states alone would fill them, and the JIT would spill nearly every temporary of the rounds.
 	private static bool TakesPairs
 	{
@@ -37,9 +35,10 @@ internal static class SM3Lanes<TLanes, TVector> where TLanes : ISM3Lanes<TVector
 		Debug.Assert(TLanes.IsSupported && !destination.IsEmpty);
 		Debug.Assert(counter + ((ulong)destination.Length - 1) / BlockLength <= uint.MaxValue);
 
-		// Group 1 of a pair has its state from vector 8 on and its schedule from vector 68 on.
+		// Group 1 of a pair has its state from vector 8 on and its schedule after that of group 0.
 		Unsafe.SkipInit(out InlineArray16<TVector> state);
-		Unsafe.SkipInit(out SM3LaneSchedule<TVector> schedule);
+		Unsafe.SkipInit(out InlineArray2<SM3Schedule<TVector>> schedules);
+		ref TVector schedule = ref schedules[0][0];
 		int groupLength = TLanes.Lanes * BlockLength;
 		int passLength = PassLength;
 		ref byte output = ref MemoryMarshal.GetReference(destination);
@@ -47,7 +46,7 @@ internal static class SM3Lanes<TLanes, TVector> where TLanes : ISM3Lanes<TVector
 
 		for (; remaining >= passLength; remaining -= passLength)
 		{
-			HashAndStore(in blocks, counter, ref state[0], ref schedule[0], ref output, true);
+			HashAndStore(in blocks, counter, ref state[0], ref schedule, ref output, true);
 			output = ref Unsafe.Add(ref output, passLength);
 			counter += (uint)(passLength / BlockLength);
 		}
@@ -55,14 +54,14 @@ internal static class SM3Lanes<TLanes, TVector> where TLanes : ISM3Lanes<TVector
 		if (remaining is not 0)
 		{
 			// The blocks of two groups take 16 vectors, which the schedule frees once the rounds are done.
-			ref byte rest = ref Unsafe.As<TVector, byte>(ref schedule[0]);
-			HashAndStore(in blocks, counter, ref state[0], ref schedule[0], ref rest, remaining > groupLength);
+			ref byte rest = ref Unsafe.As<TVector, byte>(ref schedule);
+			HashAndStore(in blocks, counter, ref state[0], ref schedule, ref rest, remaining > groupLength);
 			Unsafe.CopyBlockUnaligned(ref output, ref rest, (uint)remaining);
 		}
 
 		// Group 1 is used only for a key longer than a group, and only in pairs.
 		state.ZeroMemory();
-		MemoryMarshal.CreateSpan(ref schedule[0], TakesPairs && destination.Length > groupLength ? 2 * ScheduleLength : ScheduleLength).ZeroMemory();
+		MemoryMarshal.CreateSpan(ref schedule, TakesPairs && destination.Length > groupLength ? 2 * SM3Schedule<TVector>.Length : SM3Schedule<TVector>.Length).ZeroMemory();
 	}
 
 	// Compresses the block of each lane, its 16 words at schedule, into the state of the lane, its 8 words at state, and leaves the working state and then W[8..67] of the expanded block at schedule, which the caller erases.
@@ -259,7 +258,7 @@ internal static class SM3Lanes<TLanes, TVector> where TLanes : ISM3Lanes<TVector
 	private static void HashPair(ref readonly SM3CounterBlocks blocks, uint counter, ref TVector state, ref TVector schedule)
 	{
 		ref TVector state1 = ref Unsafe.Add(ref state, 8);
-		ref TVector schedule1 = ref Unsafe.Add(ref schedule, ScheduleLength);
+		ref TVector schedule1 = ref Unsafe.Add(ref schedule, SM3Schedule<TVector>.Length);
 		TVector counters0 = TLanes.Counters(counter);
 		TVector counters1 = TLanes.Counters(counter + (uint)TLanes.Lanes);
 		LoadChainingValue(in blocks, ref state);

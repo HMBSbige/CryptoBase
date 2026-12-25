@@ -1,3 +1,5 @@
+using CryptoBase.Internal;
+using CryptoBase.Signatures;
 using System.Reflection;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
@@ -10,7 +12,7 @@ namespace CryptoBase.SpeedTest.Reporting;
 /// <param name="InstructionSets">The instruction sets that matter to the library, and any environment variables that switch them off.</param>
 internal sealed record EnvironmentSummary(string CryptoBaseVersion, string Runtime, string CodeGeneration, string OperatingSystem, Architecture Architecture, string? Cpu, int LogicalProcessorCount, ImmutableArray<string> InstructionSets)
 {
-	public static string CurrentCryptoBaseVersion { get; } = typeof(CpuIdUtils).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+	public static string CurrentCryptoBaseVersion { get; } = typeof(SignatureKey).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 
 	public static string CurrentCodeGeneration => RuntimeFeature.IsDynamicCodeCompiled ? "JIT" : "AOT";
 

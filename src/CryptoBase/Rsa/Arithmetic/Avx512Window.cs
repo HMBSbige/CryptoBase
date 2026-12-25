@@ -206,7 +206,7 @@ internal struct Avx512Window : IAvx512Window<Avx512Window>
 		propagate.ZeroMemory();
 	}
 
-	[InlineArray(3)]
+	[InlineArray(Length)]
 	internal struct MaskWords
 	{
 		public const int Length = 3;

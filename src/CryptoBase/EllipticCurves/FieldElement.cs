@@ -193,8 +193,8 @@ internal struct FieldElement<TModulus> where TModulus : struct, IMontgomeryModul
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static void MontgomeryMultiply(ref ulong x, ref ulong y, ref ulong result)
 	{
-		Unsafe.SkipInit(out Product product);
-		ref ulong t = ref Unsafe.As<Product, ulong>(ref product);
+		Unsafe.SkipInit(out InlineArray2<TModulus> product);
+		ref ulong t = ref Unsafe.As<InlineArray2<TModulus>, ulong>(ref product);
 		int n = TModulus.LimbCount;
 		Unsafe.Add(ref t, n) = MultiplyLimbs(ref x, y, ref t, n);
 		if (n > 1)
@@ -327,11 +327,5 @@ internal struct FieldElement<TModulus> where TModulus : struct, IMontgomeryModul
 		_ = SubtractWithBorrow(high, 0, ref borrow);
 		SelectLimbs(0 - borrow, ref low, ref d, ref result, TModulus.LimbCount);
 		MemoryMarshal.CreateSpan(ref d, TModulus.LimbCount).ZeroMemory();
-	}
-
-	[InlineArray(2)]
-	private struct Product
-	{
-		private TModulus _half;
 	}
 }

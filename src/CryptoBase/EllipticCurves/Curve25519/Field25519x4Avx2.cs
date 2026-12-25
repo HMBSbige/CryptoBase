@@ -561,8 +561,8 @@ internal unsafe struct Field25519x4Avx2 : IField25519x4<Field25519x4Avx2>
 		}
 
 		// With 16 registers the differences go through storage of their own, as left may be cached, and the product reads them from there.
-		Unsafe.SkipInit(out OperandStorage storage);
-		ref Field25519x4Avx2 operand = ref AlignedScratch.Start<OperandStorage, Field25519x4Avx2>(ref storage, (nuint)sizeof(Vector256<ulong>));
+		Unsafe.SkipInit(out AlignedScratch<Field25519x4Avx2> storage);
+		ref Field25519x4Avx2 operand = ref AlignedScratch.Start(ref storage);
 		DiffSum(in point, out operand);
 		ProductFromMemory((Vector256<ulong>*)Unsafe.AsPointer(ref operand), in cached, false, out Field25519x4Avx2 columns);
 		FinishAdd(in columns, out left, out right);
@@ -1081,12 +1081,5 @@ internal unsafe struct Field25519x4Avx2 : IField25519x4<Field25519x4Avx2>
 	private static Vector256<ulong> Times19(Vector256<ulong> y)
 	{
 		return Avx2.Multiply(y.AsUInt32(), Vector256.Create(19UL).AsUInt32());
-	}
-
-	// An operand on the stack with room to start it on a 32-byte boundary, where no vector of it straddles a cache line.
-	[InlineArray(11)]
-	private struct OperandStorage
-	{
-		private Vector256<ulong> _element;
 	}
 }

@@ -109,7 +109,7 @@ internal readonly partial struct Blake3Vector128 : IBlake3XofKernel, IBlake3Lane
 		}
 
 		Vector128<uint> counterHigh = Vector128.Create((uint)(counter >> 32)) - Vector128.LessThan(counterLow, Vector128.Create((uint)counter));
-		Unsafe.SkipInit(out MessageBuffer storage);
+		Unsafe.SkipInit(out AlignedScratch<InlineArray16<Vector128<uint>>> storage);
 		Vector128<uint>* message = MessageStart(ref storage);
 		uint blockFlags = flags | startFlags;
 
@@ -197,7 +197,7 @@ internal readonly partial struct Blake3Vector128 : IBlake3XofKernel, IBlake3Lane
 	{
 		Debug.Assert(count is > 1 and <= 4);
 
-		Unsafe.SkipInit(out MessageBuffer storage);
+		Unsafe.SkipInit(out AlignedScratch<InlineArray16<Vector128<uint>>> storage);
 		Vector128<uint>* message = MessageStart(ref storage);
 
 		for (int i = 0; i < 16; ++i)
@@ -281,9 +281,9 @@ internal readonly partial struct Blake3Vector128 : IBlake3XofKernel, IBlake3Lane
 
 	// The message vectors as a pointer computed at run time, which stays in a register; the JIT forms the address of a frame local again at every access.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private static unsafe Vector128<uint>* MessageStart(ref MessageBuffer storage)
+	private static unsafe Vector128<uint>* MessageStart(ref AlignedScratch<InlineArray16<Vector128<uint>>> storage)
 	{
-		return (Vector128<uint>*)Unsafe.AsPointer(ref AlignedScratch.Start<MessageBuffer, Vector128<uint>>(ref storage, (nuint)sizeof(Vector128<uint>)));
+		return (Vector128<uint>*)Unsafe.AsPointer(ref AlignedScratch.Start(ref storage));
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -458,12 +458,5 @@ internal readonly partial struct Blake3Vector128 : IBlake3XofKernel, IBlake3Lane
 
 		scratch = b ^ c;
 		return scratch >>> count | scratch << 32 - count;
-	}
-
-	// Sixteen message vectors and room for Start to align them.
-	[InlineArray(17)]
-	private struct MessageBuffer
-	{
-		private Vector128<uint> _element;
 	}
 }

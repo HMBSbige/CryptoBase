@@ -1,8 +1,8 @@
 namespace CryptoBase.Internal;
 
-// Scratch for vector rounds on a 64-byte boundary, or with Start on any power of two.
+// Scratch for vector rounds on a 64-byte boundary.
 // The stack keeps only 16-byte alignment, so a wider vector could cross a cache line.
-// The buffer holds the values and the bytes skipped to align them, fewer than the alignment.
+// The storage holds the values and the bytes skipped to align them, fewer than the alignment.
 internal static class AlignedScratch
 {
 	private const int Alignment = 64;
@@ -49,13 +49,29 @@ internal static class AlignedScratch
 		return (int)(-address & Alignment - 1) / sizeof(ulong);
 	}
 
-	// The first value of T at the first address in buffer that is a multiple of alignment, a power of two.
+	// The first value of T at the first 64-byte line in buffer.
 	// If buffer moves meanwhile, only the speed changes.
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static unsafe ref T Start<TBuffer, T>(ref TBuffer buffer, nuint alignment = Alignment) where TBuffer : unmanaged where T : unmanaged
+	internal static unsafe ref T Start<TBuffer, T>(ref TBuffer buffer) where TBuffer : unmanaged where T : unmanaged
 	{
 		ref byte start = ref Unsafe.As<TBuffer, byte>(ref buffer);
 		nuint address = (nuint)Unsafe.AsPointer(ref start);
-		return ref Unsafe.As<byte, T>(ref Unsafe.AddByteOffset(ref start, (address + (alignment - 1) & ~(alignment - 1)) - address));
+		return ref Unsafe.As<byte, T>(ref Unsafe.AddByteOffset(ref start, (address + (Alignment - 1) & ~(nuint)(Alignment - 1)) - address));
 	}
+
+	// The value of storage, at its first 64-byte line.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal static ref T Start<T>(ref AlignedScratch<T> storage) where T : unmanaged
+	{
+		return ref Start<AlignedScratch<T>, T>(ref storage);
+	}
+}
+
+// Storage for one T in a local: the bytes that Start skips come out of the slack.
+// The layout is the default, stated so that the compiler does not report the fields as unused.
+[StructLayout(LayoutKind.Sequential)]
+internal struct AlignedScratch<T> where T : unmanaged
+{
+	private T _value;
+	private InlineArray64<byte> _slack;
 }

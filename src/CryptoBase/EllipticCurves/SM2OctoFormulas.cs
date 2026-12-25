@@ -733,8 +733,8 @@ internal static class SM2OctoFormulas
 	// The rounds of SM2QuadFormulas.DoubleTwice in each half.
 	internal static void DoubleTwice(ref SM2OctoState state)
 	{
-		Unsafe.SkipInit(out SM2OctoScratch5 scratch);
-		ref SM2Field29x8Avx512 left = ref AlignedScratch.Start<SM2OctoScratch5, SM2Field29x8Avx512>(ref scratch);
+		Unsafe.SkipInit(out AlignedScratch<InlineArray5<SM2Field29x8Avx512>> scratch);
+		ref SM2Field29x8Avx512 left = ref Unsafe.As<InlineArray5<SM2Field29x8Avx512>, SM2Field29x8Avx512>(ref AlignedScratch.Start(ref scratch));
 		ref SM2Field29x8Avx512 right = ref Unsafe.Add(ref left, 1);
 		ref SM2Field29x8Avx512 first = ref Unsafe.Add(ref left, 2);
 		ref SM2Field29x8Avx512 second = ref Unsafe.Add(ref left, 3);

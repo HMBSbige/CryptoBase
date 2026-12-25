@@ -15,7 +15,6 @@ public class SpeedTestCatalogTest
 {
 	private static readonly Dictionary<Type, string> Excluded = new()
 	{
-		[typeof(CpuIdUtils)] = "Detects processor features; not an algorithm.",
 		[typeof(Base32Encoding)] = "A text encoding, not cryptography.",
 		[typeof(SymmetricPadding)] = "Block padding, which costs nothing next to the ciphers it pads.",
 		[typeof(XtsMode)] = "Static helpers of XtsMode<TBlockCipher>, which aes-*-xts measure.",
@@ -59,7 +58,7 @@ public class SpeedTestCatalogTest
 	/// </summary>
 	private static IEnumerable<Type> LibraryTypes()
 	{
-		return typeof(CpuIdUtils).Assembly.GetExportedTypes().Where(static type => type is { IsEnum: false, IsInterface: false, IsNested: false } && !type.IsSubclassOf(typeof(Delegate)));
+		return typeof(SignatureKey).Assembly.GetExportedTypes().Where(static type => type is { IsEnum: false, IsInterface: false, IsNested: false } && !type.IsSubclassOf(typeof(Delegate)));
 	}
 
 	private static HashSet<Type> CatalogedTypes()

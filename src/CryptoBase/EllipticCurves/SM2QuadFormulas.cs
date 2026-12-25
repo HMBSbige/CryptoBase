@@ -389,8 +389,8 @@ internal static class SM2QuadFormulas
 	// The point at infinity gives some point, which the masks discard.
 	internal static void DoubleTwice(ref SM2QuadState state, int count)
 	{
-		Unsafe.SkipInit(out SM2QuadScratch5 scratch);
-		ref SM2Field29x4Avx2 left = ref AlignedScratch.Start<SM2QuadScratch5, SM2Field29x4Avx2>(ref scratch);
+		Unsafe.SkipInit(out AlignedScratch<InlineArray5<SM2Field29x4Avx2>> scratch);
+		ref SM2Field29x4Avx2 left = ref Unsafe.As<InlineArray5<SM2Field29x4Avx2>, SM2Field29x4Avx2>(ref AlignedScratch.Start(ref scratch));
 		ref SM2Field29x4Avx2 right = ref Unsafe.Add(ref left, 1);
 		ref SM2Field29x4Avx2 first = ref Unsafe.Add(ref left, 2);
 		ref SM2Field29x4Avx2 second = ref Unsafe.Add(ref left, 3);
@@ -1654,8 +1654,8 @@ internal static class SM2QuadFormulas
 	// 2·point in three rounds: E0 and E1 of DoubleTwice and [α′, ·, ·, ·] of O0 alone, with their bounds; X′ and Y′ go to the state carried.
 	internal static void DoubleOnce(ref SM2QuadState state)
 	{
-		Unsafe.SkipInit(out SM2QuadScratch6 scratch);
-		ref SM2Field29x4Avx2 left = ref AlignedScratch.Start<SM2QuadScratch6, SM2Field29x4Avx2>(ref scratch);
+		Unsafe.SkipInit(out AlignedScratch<InlineArray6<SM2Field29x4Avx2>> scratch);
+		ref SM2Field29x4Avx2 left = ref Unsafe.As<InlineArray6<SM2Field29x4Avx2>, SM2Field29x4Avx2>(ref AlignedScratch.Start(ref scratch));
 		ref SM2Field29x4Avx2 right = ref Unsafe.Add(ref left, 1);
 		ref SM2Field29x4Avx2 xs = ref Unsafe.Add(ref left, 2);
 		ref SM2Field29x4Avx2 first = ref Unsafe.Add(ref left, 3);

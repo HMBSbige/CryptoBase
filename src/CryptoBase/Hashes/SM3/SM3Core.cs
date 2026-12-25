@@ -211,7 +211,7 @@ public partial struct SM3Core : IHmacHashCore<SM3Core>
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static void ProcessBlocksSoftware(ref SM3Core hashAlgorithm, ref byte block, int remaining, int rotate15)
 	{
-		Unsafe.SkipInit(out SM3Schedule schedule);
+		Unsafe.SkipInit(out SM3Schedule<uint> schedule);
 		uint a = hashAlgorithm._v0;
 		uint b = hashAlgorithm._v1;
 		uint c = hashAlgorithm._v2;
