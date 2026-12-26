@@ -77,7 +77,7 @@ public sealed class OcspCertificateId
 	}
 
 	// RFC 9919, Sec. 3.1.1, requires SHA-256 of a client, so it is the default; SHA-1 is used only when asked for.
-	internal static OcspCertificateId Create(Certificate certificate, Certificate issuer, HashAlgorithmName hashAlgorithm)
+	internal static void Write(AsnWriter writer, Certificate certificate, Certificate issuer, HashAlgorithmName hashAlgorithm)
 	{
 		string oid = hashAlgorithm.Name switch
 		{
@@ -86,22 +86,21 @@ public sealed class OcspCertificateId
 			_ => throw new NotSupportedException($"The hash algorithm {hashAlgorithm} is not supported for an OCSP certificate identifier.")
 		};
 
-		Span<byte> digest = stackalloc byte[MaxDigestLength];
-		TryHash(oid, certificate.Issuer.Span, digest, out int written);
-		byte[] issuerNameHash = digest.Slice(0, written).ToArray();
-		TryHash(oid, issuer.PublicKeyInfo.PublicKey.Span, digest, out written);
-		byte[] issuerKeyHash = digest.Slice(0, written).ToArray();
-
-		AsnWriter writer = new(AsnEncodingRules.DER);
-
 		using (writer.PushSequence())
 		{
-			writer.WriteObjectIdentifier(oid);
-			writer.WriteNull();
-		}
+			using (writer.PushSequence())
+			{
+				writer.WriteObjectIdentifier(oid);
+				writer.WriteNull();
+			}
 
-		DerReader identifier = new(writer.Encode());
-		return new OcspCertificateId(AlgorithmIdentifier.Read(ref identifier), issuerNameHash, issuerKeyHash, certificate.SerialNumber);
+			Span<byte> digest = stackalloc byte[MaxDigestLength];
+			TryHash(oid, certificate.Issuer.Span, digest, out int written);
+			writer.WriteOctetString(digest.Slice(0, written));
+			TryHash(oid, issuer.PublicKeyInfo.PublicKey.Span, digest, out written);
+			writer.WriteOctetString(digest.Slice(0, written));
+			writer.WriteInteger(certificate.SerialNumber.Span);
+		}
 	}
 
 	// CertID ::= SEQUENCE { hashAlgorithm AlgorithmIdentifier, issuerNameHash OCTET STRING, issuerKeyHash OCTET STRING, serialNumber CertificateSerialNumber }.
@@ -115,17 +114,6 @@ public sealed class OcspCertificateId
 		ReadOnlyMemory<byte> serialNumber = sequence.ReadIntegerBytes();
 		sequence.ThrowIfNotEmpty();
 		return new OcspCertificateId(hashAlgorithm, issuerNameHash, issuerKeyHash, serialNumber);
-	}
-
-	internal void Write(AsnWriter writer)
-	{
-		using (writer.PushSequence())
-		{
-			writer.WriteEncodedValue(HashAlgorithm.Encoded.Span);
-			writer.WriteOctetString(IssuerNameHash.Span);
-			writer.WriteOctetString(IssuerKeyHash.Span);
-			writer.WriteInteger(SerialNumber.Span);
-		}
 	}
 
 	// No digest is empty, so zero bytes written means a hash that is not one of the four.

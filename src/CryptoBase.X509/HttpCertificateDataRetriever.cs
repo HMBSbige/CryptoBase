@@ -137,10 +137,13 @@ public sealed class HttpCertificateDataRetriever : ICertificateDataRetriever
 			if (filled == buffer.Length)
 			{
 				// Full at capacityLimit, below maxLength + 1, so no room is left for the byte past the limit.
-				// A read into no room would pass for the end, so a separate one-byte read probes for more.
+				// Probe for more with the first byte, restoring it if the buffer is the whole body.
 				if (filled == ceiling)
 				{
-					return await body.ReadAsync(new byte[1], cancellationToken).ConfigureAwait(false) is 0 ? buffer.AsMemory() : default;
+					byte first = buffer[0];
+					read = await body.ReadAsync(buffer.AsMemory(0, 1), cancellationToken).ConfigureAwait(false);
+					buffer[0] = first;
+					return read is 0 ? buffer.AsMemory() : default;
 				}
 
 				Array.Resize(ref buffer, (int)Math.Min(buffer.Length * 2L, ceiling));

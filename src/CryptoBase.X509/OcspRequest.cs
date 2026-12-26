@@ -25,11 +25,21 @@ public sealed class OcspRequest
 
 	private static readonly Asn1Tag RequestExtensionsTag = new(TagClass.ContextSpecific, 2, true);
 
-	private OcspRequest(byte[] encoded, OcspCertificateId certificateId, ReadOnlyMemory<byte>? nonce)
+	// The CertID and nonce are slices of the request we just encoded.
+	private OcspRequest(byte[] encoded)
 	{
 		Encoded = encoded;
-		CertificateId = certificateId;
-		Nonce = nonce;
+		DerReader tbs = DerReader.ReadSoleSequence(encoded).ReadSequence();
+		DerReader request = tbs.ReadSequence().ReadSequence();
+		CertificateId = OcspCertificateId.Read(ref request);
+
+		if (tbs.HasData)
+		{
+			DerReader extension = tbs.ReadSequence(RequestExtensionsTag).ReadSequence().ReadSequence();
+			extension.ReadEncodedValue();
+			DerReader value = new(extension.ReadOctetString());
+			Nonce = value.ReadOctetString();
+		}
 	}
 
 	/// <summary>
@@ -68,7 +78,6 @@ public sealed class OcspRequest
 			throw new ArgumentException($"A nonce must not be longer than {MaxNonceLength} bytes.", nameof(nonce));
 		}
 
-		OcspCertificateId certificateId = OcspCertificateId.Create(certificate, issuer, hashAlgorithm);
 		AsnWriter writer = new(AsnEncodingRules.DER);
 
 		// OCSPRequest ::= SEQUENCE { tbsRequest TBSRequest }, and TBSRequest ::= SEQUENCE { requestList SEQUENCE OF Request, requestExtensions [2] EXPLICIT Extensions OPTIONAL }.
@@ -79,7 +88,7 @@ public sealed class OcspRequest
 			using (writer.PushSequence())
 			using (writer.PushSequence())
 			{
-				certificateId.Write(writer);
+				OcspCertificateId.Write(writer, certificate, issuer, hashAlgorithm);
 			}
 
 			if (!nonce.IsEmpty)
@@ -88,29 +97,22 @@ public sealed class OcspRequest
 			}
 		}
 
-		// Assigned only when present: a null in a conditional with a byte[] would convert to an empty value.
-		ReadOnlyMemory<byte>? copy = null;
-
-		if (!nonce.IsEmpty)
-		{
-			copy = nonce.ToArray();
-		}
-
-		return new OcspRequest(writer.Encode(), certificateId, copy);
+		return new OcspRequest(writer.Encode());
 	}
 
 	// One Extension id-pkix-ocsp-nonce, whose extnValue is the DER of Nonce ::= OCTET STRING (RFC 9654, Sec. 2.1), not critical.
 	private static void WriteNonce(AsnWriter writer, ReadOnlySpan<byte> nonce)
 	{
-		AsnWriter value = new(AsnEncodingRules.DER);
-		value.WriteOctetString(nonce);
-
 		using (writer.PushSequence(RequestExtensionsTag))
 		using (writer.PushSequence())
 		using (writer.PushSequence())
 		{
 			writer.WriteObjectIdentifier(NonceOid);
-			writer.WriteOctetString(value.Encode());
+
+			using (writer.PushOctetString())
+			{
+				writer.WriteOctetString(nonce);
+			}
 		}
 	}
 }

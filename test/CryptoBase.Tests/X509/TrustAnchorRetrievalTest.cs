@@ -3084,6 +3084,8 @@ public class TrustAnchorRetrievalTest
 
 		public override int Read(Span<byte> buffer)
 		{
+			// A probe at EOF must not corrupt the response even if the stream writes to its scratch space.
+			buffer.Fill(0xA5);
 			int read = base.Read(buffer);
 			Consumed += read;
 			return read;
