@@ -194,9 +194,9 @@ internal static class ProbablePrime
 			_rounds = GetRounds(bits);
 			_source = source;
 			// Contexts of the limb count of the candidates, for a modulus that the first candidate of each slot replaces; the candidate that passes runs most of its tests alone.
-			ulong[] placeholder = new ulong[limbs];
-			placeholder.AsSpan().Fill(ulong.MaxValue);
-			_pair = MontgomeryKernelDispatch.CreatePair(placeholder, placeholder, out MontgomeryContext first, out MontgomeryContext second, mostlyAlone: true);
+			using CryptoBuffer<ulong> placeholder = CryptoBuffer<ulong>.ShouldUsePool(limbs) ? new CryptoBuffer<ulong>(limbs) : new CryptoBuffer<ulong>(stackalloc ulong[limbs]);
+			placeholder.Span.Fill(ulong.MaxValue);
+			_pair = MontgomeryKernelDispatch.CreatePair(placeholder.Span, placeholder.Span, out MontgomeryContext first, out MontgomeryContext second, mostlyAlone: true);
 			_first = new Candidate(first, bits);
 			_second = new Candidate(second, bits);
 		}
