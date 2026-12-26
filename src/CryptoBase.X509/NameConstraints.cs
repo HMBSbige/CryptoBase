@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 
 namespace CryptoBase.X509;
@@ -533,7 +534,7 @@ internal sealed class ConstrainedNames
 	private readonly ReadOnlyMemory<byte> _subject;
 	private readonly ReadOnlyMemory<byte>[] _alternativeDirectoryNames;
 
-	private ConstrainedNames(DnsNamePattern[] dnsNames, ReadOnlyMemory<byte>[] addresses, Mailbox?[] mailboxes, Mailbox?[] smtpUtf8Mailboxes, ReadOnlyMemory<byte> subject, ReadOnlyMemory<byte>[] alternativeDirectoryNames, int forms)
+	private ConstrainedNames(DnsNamePattern[] dnsNames, ImmutableArray<ReadOnlyMemory<byte>> addresses, Mailbox?[] mailboxes, Mailbox?[] smtpUtf8Mailboxes, ReadOnlyMemory<byte> subject, ReadOnlyMemory<byte>[] alternativeDirectoryNames, int forms)
 	{
 		DnsNames = dnsNames;
 		IPAddresses = addresses;
@@ -547,7 +548,7 @@ internal sealed class ConstrainedNames
 	public DnsNamePattern[] DnsNames { get; }
 
 	// IPv4 addresses in 4 octets and IPv6 addresses in 16.
-	public ReadOnlyMemory<byte>[] IPAddresses { get; }
+	public ImmutableArray<ReadOnlyMemory<byte>> IPAddresses { get; }
 
 	// The mail addresses, or null for one that is not a valid mailbox.
 	public Mailbox?[] Mailboxes { get; }
@@ -606,7 +607,7 @@ internal sealed class ConstrainedNames
 			}
 		}
 
-		return new ConstrainedNames(alternativeName.DnsNamePatterns, [.. alternativeName.IPAddresses], [.. mailboxes], [.. smtpUtf8Mailboxes], certificate.Subject, [.. directoryNames], forms);
+		return new ConstrainedNames(alternativeName.DnsNamePatterns, alternativeName.Addresses, [.. mailboxes], [.. smtpUtf8Mailboxes], certificate.Subject, [.. directoryNames], forms);
 	}
 
 	private DistinguishedName[] ReadDirectoryNames()

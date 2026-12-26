@@ -1362,7 +1362,8 @@ internal sealed class PathNode
 				}
 			}
 
-			_sortedAlternativeNames = names[..count];
+			Array.Resize(ref names, count);
+			_sortedAlternativeNames = names;
 		}
 
 		return _sortedAlternativeNames;
@@ -1371,26 +1372,36 @@ internal sealed class PathNode
 	// A name in the form that the rules of RFC 5280, Secs. 7.2, 7.4 and 7.5, compare byte for byte: a dNSName, the domain of an rfc822Name, and the scheme and host of a URI ignore the case of ASCII letters.
 	private static GeneralName Normalize(GeneralName name)
 	{
-		ReadOnlySpan<byte> value = name.Value.Span;
+		ReadOnlyMemory<byte> value = name.Value;
 
 		return name.Type switch
 		{
 			GeneralNameType.DnsName => name with { Value = ToLower(value, 0) },
-			GeneralNameType.Rfc822Name => name with { Value = ToLower(value, value.LastIndexOf((byte)'@') + 1) },
+			GeneralNameType.Rfc822Name => name with { Value = ToLower(value, value.Span.LastIndexOf((byte)'@') + 1) },
 			GeneralNameType.UniformResourceIdentifier => name with { Value = NormalizeCase(value) },
 			_ => name
 		};
 
-		static byte[] ToLower(ReadOnlySpan<byte> value, int start)
+		static ReadOnlyMemory<byte> ToLower(ReadOnlyMemory<byte> value, int start)
 		{
+			if (!value.Span.Slice(start).ContainsAnyInRange((byte)'A', (byte)'Z'))
+			{
+				return value;
+			}
+
 			byte[] lower = value.ToArray();
 			Ascii.ToLowerInPlace(lower.AsSpan(start), out _);
 			return lower;
 		}
 
 		// RFC 3986, Sec. 6.2.2.1: the scheme, the host and the hexadecimal digits of percent-encodings ignore case; nothing else is normalized, as what else is equivalent depends on the scheme.
-		static byte[] NormalizeCase(ReadOnlySpan<byte> value)
+		static ReadOnlyMemory<byte> NormalizeCase(ReadOnlyMemory<byte> value)
 		{
+			if (!value.Span.ContainsAnyInRange((byte)'A', (byte)'Z') && !value.Span.Contains((byte)'%'))
+			{
+				return value;
+			}
+
 			byte[] uri = value.ToArray();
 			int colon = uri.AsSpan().IndexOf((byte)':');
 

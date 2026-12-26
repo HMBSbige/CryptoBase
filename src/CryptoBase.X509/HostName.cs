@@ -1,13 +1,13 @@
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace CryptoBase.X509;
 
 // A host name to match against a certificate, the reference identifier of RFC 9525, Sec. 6.1: a DNS name in A-labels without the dot of the root, or the octets of an IPv4 or IPv6 address.
-// The string case is the DNS name, and the byte[] case is the 4 or 16 octets of the IP address.
 // The static members give the syntax of host names, for reference identifiers and for the dNSName entries that certificates present.
-internal union HostName(string, byte[])
+internal readonly ref struct HostName
 {
 	private const int MaxNameLength = 253;
 	private const int MaxLabelLength = 63;
@@ -21,13 +21,21 @@ internal union HostName(string, byte[])
 	// Whether the platform's IDNA conversion maps and normalizes names, as ProbeIdnaMapping finds.
 	private static readonly bool MapsIdna = ProbeIdnaMapping();
 
+	private readonly InlineArray16<byte> _address;
+	private readonly int _addressLength;
+
+	// Empty for an IP address.
+	public ReadOnlySpan<char> DnsName { get; }
+
 	// A host name is an IP address if it is one in a notation that RFC 9525 recognizes: dotted decimal for IPv4, as in RFC 3986, Sec. 3.2.2, and the text of RFC 4291, Sec. 2.2, for IPv6, optionally in the brackets of a URI.
 	// Otherwise it must be a DNS name: one trailing dot is removed, and labels that are not ASCII are converted to A-labels.
-	public static HostName Parse(string hostName, string parameterName)
+	public HostName(string hostName)
 	{
-		if (ParseIPAddress(hostName) is { } address)
+		_addressLength = ParseIPAddress(hostName, _address);
+
+		if (_addressLength > 0)
 		{
-			return address;
+			return;
 		}
 
 		string? ascii = Ascii.IsValid(hostName) ? hostName : ToAscii(hostName);
@@ -40,10 +48,16 @@ internal union HostName(string, byte[])
 
 		if (ascii is null || !IsDnsName(name))
 		{
-			throw new ArgumentException("The host name is neither a DNS name nor an IP address.", parameterName);
+			throw new ArgumentException("The host name is neither a DNS name nor an IP address.", nameof(hostName));
 		}
 
-		return name.Length == ascii.Length ? ascii : name.ToString();
+		DnsName = name;
+	}
+
+	public bool MatchesAddress(ReadOnlySpan<byte> address)
+	{
+		ReadOnlySpan<byte> bytes = _address;
+		return _addressLength > 0 && bytes.Slice(0, _addressLength).SequenceEqual(address);
 	}
 
 	// The preferred name syntax of RFC 1034, Sec. 3.5, with a digit allowed first as in RFC 1123, Sec. 2.1, which RFC 5280, Sec. 4.2.1.6, requires of a dNSName: labels of 1 to 63 letters, digits and hyphens that neither start nor end with a hyphen, 253 characters at most, without the dot of the root.
@@ -181,23 +195,21 @@ internal union HostName(string, byte[])
 		}
 	}
 
-	// The octets of an IP address in the notations of Parse, or null.
+	// The number of octets of the address, or zero if it is not an IP address.
 	// Zones, ports and shorthand notations, such as 127.1, are not IP addresses.
-	public static byte[]? ParseIPAddress(ReadOnlySpan<char> source)
+	private static int ParseIPAddress(ReadOnlySpan<char> source, Span<byte> address)
 	{
-		Span<byte> address = stackalloc byte[IPv6Length];
-
 		if (source is ['[', .. var bracketed, ']'])
 		{
-			return TryParseIPv6(bracketed, address) ? address.ToArray() : null;
+			return TryParseIPv6(bracketed, address) ? IPv6Length : 0;
 		}
 
 		if (source.Contains(':'))
 		{
-			return TryParseIPv6(source, address) ? address.ToArray() : null;
+			return TryParseIPv6(source, address) ? IPv6Length : 0;
 		}
 
-		return TryParseIPv4(source, address) ? address.Slice(0, IPv4Length).ToArray() : null;
+		return TryParseIPv4(source, address) ? IPv4Length : 0;
 	}
 
 	// A label that an IPv4 parser may read as a number: decimal digits, or 0x and hexadecimal digits, as in the "ends in a number" check of the WHATWG URL Standard.
@@ -213,7 +225,7 @@ internal union HostName(string, byte[])
 		{
 			int end = i < IPv4Length - 1 ? source.IndexOf('.') : source.Length;
 
-			if (end is < 1 or > 3 || source.Slice(0, end).ContainsAnyExceptInRange('0', '9') || source[0] is '0' && end > 1)
+			if (end is < 1 or > 3 || source[0] is '0' && end > 1)
 			{
 				return false;
 			}
@@ -222,6 +234,11 @@ internal union HostName(string, byte[])
 
 			foreach (char digit in source.Slice(0, end))
 			{
+				if (!char.IsAsciiDigit(digit))
+				{
+					return false;
+				}
+
 				value = value * 10 + digit - '0';
 			}
 

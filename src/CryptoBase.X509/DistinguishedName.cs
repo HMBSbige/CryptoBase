@@ -1,3 +1,4 @@
+using CryptoBase.Internal;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Unicode;
@@ -228,7 +229,9 @@ internal sealed class DistinguishedName
 			return left[0].Matches(right[0]);
 		}
 
-		Span<bool> used = left.Length <= 64 ? stackalloc bool[64] : new bool[left.Length];
+		using CryptoBuffer<bool> buffer = CryptoBuffer<bool>.ShouldUsePool(left.Length) ? new(left.Length) : new(stackalloc bool[left.Length]);
+		Span<bool> used = buffer.Span;
+		used.Clear();
 
 		foreach (NameAttribute attribute in left)
 		{
@@ -267,8 +270,11 @@ internal sealed class DistinguishedName
 			return left[0].MightMatchAlone(right[0]);
 		}
 
-		Span<bool> leftUsed = left.Length <= 64 ? stackalloc bool[64] : new bool[left.Length];
-		Span<bool> rightUsed = left.Length <= 64 ? stackalloc bool[64] : new bool[left.Length];
+		int size = 2 * left.Length;
+		using CryptoBuffer<bool> buffer = CryptoBuffer<bool>.ShouldUsePool(size) ? new(size) : new(stackalloc bool[size]);
+		buffer.Span.Clear();
+		Span<bool> leftUsed = buffer.Span.Slice(0, left.Length);
+		Span<bool> rightUsed = buffer.Span.Slice(left.Length);
 
 		for (int pass = 0; pass < 3; ++pass)
 		{
@@ -406,7 +412,8 @@ internal sealed class DistinguishedName
 	// shortened tells whether any of those was removed, so that equal texts do not show the values equal.
 	private static string Normalize(string text, out bool shortened)
 	{
-		Span<char> buffer = text.Length <= 256 ? stackalloc char[256] : new char[text.Length];
+		using CryptoBuffer<char> scratch = CryptoBuffer<char>.ShouldUsePool(text.Length) ? new(text.Length) : new(stackalloc char[text.Length]);
+		Span<char> buffer = scratch.Span;
 		int length = 0;
 		int spaces = 0;
 		shortened = false;

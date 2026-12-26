@@ -312,7 +312,7 @@ public sealed class Certificate
 	{
 		ArgumentNullException.ThrowIfNull(hostName);
 
-		HostName reference = HostName.Parse(hostName, nameof(hostName));
+		HostName reference = new(hostName);
 		DecodedExtension<SubjectAlternativeName> subjectAlternativeName = DecodedExtensions.SubjectAlternativeName;
 
 		if (subjectAlternativeName.Error is not null)

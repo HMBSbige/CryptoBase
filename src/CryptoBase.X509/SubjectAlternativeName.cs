@@ -18,9 +18,6 @@ namespace CryptoBase.X509;
 /// </remarks>
 public sealed class SubjectAlternativeName
 {
-	// The addresses of IPAddresses, which Matches enumerates without allocating.
-	private readonly List<ReadOnlyMemory<byte>> _addresses;
-
 	private SubjectAlternativeName(GeneralName[] names)
 	{
 		Names = names;
@@ -43,8 +40,8 @@ public sealed class SubjectAlternativeName
 		}
 
 		DnsNames = dnsNames.ToImmutableArray();
-		_addresses = addresses;
-		IPAddresses = addresses.ToImmutableArray();
+		Addresses = addresses.ToImmutableArray();
+		IPAddresses = Addresses;
 		DnsNamePatterns = [.. dnsNamePatterns];
 	}
 
@@ -58,6 +55,9 @@ public sealed class SubjectAlternativeName
 	/// Gets the iPAddress entries, in the order of the encoding, each the 4 octets of an IPv4 address or the 16 octets of an IPv6 address in network byte order; empty if there are none.
 	/// </summary>
 	public IReadOnlyList<ReadOnlyMemory<byte>> IPAddresses { get; }
+
+	// The same addresses for matching and name constraints, without boxing the enumerator.
+	internal ImmutableArray<ReadOnlyMemory<byte>> Addresses { get; }
 
 	// Every entry, in the order of the encoding.
 	internal IReadOnlyList<GeneralName> Names { get; }
@@ -115,16 +115,25 @@ public sealed class SubjectAlternativeName
 	{
 		ArgumentNullException.ThrowIfNull(hostName);
 
-		return Matches(HostName.Parse(hostName, nameof(hostName)));
+		return Matches(new HostName(hostName));
 	}
 
-	internal bool Matches(HostName hostName)
+	internal bool Matches(in HostName hostName)
 	{
-		return hostName switch
+		if (!hostName.DnsName.IsEmpty)
 		{
-			string dnsName => MatchesDnsName(dnsName),
-			byte[] address => MatchesAddress(address)
-		};
+			return MatchesDnsName(hostName.DnsName);
+		}
+
+		foreach (ReadOnlyMemory<byte> entry in Addresses)
+		{
+			if (hostName.MatchesAddress(entry.Span))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private bool MatchesDnsName(ReadOnlySpan<char> dnsName)
@@ -137,19 +146,6 @@ public sealed class SubjectAlternativeName
 		foreach (DnsNamePattern pattern in DnsNamePatterns)
 		{
 			if (pattern.IsValid && Ascii.EqualsIgnoreCase(pattern.IsWildcard ? parent : dnsName, pattern.Base))
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	private bool MatchesAddress(ReadOnlySpan<byte> address)
-	{
-		foreach (ReadOnlyMemory<byte> entry in _addresses)
-		{
-			if (entry.Span.SequenceEqual(address))
 			{
 				return true;
 			}

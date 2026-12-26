@@ -10,6 +10,28 @@ namespace CryptoBase.Tests.X509;
 public class SubjectAlternativeNameTest
 {
 	[Test]
+	public async Task MatchesIpAddressesWithoutAllocating()
+	{
+		SubjectAlternativeNameBuilder builder = new();
+		builder.AddIpAddress(IPAddress.Parse("192.0.2.1"));
+		builder.AddIpAddress(IPAddress.Parse("2001:db8::1"));
+		SubjectAlternativeName names = SubjectAlternativeName.Decode(builder.Build().RawData);
+
+		bool matches = MatchBoth(names);
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		matches &= MatchBoth(names);
+		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+		await Assert.That(matches).IsTrue();
+		await Assert.That(allocated).IsZero();
+
+		static bool MatchBoth(SubjectAlternativeName names)
+		{
+			return names.MatchesHostName("192.0.2.1") && names.MatchesHostName("[2001:db8::1]");
+		}
+	}
+
+	[Test]
 	public async Task DecodesWhatTheBclEncodes()
 	{
 		SubjectAlternativeNameBuilder builder = new();
