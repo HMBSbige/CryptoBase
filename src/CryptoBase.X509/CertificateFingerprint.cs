@@ -64,6 +64,12 @@ public sealed class CertificateFingerprint
 		Digest = digest.ToArray();
 	}
 
+	private CertificateFingerprint(HashAlgorithmName hashAlgorithm, byte[] digest)
+	{
+		HashAlgorithm = hashAlgorithm;
+		Digest = digest;
+	}
+
 	/// <summary>
 	/// Gets the hash function: that of a registered hash function, or the token that names another.
 	/// </summary>
@@ -123,7 +129,14 @@ public sealed class CertificateFingerprint
 			return false;
 		}
 
-		byte[] digest = new byte[(hex.Length + 1) / 3];
+		int length = (hex.Length + 1) / 3;
+
+		if (index >= 0 && length != Registered[index].Length)
+		{
+			return false;
+		}
+
+		byte[] digest = GC.AllocateUninitializedArray<byte>(length);
 
 		for (int i = 0; i < digest.Length; ++i)
 		{
@@ -131,11 +144,6 @@ public sealed class CertificateFingerprint
 			{
 				return false;
 			}
-		}
-
-		if (index >= 0 && digest.Length != Registered[index].Length)
-		{
-			return false;
 		}
 
 		fingerprint = new CertificateFingerprint(index < 0 ? new HashAlgorithmName(name.ToString()) : Registered[index].Algorithm, digest);
@@ -148,15 +156,19 @@ public sealed class CertificateFingerprint
 	/// <returns>The attribute value, such as <c>sha-256 12:DF:3E:…</c>, which <see cref="Parse" /> decodes to the hash function and digest of the instance.</returns>
 	public override string ToString()
 	{
-		string hex = Convert.ToHexString(Digest.Span);
-		StringBuilder builder = new(TextualName(HashAlgorithm), hex.Length * 3 / 2 + 16);
-
-		for (int i = 0; i < hex.Length; i += 2)
+		string name = TextualName(HashAlgorithm);
+		return string.Create(checked(name.Length + 3 * Digest.Length), (name, Digest), static (text, state) =>
 		{
-			builder.Append(i is 0 ? ' ' : ':').Append(hex, i, 2);
-		}
+			state.name.CopyTo(text);
+			int offset = state.name.Length;
 
-		return builder.ToString();
+			foreach (byte value in state.Digest.Span)
+			{
+				text[offset] = offset == state.name.Length ? ' ' : ':';
+				value.TryFormat(text.Slice(offset + 1, 2), out _, "X2");
+				offset += 3;
+			}
+		});
 	}
 
 	// The registered name of a registered hash function, or the token of another.
