@@ -201,6 +201,20 @@ public class SignedCertificateTimestampTest
 		}
 	}
 
+	// RFC 6962, Sec. 3.3: a list has up to 2^16-1 bytes after its length.
+	[Test]
+	public async Task DecodesTheLongestList()
+	{
+		byte[] list = List(Sct(signature: new byte[65486]));
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(list.Length).IsEqualTo(2 + 65535);
+			await Assert.That(SignedCertificateTimestamp.DecodeList(list).Count).IsEqualTo(1);
+			await Assert.That(SignedCertificateTimestamp.DecodeExtension(Tlv(0x04, list)).Count).IsEqualTo(1);
+		}
+	}
+
 	public static IEnumerable<Func<(string Case, byte[] List)>> MalformedLists()
 	{
 		byte[] sct = Sct();

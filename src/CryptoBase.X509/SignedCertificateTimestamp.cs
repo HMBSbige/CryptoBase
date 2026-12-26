@@ -23,6 +23,9 @@ public sealed class SignedCertificateTimestamp
 {
 	private const int LogIdLength = 32;
 
+	// The longest SignedCertificateTimestampList (RFC 6962, Sec. 3.3), with the 2 bytes of its length.
+	private const int MaxListLength = sizeof(ushort) + ushort.MaxValue;
+
 	// LogEntryType (RFC 6962, Sec. 3.1).
 	private const ushort X509Entry = 0;
 	private const ushort PrecertEntry = 1;
@@ -76,8 +79,8 @@ public sealed class SignedCertificateTimestamp
 	/// <exception cref="ArgumentException"><paramref name="source" /> is not a SignedCertificateTimestampList.</exception>
 	public static IReadOnlyList<SignedCertificateTimestamp> DecodeList(ReadOnlySpan<byte> source)
 	{
-		// The length of the list before the copy, so that a source of any length is not copied.
-		if (source.Length < sizeof(ushort) || BinaryPrimitives.ReadUInt16BigEndian(source) != source.Length - sizeof(ushort))
+		// A longer source is not copied.
+		if (source.Length > MaxListLength)
 		{
 			throw new ArgumentException("The list of signed certificate timestamps is invalid.", nameof(source));
 		}
@@ -101,8 +104,8 @@ public sealed class SignedCertificateTimestamp
 	/// <exception cref="ArgumentException"><paramref name="value" /> is not such a value.</exception>
 	public static IReadOnlyList<SignedCertificateTimestamp> DecodeExtension(ReadOnlySpan<byte> value)
 	{
-		// The longest value: the DER header of an OCTET STRING of 65537 bytes, 5 bytes, before the 2 bytes of the length of the list and its contents, so that a longer value is not copied.
-		if (value.Length > 5 + sizeof(ushort) + ushort.MaxValue)
+		// The longest list is in an OCTET STRING whose DER header has 5 bytes, and a longer value is not copied.
+		if (value.Length > 5 + MaxListLength)
 		{
 			throw new ArgumentException("The extension of signed certificate timestamps is invalid.", nameof(value));
 		}
@@ -312,82 +315,42 @@ public sealed class SignedCertificateTimestamp
 	// struct { SerializedSCT sct_list<1..2^16-1>; } SignedCertificateTimestampList, and opaque SerializedSCT<1..2^16-1>.
 	private static IReadOnlyList<SignedCertificateTimestamp> ReadList(ReadOnlyMemory<byte> source)
 	{
-		ReadOnlyMemory<byte> list = ReadVector(ref source);
-
-		if (!source.IsEmpty || list.IsEmpty)
-		{
-			throw new AsnContentException();
-		}
-
+		TlsReader reader = new(source);
+		TlsReader list = new(reader.ReadVector16());
+		reader.ThrowIfNotEmpty();
 		ImmutableArray<SignedCertificateTimestamp>.Builder timestamps = ImmutableArray.CreateBuilder<SignedCertificateTimestamp>();
 
-		while (!list.IsEmpty)
+		// The list has at least one timestamp, and a timestamp at least its version, so an empty one is input that ends early.
+		do
 		{
-			ReadOnlyMemory<byte> serialized = ReadVector(ref list);
+			TlsReader timestamp = new(list.ReadVector16());
 
-			if (serialized.IsEmpty)
+			if (timestamp.ReadUInt8() is 0)
 			{
-				throw new AsnContentException();
+				timestamps.Add(Read(timestamp));
 			}
-
-			if (serialized.Span[0] is 0)
-			{
-				timestamps.Add(Read(serialized.Slice(1)));
-			}
-		}
+		} while (list.HasData);
 
 		return timestamps.DrainToImmutable();
 	}
 
 	// struct { Version sct_version; LogID id; uint64 timestamp; CtExtensions extensions; digitally-signed struct { … }; } SignedCertificateTimestamp, after the version.
 	// CtExtensions is opaque<0..2^16-1>, and the signature a SignatureAndHashAlgorithm before opaque<0..2^16-1> (RFC 5246, Sec. 4.7).
-	private static SignedCertificateTimestamp Read(ReadOnlyMemory<byte> source)
+	private static SignedCertificateTimestamp Read(TlsReader reader)
 	{
-		if (source.Length < LogIdLength + sizeof(ulong))
-		{
-			throw new AsnContentException();
-		}
-
-		ReadOnlyMemory<byte> logId = source.Slice(0, LogIdLength);
-		ulong milliseconds = BinaryPrimitives.ReadUInt64BigEndian(source.Span.Slice(LogIdLength));
-		source = source.Slice(LogIdLength + sizeof(ulong));
-		ReadOnlyMemory<byte> extensions = ReadVector(ref source);
-
-		if (source.Length < sizeof(ushort))
-		{
-			throw new AsnContentException();
-		}
-
-		ushort algorithm = BinaryPrimitives.ReadUInt16BigEndian(source.Span);
-		source = source.Slice(sizeof(ushort));
-		ReadOnlyMemory<byte> signature = ReadVector(ref source);
+		ReadOnlyMemory<byte> logId = reader.ReadBytes(LogIdLength);
+		ulong milliseconds = reader.ReadUInt64();
+		ReadOnlyMemory<byte> extensions = reader.ReadVector16();
+		ushort algorithm = reader.ReadUInt16();
+		ReadOnlyMemory<byte> signature = reader.ReadVector16();
+		reader.ThrowIfNotEmpty();
 
 		// A time beyond the year 9999 is no time that a log signed.
-		if (!source.IsEmpty || milliseconds > (ulong)DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+		if (milliseconds > (ulong)DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
 		{
 			throw new AsnContentException();
 		}
 
 		return new SignedCertificateTimestamp(logId, DateTimeOffset.FromUnixTimeMilliseconds((long)milliseconds), extensions, algorithm, signature);
-	}
-
-	// A vector of TLS whose length takes two bytes (RFC 5246, Sec. 4.3), which source then no longer holds.
-	private static ReadOnlyMemory<byte> ReadVector(ref ReadOnlyMemory<byte> source)
-	{
-		if (source.Length < sizeof(ushort))
-		{
-			throw new AsnContentException();
-		}
-
-		int length = BinaryPrimitives.ReadUInt16BigEndian(source.Span);
-
-		if (length > source.Length - sizeof(ushort))
-		{
-			throw new AsnContentException();
-		}
-
-		ReadOnlyMemory<byte> vector = source.Slice(sizeof(ushort), length);
-		source = source.Slice(sizeof(ushort) + length);
-		return vector;
 	}
 }
