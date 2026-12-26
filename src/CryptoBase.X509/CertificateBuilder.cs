@@ -1,3 +1,5 @@
+using CryptoBase.Internal;
+
 namespace CryptoBase.X509;
 
 /// <summary>
@@ -227,21 +229,25 @@ public sealed class CertificateBuilder
 	}
 
 	// SEQUENCE { toBeSigned, signatureAlgorithm, signature BIT STRING }, the form of a certificate and of a certification request.
-	internal static byte[] SignAndEncode(byte[] toBeSigned, AlgorithmIdentifier signatureAlgorithm, ISignatureKey key, SignatureAlgorithm algorithm)
+	internal static byte[] SignAndEncode(AsnWriter toBeSigned, AlgorithmIdentifier signatureAlgorithm, ISignatureKey key, SignatureAlgorithm algorithm)
 	{
-		byte[] signature = new byte[key.GetMaxSignatureLength(algorithm)];
-		int signatureLength = key.Sign(algorithm, toBeSigned, signature);
-
-		AsnWriter writer = new(AsnEncodingRules.DER);
-
-		using (writer.PushSequence())
+		return toBeSigned.Encode((signatureAlgorithm, key, algorithm), static (state, data) =>
 		{
-			writer.WriteEncodedValue(toBeSigned);
-			writer.WriteEncodedValue(signatureAlgorithm.Encoded.Span);
-			writer.WriteBitString(signature.AsSpan(0, signatureLength));
-		}
+			int maxLength = state.key.GetMaxSignatureLength(state.algorithm);
+			using CryptoBuffer<byte> signature = CryptoBuffer<byte>.ShouldUsePool(maxLength) ? new(maxLength) : new(stackalloc byte[maxLength]);
+			int signatureLength = state.key.Sign(state.algorithm, data, signature.Span);
 
-		return writer.Encode();
+			AsnWriter writer = new(AsnEncodingRules.DER);
+
+			using (writer.PushSequence())
+			{
+				writer.WriteEncodedValue(data);
+				writer.WriteEncodedValue(state.signatureAlgorithm.Encoded.Span);
+				writer.WriteBitString(signature.Span.Slice(0, signatureLength));
+			}
+
+			return writer.Encode();
+		});
 	}
 
 	// RFC 4055, Sec. 3.1: the parameters of an id-RSASSA-PSS key in the issuer's certificate limit the signatures that verify with it, whatever the object of the private key allows.
@@ -294,9 +300,13 @@ public sealed class CertificateBuilder
 			hasSubjectKeyIdentifier |= extension.Oid is CertificateExtension.SubjectKeyIdentifier;
 		}
 
-		CertificateExtension[] authorityKeyIdentifier = hasAuthorityKeyIdentifier ? [] : [CreateAuthorityKeyIdentifier(issuer)];
-		CertificateExtension[] subjectKeyIdentifier = hasSubjectKeyIdentifier ? [] : [CreateSubjectKeyIdentifier(subjectPublicKeyInfo)];
-		return [.. extensions, .. authorityKeyIdentifier, .. subjectKeyIdentifier];
+		return (hasAuthorityKeyIdentifier, hasSubjectKeyIdentifier) switch
+		{
+			(true, true) => extensions,
+			(true, false) => [.. extensions, CreateSubjectKeyIdentifier(subjectPublicKeyInfo)],
+			(false, true) => [.. extensions, CreateAuthorityKeyIdentifier(issuer)],
+			(false, false) => [.. extensions, CreateAuthorityKeyIdentifier(issuer), CreateSubjectKeyIdentifier(subjectPublicKeyInfo)]
+		};
 	}
 
 	// AuthorityKeyIdentifier ::= SEQUENCE { keyIdentifier [0] KeyIdentifier OPTIONAL, … }, non-critical as RFC 5280, Sec. 4.2.1.1, requires.
@@ -313,37 +323,59 @@ public sealed class CertificateBuilder
 
 		using (writer.PushSequence())
 		{
-			writer.WriteOctetString(issuerKeyIdentifier.Value is { } keyIdentifier ? keyIdentifier.Span : SHA1.HashData(issuer.PublicKeyInfo.PublicKey.Span), AuthorityKeyIdentifier.KeyIdentifierTag);
+			if (issuerKeyIdentifier.Value is { } keyIdentifier)
+			{
+				writer.WriteOctetString(keyIdentifier.Span, AuthorityKeyIdentifier.KeyIdentifierTag);
+			}
+			else
+			{
+				WriteKeyIdentifier(writer, issuer.PublicKeyInfo, AuthorityKeyIdentifier.KeyIdentifierTag);
+			}
 		}
 
-		return new CertificateExtension(CertificateExtension.AuthorityKeyIdentifier, false, writer.Encode());
+		return CertificateExtension.Create(CertificateExtension.AuthorityKeyIdentifier, false, writer);
 	}
 
 	// SubjectKeyIdentifier ::= OCTET STRING, non-critical as RFC 5280, Sec. 4.2.1.2, requires.
-	// The identifier is its method (1), the SHA-1 hash of the value of the BIT STRING subjectPublicKey.
 	private static CertificateExtension CreateSubjectKeyIdentifier(SubjectPublicKeyInfo subjectPublicKeyInfo)
 	{
 		AsnWriter writer = new(AsnEncodingRules.DER);
-		writer.WriteOctetString(SHA1.HashData(subjectPublicKeyInfo.PublicKey.Span));
-		return new CertificateExtension(CertificateExtension.SubjectKeyIdentifier, false, writer.Encode());
+		WriteKeyIdentifier(writer, subjectPublicKeyInfo);
+		return CertificateExtension.Create(CertificateExtension.SubjectKeyIdentifier, false, writer);
 	}
 
-	// 126 random bits in 16 bytes whose first is in [0x40, 0x7F], so the INTEGER takes 16 bytes with no zero byte for the sign.
-	private static byte[] CreateSerialNumber()
+	// RFC 5280, Sec. 4.2.1.2, method (1): the SHA-1 hash of the value of the BIT STRING subjectPublicKey.
+	private static void WriteKeyIdentifier(AsnWriter writer, SubjectPublicKeyInfo publicKeyInfo, Asn1Tag? tag = null)
 	{
-		byte[] serialNumber = new byte[RandomSerialNumberLength];
-		RandomNumberGenerator.Fill(serialNumber);
-		serialNumber[0] = (byte)(0x40 | serialNumber[0] & 0x3F);
-		return serialNumber;
+		Span<byte> digest = stackalloc byte[SHA1.HashSizeInBytes];
+		SHA1.HashData(publicKeyInfo.PublicKey.Span, digest);
+		writer.WriteOctetString(digest, tag);
+	}
+
+	private void WriteSerialNumber(AsnWriter writer)
+	{
+		ReadOnlySpan<byte> serialNumber = SerialNumber.Span;
+
+		if (!serialNumber.IsEmpty)
+		{
+			writer.WriteIntegerUnsigned(serialNumber.Slice(serialNumber.IndexOfAnyExcept((byte)0)));
+			return;
+		}
+
+		// 126 random bits in 16 bytes whose first is in [0x40, 0x7F], so the INTEGER takes 16 bytes with no zero byte for the sign.
+		Span<byte> random = stackalloc byte[RandomSerialNumberLength];
+		RandomNumberGenerator.Fill(random);
+		random[0] = (byte)(0x40 | random[0] & 0x3F);
+		writer.WriteIntegerUnsigned(random);
 	}
 
 	private Certificate Issue(ReadOnlyMemory<byte> issuerName, AlgorithmIdentifier signatureAlgorithm, DateTimeOffset notBefore, DateTimeOffset notAfter, SubjectPublicKeyInfo subjectPublicKeyInfo, CertificateExtension[] extensions, ISignatureKey key, SignatureAlgorithm algorithm, string keyParameterName)
 	{
-		byte[] tbsCertificate = WriteTbsCertificate(issuerName.Span, signatureAlgorithm, notBefore, notAfter, subjectPublicKeyInfo, extensions);
+		AsnWriter tbsCertificate = WriteTbsCertificate(issuerName.Span, signatureAlgorithm, notBefore, notAfter, subjectPublicKeyInfo, extensions);
 		return Certificate.Decode(SignAndEncode(tbsCertificate, signatureAlgorithm, key, algorithm), keyParameterName);
 	}
 
-	private byte[] WriteTbsCertificate(ReadOnlySpan<byte> issuerName, AlgorithmIdentifier signatureAlgorithm, DateTimeOffset notBefore, DateTimeOffset notAfter, SubjectPublicKeyInfo subjectPublicKeyInfo, CertificateExtension[] extensions)
+	private AsnWriter WriteTbsCertificate(ReadOnlySpan<byte> issuerName, AlgorithmIdentifier signatureAlgorithm, DateTimeOffset notBefore, DateTimeOffset notAfter, SubjectPublicKeyInfo subjectPublicKeyInfo, CertificateExtension[] extensions)
 	{
 		AsnWriter writer = new(AsnEncodingRules.DER);
 
@@ -354,8 +386,7 @@ public sealed class CertificateBuilder
 				writer.WriteInteger(2);
 			}
 
-			ReadOnlySpan<byte> serialNumber = SerialNumber.Span;
-			writer.WriteIntegerUnsigned(serialNumber.IsEmpty ? CreateSerialNumber() : serialNumber.Slice(serialNumber.IndexOfAnyExcept((byte)0)));
+			WriteSerialNumber(writer);
 			writer.WriteEncodedValue(signatureAlgorithm.Encoded.Span);
 			writer.WriteEncodedValue(issuerName);
 
@@ -377,6 +408,6 @@ public sealed class CertificateBuilder
 			}
 		}
 
-		return writer.Encode();
+		return writer;
 	}
 }

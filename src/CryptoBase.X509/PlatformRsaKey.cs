@@ -328,7 +328,7 @@ public sealed class PlatformRsaKey : ISignatureKey
 		using (writer.PushSequence())
 		{
 			writer.WriteEncodedValue(RsaEncryption);
-			writer.WriteBitString(rsaPublicKey.Encode());
+			rsaPublicKey.Encode(writer, static (output, encoded) => output.WriteBitString(encoded));
 		}
 
 		return (publicKey, writer.Encode());

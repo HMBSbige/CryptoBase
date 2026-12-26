@@ -103,6 +103,12 @@ public sealed class CertificateExtension
 	/// </summary>
 	public ReadOnlyMemory<byte> Value { get; }
 
+	// For an extension we encode ourselves, with a known identifier.
+	internal static CertificateExtension Create(string oid, bool critical, AsnWriter value)
+	{
+		return new CertificateExtension(oid, critical, value.Encode().AsMemory());
+	}
+
 	// Extension ::= SEQUENCE { extnID OBJECT IDENTIFIER, critical BOOLEAN DEFAULT FALSE, extnValue OCTET STRING }; DER omits critical when it is FALSE.
 	// The value is a slice of the reader's memory.
 	internal static CertificateExtension Read(ref DerReader reader)

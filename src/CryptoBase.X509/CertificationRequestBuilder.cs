@@ -47,12 +47,12 @@ public sealed class CertificationRequestBuilder
 		AlgorithmIdentifier signatureAlgorithm = CertificateBuilder.GetSignatureAlgorithm(key, algorithm);
 		CertificateExtension[] extensions = CertificateBuilder.CopyExtensions(Extensions);
 		SubjectPublicKeyInfo publicKeyInfo = CertificateBuilder.ExportSubjectPublicKeyInfo(key, nameof(key));
-		byte[] certificationRequestInfo = WriteCertificationRequestInfo(publicKeyInfo, extensions);
+		AsnWriter certificationRequestInfo = WriteCertificationRequestInfo(publicKeyInfo, extensions);
 
 		return CertificationRequest.Decode(CertificateBuilder.SignAndEncode(certificationRequestInfo, signatureAlgorithm, key, algorithm), nameof(key));
 	}
 
-	private byte[] WriteCertificationRequestInfo(SubjectPublicKeyInfo publicKeyInfo, CertificateExtension[] extensions)
+	private AsnWriter WriteCertificationRequestInfo(SubjectPublicKeyInfo publicKeyInfo, CertificateExtension[] extensions)
 	{
 		AsnWriter writer = new(AsnEncodingRules.DER);
 
@@ -79,6 +79,6 @@ public sealed class CertificationRequestBuilder
 			}
 		}
 
-		return writer.Encode();
+		return writer;
 	}
 }
