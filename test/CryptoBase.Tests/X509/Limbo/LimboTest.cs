@@ -27,45 +27,40 @@ public class LimboTest
 	public async Task TestcasesHaveTheExpectedResults()
 	{
 		IReadOnlyList<LimboTestcase> testcases = LimboTestcases.All;
-		ConcurrentDictionary<string, Outcome> outcomes = new();
+		Outcome?[] outcomes = new Outcome?[testcases.Count];
 		long start = Stopwatch.GetTimestamp();
 
-		await Parallel.ForEachAsync(testcases.Where(static testcase => !IsDenialOfService(testcase)), async (testcase, _) => outcomes[testcase.Id] = await EvaluateAsync(testcase, SignatureKey.ImportSubjectPublicKeyInfo));
-
-		// One at a time, so that no other testcase slows them.
-		foreach (LimboTestcase testcase in testcases.Where(IsDenialOfService))
+		// Leave the timed cases for the sequential pass, so no other testcase slows them.
+		await Parallel.ForAsync(0, testcases.Count, async (index, token) =>
 		{
-			long testcaseStart = Stopwatch.GetTimestamp();
-
-			try
+			LimboTestcase testcase = testcases[index];
+			if (!IsDenialOfService(testcase))
 			{
-				outcomes[testcase.Id] = await Task.Run(() => EvaluateAsync(testcase, SignatureKey.ImportSubjectPublicKeyInfo)).WaitAsync(DenialOfServiceTimeout);
+				outcomes[index] = await EvaluateAsync(testcase, SignatureKey.ImportSubjectPublicKeyInfo, token);
 			}
-			catch (TimeoutException)
-			{
-				outcomes[testcase.Id] = new Outcome("TIMEOUT", $"The validation took more than {DenialOfServiceTimeout.TotalSeconds} seconds.");
-			}
-
-			Console.WriteLine($"{testcase.Id}: {outcomes[testcase.Id].Result} in {Stopwatch.GetElapsedTime(testcaseStart).TotalMilliseconds:F1} ms");
-		}
-
-		TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
+		});
 
 		int conformant = 0;
 		int skipped = 0;
+		List<string> skippedCrlTestcases = [];
 		List<string> tolerated = [];
 		List<string> nonconformant = [];
 		List<string> stale = [];
 
-		foreach (LimboTestcase testcase in testcases)
+		foreach ((int index, LimboTestcase testcase) in testcases.Index())
 		{
-			Outcome outcome = outcomes[testcase.Id];
+			Outcome outcome = outcomes[index] ?? await EvaluateWithTimeoutAsync(testcase);
 			bool unexpectedSuccess = LimboTolerances.UnexpectedSuccesses.ContainsKey(testcase.Id);
 			bool unexpectedFailure = LimboTolerances.UnexpectedFailures.ContainsKey(testcase.Id);
 
 			if (outcome.Result is Skipped)
 			{
 				++skipped;
+
+				if (testcase.Crls.Length > 0)
+				{
+					skippedCrlTestcases.Add(testcase.Id);
+				}
 
 				if (unexpectedSuccess || unexpectedFailure)
 				{
@@ -88,6 +83,7 @@ public class LimboTest
 			}
 		}
 
+		TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
 		int run = testcases.Count - skipped;
 		string summary = $"x509-limbo: {testcases.Count} testcases in {elapsed.TotalSeconds:F1} s: {conformant} conformant, {tolerated.Count + nonconformant.Count} nonconformant ({tolerated.Count} tolerated), {skipped} skipped; {100.0 * conformant / run:F2}% of those run conform.";
 		Console.WriteLine(summary);
@@ -97,19 +93,16 @@ public class LimboTest
 			Console.WriteLine($"tolerated: {line}");
 		}
 
-		string[] crlTestcases = [.. testcases.Where(static testcase => testcase.Crls.Length > 0).Select(static testcase => testcase.Id)];
-		string[] skippedCrlTestcases = [.. crlTestcases.Where(id => outcomes[id].Result is Skipped)];
-
 		using (Assert.Multiple())
 		{
 			await Assert.That(nonconformant).IsEmpty().Because(string.Join(Environment.NewLine, nonconformant.Take(50)));
 			await Assert.That(stale).IsEmpty().Because(string.Join(Environment.NewLine, stale));
-			await Assert.That(crlTestcases).IsNotEmpty();
+			await Assert.That(testcases).Any(static testcase => testcase.Crls.Length > 0);
 			await Assert.That(skippedCrlTestcases).IsEmpty().Because(string.Join(Environment.NewLine, skippedCrlTestcases));
 		}
 	}
 
-	// Each tolerated id must name a testcase, so that a misspelled id does not hide a nonconformance, and appear in one table only.
+	// Each tolerated id must name exactly one testcase and appear in one table only.
 	[Test]
 	public async Task ToleratedTestcasesExist()
 	{
@@ -118,7 +111,8 @@ public class LimboTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(tolerated).All(ids.Contains);
+			await Assert.That(ids.Count).IsEqualTo(LimboTestcases.All.Count);
+			await Assert.That(ids).IsSupersetOf(tolerated);
 			await Assert.That(tolerated).HasDistinctItems();
 			await Assert.That(LimboTolerances.UnexpectedSuccesses.Values.Concat(LimboTolerances.UnexpectedFailures.Values)).All(static reason => reason.Length > 0);
 		}
@@ -131,10 +125,10 @@ public class LimboTest
 		LimboTestcase[] testcases = [.. LimboTestcases.All.Where(static testcase => !IsDenialOfService(testcase) && HasRsaKey(testcase))];
 		ConcurrentBag<string> differences = [];
 
-		await Parallel.ForEachAsync(testcases, async (testcase, _) =>
+		await Parallel.ForEachAsync(testcases, async (testcase, token) =>
 		{
-			Outcome core = await EvaluateAsync(testcase, SignatureKey.ImportSubjectPublicKeyInfo);
-			Outcome platform = await EvaluateAsync(testcase, ImportWithoutRsa);
+			Outcome core = await EvaluateAsync(testcase, SignatureKey.ImportSubjectPublicKeyInfo, token);
+			Outcome platform = await EvaluateAsync(testcase, ImportWithoutRsa, token);
 
 			if (core != platform)
 			{
@@ -169,6 +163,26 @@ public class LimboTest
 		return testcase.Features.Contains("denial-of-service") || testcase.Id.StartsWith("pathological::", StringComparison.Ordinal);
 	}
 
+	private static async Task<Outcome> EvaluateWithTimeoutAsync(LimboTestcase testcase)
+	{
+		long start = Stopwatch.GetTimestamp();
+		using CancellationTokenSource timeout = new(DenialOfServiceTimeout);
+		CancellationToken token = timeout.Token;
+		Outcome outcome;
+
+		try
+		{
+			outcome = await Task.Run(() => EvaluateAsync(testcase, SignatureKey.ImportSubjectPublicKeyInfo, token).AsTask(), token).WaitAsync(token);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			outcome = new Outcome("TIMEOUT", $"The validation took more than {DenialOfServiceTimeout.TotalSeconds} seconds.");
+		}
+
+		Console.WriteLine($"{testcase.Id}: {outcome.Result} in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms");
+		return outcome;
+	}
+
 	// Whether a certificate of the testcase that decodes has an rsaEncryption or id-RSASSA-PSS key.
 	private static bool HasRsaKey(LimboTestcase testcase)
 	{
@@ -185,7 +199,7 @@ public class LimboTest
 		});
 	}
 
-	private static async Task<Outcome> EvaluateAsync(LimboTestcase testcase, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey)
+	private static async ValueTask<Outcome> EvaluateAsync(LimboTestcase testcase, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey, CancellationToken cancellationToken)
 	{
 		if (testcase.Features.FirstOrDefault(static feature => !SupportedFeatures.Contains(feature)) is { } feature)
 		{
@@ -239,7 +253,7 @@ public class LimboTest
 			TimeProvider = new FixedTimeProvider(testcase.ValidationTime ?? new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))
 		};
 
-		CertificateValidationResult result = await validator.ValidateAsync(context);
+		CertificateValidationResult result = await validator.ValidateAsync(context, cancellationToken);
 
 		if (!result.IsValid)
 		{
@@ -274,5 +288,5 @@ public class LimboTest
 		};
 	}
 
-	private sealed record Outcome(string Result, string Detail);
+	private readonly record struct Outcome(string Result, string Detail);
 }
