@@ -7,51 +7,44 @@ namespace CryptoBase.Tests.X509.Limbo;
 // Only the fields that the harness uses are read; limbo-schema.json describes them all.
 internal static partial class LimboTestcases
 {
-	private static readonly Lazy<LimboFile> Data = new(Load);
+	public static IReadOnlyList<LimboTestcase> All { get; } = Load();
 
-	public static IReadOnlyList<LimboTestcase> All => Data.Value.Testcases;
-
-	private static LimboFile Load()
+	private static LimboTestcase[] Load()
 	{
 		LimboFile file = TestVectorJson.ReadSubmodule(TestUtils.SubmodulePath("X509LimboTestcases"), LimboJsonContext.Default.LimboFile);
-		return file.Version is 1 ? file : throw new JsonException($"limbo.json has version {file.Version}, not 1.");
+		return file.Version is 1 ? file.Testcases : throw new JsonException($"limbo.json has version {file.Version}, not 1.");
 	}
 
-	[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
+	private sealed record LimboFile(int Version, LimboTestcase[] Testcases);
+
+	[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 	[JsonSerializable(typeof(LimboFile))]
 	private sealed partial class LimboJsonContext : JsonSerializerContext;
 }
 
-internal sealed class LimboFile
-{
-	public int Version { get; init; }
-
-	public LimboTestcase[] Testcases { get; init; } = [];
-}
-
 internal sealed class LimboTestcase
 {
-	public string Id { get; init; } = "";
+	public required string Id { get; init; }
 
 	public string[] Features { get; init; } = [];
 
-	public string ValidationKind { get; init; } = "";
+	public required string ValidationKind { get; init; }
 
-	public string[] TrustedCerts { get; init; } = [];
+	public required string[] TrustedCerts { get; init; }
 
-	public string[] UntrustedIntermediates { get; init; } = [];
+	public required string[] UntrustedIntermediates { get; init; }
 
-	public string PeerCertificate { get; init; } = "";
+	public required string PeerCertificate { get; init; }
 
 	public DateTimeOffset? ValidationTime { get; init; }
 
-	public string[] SignatureAlgorithms { get; init; } = [];
+	public required string[] SignatureAlgorithms { get; init; }
 
-	public string[] KeyUsage { get; init; } = [];
+	public required string[] KeyUsage { get; init; }
 
-	public string[] ExtendedKeyUsage { get; init; } = [];
+	public required string[] ExtendedKeyUsage { get; init; }
 
-	public string ExpectedResult { get; init; } = "";
+	public required string ExpectedResult { get; init; }
 
 	public LimboPeerName? ExpectedPeerName { get; init; }
 
@@ -60,7 +53,4 @@ internal sealed class LimboTestcase
 	public string[] Crls { get; init; } = [];
 }
 
-internal sealed class LimboPeerName
-{
-	public string Value { get; init; } = "";
-}
+internal sealed record LimboPeerName(string Value);
