@@ -155,7 +155,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.NET_VERSION }}
-      - uses: petarpetrovt/setup-sde@v6.0
+      - uses: petarpetrovt/setup-sde@v7.0
 
       - name: Probe
         id: probe
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.NET_VERSION }}
-      - uses: petarpetrovt/setup-sde@v6.0
+      - uses: petarpetrovt/setup-sde@v7.0
 
       - name: Build
         run: bash .github/test.sh build
