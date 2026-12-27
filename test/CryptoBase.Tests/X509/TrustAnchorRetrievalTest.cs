@@ -1,6 +1,4 @@
 using CryptoBase.Abstractions.Signatures;
-using CryptoBase.Hashes;
-using CryptoBase.Hashes.Sha2;
 using CryptoBase.Signatures;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.X509;
@@ -912,16 +910,10 @@ public class TrustAnchorRetrievalTest
 	public async Task KeepingTheIssuerDigestAllocatesNothingBeyondHashing()
 	{
 		ReadOnlySpan<byte> name = "issuer"u8;
-		Span<byte> digest = stackalloc byte[Sha256Core.HashLength];
+		long hashing = MeasureSha256Allocation(name);
+
 		_ = new RetrievalKey.IssuerDigest(name);
-		PreferredHash.HashData<Sha256Core>(name, digest);
-
-		// Loading the hash constants can itself allocate in an unoptimized build.
 		long before = GC.GetAllocatedBytesForCurrentThread();
-		PreferredHash.HashData<Sha256Core>(name, digest);
-		long hashing = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		before = GC.GetAllocatedBytesForCurrentThread();
 		RetrievalKey.IssuerDigest issuer = new(name);
 		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 

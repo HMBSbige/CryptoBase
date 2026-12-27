@@ -1,4 +1,6 @@
 using CryptoBase.Abstractions.Signatures;
+using CryptoBase.Hashes;
+using CryptoBase.Hashes.Sha2;
 using CryptoBase.Signatures.Ecdsa;
 using CryptoBase.Tests.Rsa;
 using CryptoBase.X509;
@@ -34,6 +36,16 @@ internal static class X509TestUtils
 	public const byte PrintableStringTag = 0x13;
 
 	public static readonly DateTimeOffset Now = X509Time.TruncateToSeconds(DateTimeOffset.UtcNow);
+
+	// Loading the hash constants can itself allocate in an unoptimized build.
+	public static long MeasureSha256Allocation(ReadOnlySpan<byte> source)
+	{
+		Span<byte> digest = stackalloc byte[Sha256Core.HashLength];
+		PreferredHash.HashData<Sha256Core>(source, digest);
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		PreferredHash.HashData<Sha256Core>(source, digest);
+		return GC.GetAllocatedBytesForCurrentThread() - before;
+	}
 
 	// Whether a read-only list keeps its elements from its callers: the ICollection.SyncRoot of a ReadOnlyCollection<T> is the array or list that it wraps.
 	public static bool KeepsItsStore<T>(IReadOnlyList<T> list)

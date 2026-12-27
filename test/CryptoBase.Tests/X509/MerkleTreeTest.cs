@@ -217,12 +217,15 @@ public partial class MerkleTreeTest
 	}
 
 	[Test]
-	public async Task ChecksProofsWithoutAllocating()
+	public async Task CheckingProofsAllocatesNothingBeyondHashing()
 	{
+		// For a single-entry subtree, both proofs hash one node per sibling.
 		InclusionProofVector inclusion = LargeInclusionProofs().Last();
-		ConsistencyProofVector consistency = LargeConsistencyProofs().Last();
-		byte[] subtreeHash = new byte[HashSize];
+		ConsistencyProofVector consistency = LargeConsistencyProofs().Last(static vector => vector.End - vector.Start is 1);
+		int nodes = (inclusion.Proof.Length + consistency.Proof.Length) / HashSize;
+		long hashing = nodes * X509TestUtils.MeasureSha256Allocation(stackalloc byte[1 + 2 * HashSize]);
 
+		Span<byte> subtreeHash = stackalloc byte[HashSize];
 		bool valid = Check(inclusion, consistency, subtreeHash);
 		long before = GC.GetAllocatedBytesForCurrentThread();
 		valid &= Check(inclusion, consistency, subtreeHash);
@@ -230,11 +233,11 @@ public partial class MerkleTreeTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(allocated).IsZero();
+			await Assert.That(allocated).IsEqualTo(hashing);
 			await Assert.That(valid).IsTrue();
 		}
 
-		static bool Check(InclusionProofVector inclusion, ConsistencyProofVector consistency, byte[] subtreeHash)
+		static bool Check(InclusionProofVector inclusion, ConsistencyProofVector consistency, Span<byte> subtreeHash)
 		{
 			return MerkleTree.TryEvaluateInclusionProof(inclusion.Index, inclusion.EntryHash, inclusion.Start, inclusion.End, inclusion.Proof, subtreeHash) && Verify(consistency);
 		}

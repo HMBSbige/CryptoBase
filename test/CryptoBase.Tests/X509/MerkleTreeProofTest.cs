@@ -113,18 +113,22 @@ internal sealed class MerkleTreeProofTest
 	}
 
 	[Test]
-	public async Task HashesTheLogEntryWithoutAllocating()
+	public async Task HashingTheLogEntryAllocatesNothingBeyondSha256()
 	{
-		Certificate certificate = CreateCertificate(new CertificateParts(), Convert.FromHexString(LogEntryExtensions));
+		CertificateParts parts = new();
+		byte[] extensions = Convert.FromHexString(LogEntryExtensions);
+		Certificate certificate = CreateCertificate(parts, extensions);
 		MerkleTreeProof proof = MerkleTreeProof.Read(certificate.Signature);
-		byte[] hash = new byte[SHA256.HashSizeInBytes];
+		long hashing = MeasureSha256Allocation(parts.SubjectPublicKeyInfo) + MeasureSha256Allocation([0x00, .. LogEntry(parts, extensions)]);
+
+		Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
 		bool valid = proof.TryHashEntry(certificate, hash);
 		long before = GC.GetAllocatedBytesForCurrentThread();
 		valid &= proof.TryHashEntry(certificate, hash);
 		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
 		await Assert.That(valid).IsTrue();
-		await Assert.That(allocated).IsZero();
+		await Assert.That(allocated).IsEqualTo(hashing);
 	}
 
 	// Sec. 5.2.1: an entry, which is all that LogEntry writes, has at most 2^16-1 bytes; the 0x00 before it belongs to its hash.
