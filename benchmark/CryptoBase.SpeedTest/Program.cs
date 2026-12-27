@@ -9,14 +9,7 @@ if (Debugger.IsAttached)
 	await Console.Error.WriteLineAsync("Debugger attached!");
 }
 
-Argument<string[]> algorithmsArgument = new("algorithm")
-{
-	HelpName = "algorithm",
-	Description = "Algorithms to run: names, patterns with * and ?, group names, or 'all' (the default).",
-	Arity = ArgumentArity.ZeroOrMore
-};
-AddCompletions(algorithmsArgument);
-algorithmsArgument.Validators.Add(RejectOptionLikeTokens);
+Argument<string[]> algorithmsArgument = SelectorArgument("algorithm", "Algorithms to run: names, patterns with * and ?, group names, or 'all' (the default).");
 
 Option<double> secondsOption = new("--seconds", "-s")
 {
@@ -71,14 +64,7 @@ Option<bool> testOption = new("--test")
 	Description = "Instead of measuring, check every workload once: each operation, decryption too, at each input size. Ignores --seconds, --warmup, --decrypt, --threads and --format."
 };
 
-Argument<string[]> patternsArgument = new("pattern")
-{
-	HelpName = "pattern",
-	Description = "Algorithms to list, selected as for a run.",
-	Arity = ArgumentArity.ZeroOrMore
-};
-AddCompletions(patternsArgument);
-patternsArgument.Validators.Add(RejectOptionLikeTokens);
+Argument<string[]> patternsArgument = SelectorArgument("pattern", "Algorithms to list, selected as for a run.");
 
 Command listCommand = new("list", "List the algorithms with their groups and operations.")
 {
@@ -158,19 +144,17 @@ rootCommand.SetAction
 
 return await rootCommand.Parse(args).InvokeAsync();
 
-static void AddCompletions(Argument argument)
+static Argument<string[]> SelectorArgument(string name, string description)
 {
-	argument.CompletionSources.Add(AlgorithmSelector.AllSelector);
-
-	foreach (AlgorithmGroup group in AlgorithmGroups.All)
-	{
-		argument.CompletionSources.Add(group.Name);
-	}
-
-	foreach (AlgorithmEntry entry in AlgorithmCatalog.Entries)
-	{
-		argument.CompletionSources.Add(entry.Name);
-	}
+	Argument<string[]> argument = new(name) { Description = description };
+	argument.Validators.Add(RejectOptionLikeTokens);
+	argument.CompletionSources.Add(static _ =>
+	[
+		AlgorithmSelector.AllSelector,
+		.. AlgorithmGroups.All.Select(static group => group.Name),
+		.. AlgorithmCatalog.Entries.Select(static entry => entry.Name)
+	]);
+	return argument;
 }
 
 // An unknown option would otherwise reach the algorithm list and be reported as an unknown algorithm.
