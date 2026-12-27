@@ -35,11 +35,10 @@ Option<double> warmupOption = new("--warmup", "-w")
 // The parser of --bytes hands the tokens after its sizes on to the algorithm list here.
 string[] selectorsAfterSizes = [];
 
-Option<int[]> bytesOption = new("--bytes", "-b")
+Option<ImmutableArray<int>> bytesOption = new("--bytes", "-b")
 {
 	Description = "Input sizes of the throughput groups, in bytes, with an optional k or m suffix (x1024).",
 	HelpName = "size",
-	Arity = ArgumentArity.OneOrMore,
 	AllowMultipleArgumentsPerToken = true,
 	DefaultValueFactory = _ => [16, 64, 256, 1024, 8192, 16384],
 	CustomParser = result => ParseSizes(result, out selectorsAfterSizes)
@@ -128,7 +127,7 @@ RootCommand rootCommand = new("Measures the speed of the CryptoBase algorithms."
 rootCommand.SetAction
 (parseResult =>
 	{
-		ImmutableArray<int> sizes = [.. parseResult.GetRequiredValue(bytesOption)];
+		ImmutableArray<int> sizes = parseResult.GetRequiredValue(bytesOption);
 		string[] selectors = [.. parseResult.GetValue(algorithmsArgument) ?? [], .. selectorsAfterSizes];
 
 		if (!TrySelect(selectors, out ImmutableArray<AlgorithmEntry> entries))
@@ -225,17 +224,17 @@ static int ParseThreads(ArgumentResult result, int maximum)
 
 // Takes sizes until a token that is not a number, which goes with the rest to the algorithm list, so that '-b 16 1k aes-*' works.
 // ArgumentResult.OnlyTake would give the rest back to the parser, but it does not support the argument of an option.
-static int[] ParseSizes(ArgumentResult result, out string[] selectors)
+static ImmutableArray<int> ParseSizes(ArgumentResult result, out string[] selectors)
 {
 	const int maximumSize = 256 << 20;
-	List<int> sizes = [];
+	ImmutableArray<int>.Builder sizes = ImmutableArray.CreateBuilder<int>(result.Tokens.Count);
 	selectors = [];
 
 	for (int i = 0; i < result.Tokens.Count; ++i)
 	{
 		string token = result.Tokens[i].Value;
 
-		if (TryParseSize(token, out int size) && size <= maximumSize)
+		if (TryParseSize(token, maximumSize, out int size))
 		{
 			if (!sizes.Contains(size))
 			{
@@ -255,23 +254,26 @@ static int[] ParseSizes(ArgumentResult result, out string[] selectors)
 		break;
 	}
 
-	return [.. sizes];
+	return sizes.DrainToImmutable();
 }
 
-static bool TryParseSize(string token, out int size)
+static bool TryParseSize(ReadOnlySpan<char> digits, int maximum, out int size)
 {
-	long multiplier = 1;
-	ReadOnlySpan<char> digits = token;
-
-	if (digits.Length > 0 && char.ToLowerInvariant(digits[^1]) is 'k' or 'm')
+	int multiplier = digits switch
 	{
-		multiplier = char.ToLowerInvariant(digits[^1]) is 'k' ? 1024 : 1024 * 1024;
+		[.., 'k' or 'K'] => 1 << 10,
+		[.., 'm' or 'M'] => 1 << 20,
+		_ => 1
+	};
+
+	if (multiplier is not 1)
+	{
 		digits = digits.Slice(0, digits.Length - 1);
 	}
 
-	if (long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out long value) && value > 0 && value <= int.MaxValue / multiplier)
+	if (int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int value) && value > 0 && value <= maximum / multiplier)
 	{
-		size = (int)(value * multiplier);
+		size = value * multiplier;
 		return true;
 	}
 
