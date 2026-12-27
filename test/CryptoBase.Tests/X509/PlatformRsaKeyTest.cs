@@ -530,24 +530,12 @@ public class PlatformRsaKeyTest
 		}
 	}
 
-	// The RSA signature files of Wycheproof: RSASSA-PKCS1-v1_5 generation and verification, and RSASSA-PSS verification.
-	public static IEnumerable<string> WycheproofSignatureFiles()
-	{
-		return Directory.EnumerateFiles(WycheproofVectors.VectorsDirectory, "rsa_*_test.json")
-			.Select(Path.GetFileName)
-			.OfType<string>()
-			.Where(static fileName => fileName.StartsWith("rsa_signature_", StringComparison.Ordinal) || fileName.StartsWith("rsa_pss_", StringComparison.Ordinal) || fileName.EndsWith("_sig_gen_test.json", StringComparison.Ordinal))
-			.Order(StringComparer.Ordinal);
-	}
-
 	// PlatformRsaKey and RsaKey import the same keys of every vector, or both throw the same exception, support the same algorithms, export the same SubjectPublicKeyInfo, and verify each signature alike with the algorithm of its group where they support it, and otherwise with one that they do.
 	[Test]
-	[MethodDataSource(nameof(WycheproofSignatureFiles))]
+	[MethodDataSource(typeof(WycheproofVectors), nameof(WycheproofVectors.RsaSignatureFiles))]
 	public async Task VerifiesWycheproofVectorsAsRsaKeyDoes(string fileName)
 	{
-		IEnumerable<RsaSignatureTestVector> vectors = fileName.EndsWith("_sig_gen_test.json", StringComparison.Ordinal)
-			? WycheproofVectors.Load<RsaSignTestGroup, RsaSignatureTestVector>(fileName)
-			: WycheproofVectors.Load<RsaVerifyTestGroup, RsaSignatureTestVector>(fileName);
+		IEnumerable<RsaSignatureTestVector> vectors = WycheproofVectors.LoadRsaSignatures(fileName);
 		List<string> differences = [];
 		int groups = 0;
 

@@ -81,7 +81,7 @@ public class WycheproofRsaTest
 	[MethodDataSource(nameof(AcceptableFlagFiles))]
 	public async Task AcceptableFlagsArePinned(string fileName)
 	{
-		IEnumerable<RsaSignatureTestVector> vectors = fileName.Contains("sig_gen", StringComparison.Ordinal) ? WycheproofVectors.Load<RsaSignTestGroup, RsaSignatureTestVector>(fileName) : WycheproofVectors.Load<RsaVerifyTestGroup, RsaSignatureTestVector>(fileName);
+		IEnumerable<RsaSignatureTestVector> vectors = WycheproofVectors.LoadRsaSignatures(fileName);
 
 		await Assert.That(vectors.Where(static vector => vector.Result is WycheproofResult.Acceptable).SelectMany(static vector => vector.Flags).Distinct()).IsEquivalentTo(AcceptableFlags[fileName]);
 	}

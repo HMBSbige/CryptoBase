@@ -6,7 +6,27 @@ namespace CryptoBase.Tests.Wycheproof;
 
 internal static partial class WycheproofVectors
 {
-	public static readonly string VectorsDirectory = TestUtils.SubmodulePath("WycheproofTestVectors");
+	private static readonly string VectorsDirectory = TestUtils.SubmodulePath("WycheproofTestVectors");
+
+	public static IEnumerable<string> RsaSignatureFiles()
+	{
+		return Directory.EnumerateFiles(VectorsDirectory, "rsa_*_test.json")
+			.Select(static path => Path.GetFileName(path))
+			.Where(static name => name.StartsWith("rsa_signature_", StringComparison.Ordinal) || name.StartsWith("rsa_pss_", StringComparison.Ordinal) || IsRsaSigningFile(name))
+			.Order(StringComparer.Ordinal);
+	}
+
+	public static IEnumerable<RsaSignatureTestVector> LoadRsaSignatures(string fileName)
+	{
+		return IsRsaSigningFile(fileName)
+			? Load<RsaSignTestGroup, RsaSignatureTestVector>(fileName)
+			: Load<RsaVerifyTestGroup, RsaSignatureTestVector>(fileName);
+	}
+
+	private static bool IsRsaSigningFile(string fileName)
+	{
+		return fileName.EndsWith("_sig_gen_test.json", StringComparison.Ordinal);
+	}
 
 	public static IEnumerable<T> Load<T>(string fileName) where T : WycheproofTestVector
 	{
