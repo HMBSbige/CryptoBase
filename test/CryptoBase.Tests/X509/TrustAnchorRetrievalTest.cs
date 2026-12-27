@@ -2360,33 +2360,6 @@ public class TrustAnchorRetrievalTest
 		}
 	}
 
-	// The retrieval is canceled at the deadline; what that retrieval would have told is then unknown.
-	[Test]
-	public async Task CancelsARetrievalAtTheDeadline()
-	{
-		using Authority root = Authority.CreateRoot();
-		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri]), Cdp(CrlUri)]);
-		CancellationToken observed = default;
-		FakeRetriever retriever = new()
-		{
-			Hook = async (_, token) =>
-			{
-				observed = token;
-				await Task.Delay(Timeout.Infinite, token);
-			}
-		};
-		using TrustAnchorCertificateValidator validator = Online(retriever, root.Certificate);
-
-		CertificateValidationResult result = await Validate(validator, [leaf], deadline: Now.AddMilliseconds(50));
-
-		using (Assert.Multiple())
-		{
-			await AssertInvalid(result, [CertificateValidationError.RevocationUnknown], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
-			await Assert.That(observed.CanBeCanceled).IsTrue();
-			await Assert.That(retriever.Requests.Count).IsEqualTo(2);
-		}
-	}
-
 	[Test]
 	public async Task HonorsCancellationDuringARetrieval()
 	{
@@ -2406,22 +2379,18 @@ public class TrustAnchorRetrievalTest
 		await Assert.That(async () => await Validate(validator, [leaf], cancellationToken: source.Token)).Throws<OperationCanceledException>();
 	}
 
-	// A timer cannot be as long as any deadline, so that one beyond what it can be waits for as long as it can; the retrieval then learns nothing, as at the deadline.
+	// After the OCSP request times out, a CRL retrieval may still start if only the timer limit, not the deadline, was reached.
 	[Test]
-	public async Task CancelsARetrievalBeforeADeadlineBeyondTheLongestTimer()
+	[Arguments(1, 1, new[] { "ocsp.test" })]
+	[Arguments(40, 30, new[] { "ocsp.test", "crl.test" })]
+	public async Task CancelsARetrievalAtTheDeadlineOrTimerLimit(int deadlineDays, int timeoutDays, string[] expectedHosts)
 	{
 		using Authority root = Authority.CreateRoot();
-		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri])]);
-		TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		Certificate leaf = root.IssueLeaf(more: [Aia(ocsp: [OcspUri]), Cdp(CrlUri)]);
+		TaskCompletionSource<CancellationToken> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		FakeRetriever retriever = new()
 		{
-			Hook = async (_, token) =>
-			{
-				if (started.TrySetResult())
-				{
-					await Task.Delay(Timeout.Infinite, token);
-				}
-			}
+			Hook = (_, token) => started.TrySetResult(token) ? Task.Delay(Timeout.Infinite, token) : Task.CompletedTask
 		};
 		using TrustAnchorCertificateValidator validator = Online(retriever, root.Certificate);
 		FakeTimeProvider clock = new(Now);
@@ -2429,11 +2398,15 @@ public class TrustAnchorRetrievalTest
 
 		try
 		{
-			Task<CertificateValidationResult> validation = Validate(validator, [leaf], clock, Now.AddDays(40), cancellationToken: abandon.Token).AsTask();
-			await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-			clock.Advance(TimeSpan.FromDays(30));
+			Task<CertificateValidationResult> validation = Validate(validator, [leaf], clock, Now.AddDays(deadlineDays), cancellationToken: abandon.Token).AsTask();
+			CancellationToken retrieval = await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			clock.Advance(TimeSpan.FromDays(timeoutDays) - TimeSpan.FromMilliseconds(1));
+			await Assert.That(retrieval.IsCancellationRequested).IsFalse();
+			clock.Advance(TimeSpan.FromMilliseconds(1));
+			await Assert.That(retrieval.IsCancellationRequested).IsTrue();
 
 			await AssertInvalid(await validation.WaitAsync(TimeSpan.FromSeconds(10)), [CertificateValidationError.RevocationUnknown], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+			await Assert.That(retriever.Requests.Select(static request => request.Uri.Host)).IsEquivalentTo(expectedHosts, CollectionOrdering.Matching);
 		}
 		finally
 		{
