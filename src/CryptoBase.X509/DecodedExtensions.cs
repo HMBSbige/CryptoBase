@@ -86,6 +86,11 @@ internal sealed class DecodedExtensions
 					InhibitAnyPolicy = DecodedExtension<int?>.Decode(extension.Value, static value => X509.PolicyConstraints.ReadInhibitAnyPolicy(value));
 					break;
 				}
+				case CertificateExtension.MerkleTreeAuthority:
+				{
+					MerkleTreeAuthority = DecodedExtension<MerkleTreeAuthorityExtension>.Decode(extension.Value, MerkleTreeAuthorityExtension.Read);
+					break;
+				}
 				case CertificateExtension.AuthorityInformationAccess:
 				{
 					_authorityInformationAccess = extension;
@@ -139,6 +144,11 @@ internal sealed class DecodedExtensions
 	public DecodedExtension<PolicyConstraints> PolicyConstraints { get; }
 
 	public DecodedExtension<int?> InhibitAnyPolicy { get; }
+
+	public DecodedExtension<MerkleTreeAuthorityExtension> MerkleTreeAuthority { get; }
+
+	// Whether the certificate has the extension, decoded or not: its key is that of a Merkle Tree CA, which signs no certificate.
+	public bool HasMerkleTreeAuthority => MerkleTreeAuthority.Value is not null || MerkleTreeAuthority.Error is not null;
 
 	// True with the extension, if its value is NULL.
 	public DecodedExtension<bool> NoRevocationAvailable { get; }

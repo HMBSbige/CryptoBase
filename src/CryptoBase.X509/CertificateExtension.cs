@@ -53,6 +53,12 @@ public sealed class CertificateExtension
 	/// </summary>
 	public const string SignedCertificateTimestamps = "1.3.6.1.4.1.11129.2.4.2";
 
+	/// <summary>
+	/// The identifier of the extension of the certificate of a Merkle Tree CA whose logs use SHA-256, id-pe-mtcCertificationAuthority-SHA256 (draft-ietf-plants-merkle-tree-certs-09, Sec. 5.5).
+	/// </summary>
+	/// <remarks>The key of a certificate with the extension signs subtrees of the logs of the CA and no certificate, so the certificate makes a trust anchor only as a <see cref="X509.MerkleTreeAuthority" />.</remarks>
+	public const string MerkleTreeAuthority = "1.3.6.1.5.5.7.1.38";
+
 	private static readonly string?[] IdCeIdentifiers = new string?[128];
 
 	/// <summary>
