@@ -9,7 +9,7 @@ set -eo pipefail
 project=test/CryptoBase.Tests
 tfm=${TFM:-$(dotnet msbuild $project -getProperty:TargetFrameworks | tr -d '' | cut -d';' -f1)}
 tests=artifacts/bin/CryptoBase.Tests/release_$tfm/CryptoBase.Tests.dll
-sde=("$SDE_PATH/sde64" -spr --)
+sde=("$SDE_PATH/sde64" -spr -assert-on-memory-conflict FIXED_ONLY --)
 
 # Selects the tests in the comma-separated shards. Filters cannot negate, so rest lists every other namespace, the root one first.
 shard_filter() {
