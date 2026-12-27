@@ -245,7 +245,7 @@ static int[] ParseSizes(ArgumentResult result, out string[] selectors)
 			continue;
 		}
 
-		if (i is 0 || char.IsAsciiDigit(token[0]) || token[0] is '-' or '+' or '.')
+		if (i is 0 || token.Length is 0 || char.IsAsciiDigit(token[0]) || token[0] is '-' or '+' or '.')
 		{
 			result.AddError($"Option '--bytes' takes sizes from 1 to {maximumSize} bytes, such as 16, 1k or 1m; '{token}' is not one.");
 			return [];
