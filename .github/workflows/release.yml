@@ -36,7 +36,6 @@ jobs:
       - name: GitHub Release
         uses: ncipollo/release-action@v1
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
           prerelease: ${{ contains(github.ref_name, '-') }}
           allowUpdates: true
           artifactErrorsFailBuild: true
