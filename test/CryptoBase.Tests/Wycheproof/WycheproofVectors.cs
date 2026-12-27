@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -7,43 +6,25 @@ namespace CryptoBase.Tests.Wycheproof;
 
 internal static partial class WycheproofVectors
 {
-	public static readonly string VectorsDirectory = typeof(WycheproofVectors).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static attribute => attribute.Key is "WycheproofTestVectors").Value ?? throw new InvalidOperationException("The Wycheproof test vector directory is not set.");
+	public static readonly string VectorsDirectory = TestUtils.SubmodulePath("WycheproofTestVectors");
 
 	public static IEnumerable<T> Load<T>(string fileName) where T : WycheproofTestVector
 	{
-		return WithSource(fileName, Load<TestFile<T>>(fileName, typeof(T)).TestGroups.SelectMany(static group => group.Tests));
+		return Load<WycheproofTestGroup<T>, T>(fileName);
 	}
 
 	// For files whose groups hold what their tests share, such as a key.
 	public static IEnumerable<T> Load<TGroup, T>(string fileName) where TGroup : WycheproofTestGroup<T> where T : WycheproofTestVector
 	{
-		return WithSource(fileName, Load<GroupFile<TGroup>>(fileName, typeof(TGroup)).TestGroups.SelectMany(static group => group.Tests.Select(group.Complete)));
-	}
-
-	private static IEnumerable<T> WithSource<T>(string fileName, IEnumerable<T> vectors) where T : WycheproofTestVector
-	{
-		string source = Path.GetFileNameWithoutExtension(fileName);
-		return vectors.Select(vector => vector with { Source = source });
-	}
-
-	private static TFile Load<TFile>(string fileName, Type registeredType) where TFile : class
-	{
-		string path = Path.Combine(VectorsDirectory, fileName);
-
-		if (!File.Exists(path))
+		if (VectorsJsonContext.Default.GetTypeInfo(typeof(GroupFile<TGroup>)) is not JsonTypeInfo<GroupFile<TGroup>> typeInfo)
 		{
-			throw new FileNotFoundException($"Wycheproof test vectors '{fileName}' were not found. Run 'git submodule update --init'.", path);
+			throw new NotSupportedException($"{typeof(TGroup)} is not registered in {nameof(VectorsJsonContext)}.");
 		}
 
-		JsonTypeInfo<TFile> typeInfo = (JsonTypeInfo<TFile>)(VectorsJsonContext.Default.GetTypeInfo(typeof(TFile)) ?? throw new NotSupportedException($"{registeredType.Name} is not registered in {nameof(VectorsJsonContext)}."));
-
-		using FileStream stream = File.OpenRead(path);
-		return JsonSerializer.Deserialize(stream, typeInfo) ?? throw new JsonException($"{fileName} is empty.");
+		GroupFile<TGroup> file = TestVectorJson.ReadSubmodule(Path.Combine(VectorsDirectory, fileName), typeInfo);
+		string source = Path.GetFileNameWithoutExtension(fileName);
+		return file.TestGroups.SelectMany(static group => group.Tests, (group, test) => group.Complete(test, source));
 	}
-
-	private sealed record TestFile<T>(TestGroup<T>[] TestGroups);
-
-	private sealed record TestGroup<T>(T[] Tests);
 
 	private sealed record GroupFile<TGroup>(TGroup[] TestGroups);
 
@@ -55,19 +36,19 @@ internal static partial class WycheproofVectors
 		UseStringEnumConverter = true,
 		Converters = [typeof(TestVectorJson.HexConverter)]
 	)]
-	[JsonSerializable(typeof(TestFile<AeadTestVector>))]
-	[JsonSerializable(typeof(TestFile<IndCpaTestVector>))]
-	[JsonSerializable(typeof(TestFile<MacTestVector>))]
-	[JsonSerializable(typeof(TestFile<HkdfTestVector>))]
-	[JsonSerializable(typeof(TestFile<ChunkedEncryptionTestVector>))]
-	[JsonSerializable(typeof(TestFile<ECCurveTestVector>))]
-	[JsonSerializable(typeof(TestFile<EcdhEcpointTestVector>))]
-	[JsonSerializable(typeof(TestFile<EcdhTestVector>))]
-	[JsonSerializable(typeof(TestFile<XdhTestVector>))]
-	[JsonSerializable(typeof(TestFile<MLKemTestVector>))]
-	[JsonSerializable(typeof(TestFile<MLKemEncapsTestVector>))]
-	[JsonSerializable(typeof(TestFile<MLKemKeyGenTestVector>))]
-	[JsonSerializable(typeof(TestFile<MLKemDecapsValidationTestVector>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<AeadTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<IndCpaTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<MacTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<HkdfTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<ChunkedEncryptionTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<ECCurveTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<EcdhEcpointTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<EcdhTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<XdhTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<MLKemTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<MLKemEncapsTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<MLKemKeyGenTestVector>>))]
+	[JsonSerializable(typeof(GroupFile<WycheproofTestGroup<MLKemDecapsValidationTestVector>>))]
 	[JsonSerializable(typeof(GroupFile<KmacTestGroup>))]
 	[JsonSerializable(typeof(GroupFile<StreamCipherTestGroup>))]
 	[JsonSerializable(typeof(GroupFile<HpkeTestGroup>))]

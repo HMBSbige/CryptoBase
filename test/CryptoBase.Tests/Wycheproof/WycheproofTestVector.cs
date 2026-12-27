@@ -31,12 +31,15 @@ public abstract record WycheproofTestVector
 	}
 }
 
-// A group that holds what its tests share, such as a key; Complete copies that into a test.
-public abstract record WycheproofTestGroup<T> where T : WycheproofTestVector
+// Groups that hold shared data, such as a key, override Complete to include it in each test.
+public record WycheproofTestGroup<T> where T : WycheproofTestVector
 {
 	public required T[] Tests { get; init; }
 
-	public abstract T Complete(T test);
+	public virtual T Complete(T test, string source)
+	{
+		return test with { Source = source };
+	}
 }
 
 public sealed record AeadTestVector(byte[] Key, byte[] Iv, byte[] Aad, byte[] Msg, byte[] Ct, byte[] Tag) : WycheproofTestVector;
@@ -55,9 +58,9 @@ public sealed record StreamCipherTestVector(byte[] Key, byte[] Iv, byte[] Initia
 
 public sealed record StreamCipherTestGroup(string Algorithm) : WycheproofTestGroup<StreamCipherTestVector>
 {
-	public override StreamCipherTestVector Complete(StreamCipherTestVector test)
+	public override StreamCipherTestVector Complete(StreamCipherTestVector test, string source)
 	{
-		return test with { Algorithm = Algorithm };
+		return test with { Source = source, Algorithm = Algorithm };
 	}
 }
 
@@ -70,9 +73,9 @@ public sealed record KmacTestVector(byte[] Key, byte[] Msg, byte[] Tag) : Wychep
 
 public sealed record KmacTestGroup(int TagSize) : WycheproofTestGroup<KmacTestVector>
 {
-	public override KmacTestVector Complete(KmacTestVector test)
+	public override KmacTestVector Complete(KmacTestVector test, string source)
 	{
-		return test with { TagSize = TagSize };
+		return test with { Source = source, TagSize = TagSize };
 	}
 }
 
@@ -94,9 +97,9 @@ public sealed record HpkeTestVector(byte[] PkRm, byte[] Info, byte[] Aad, byte[]
 
 public sealed record HpkeTestGroup(int KemId, int KdfId, int AeadId) : WycheproofTestGroup<HpkeTestVector>
 {
-	public override HpkeTestVector Complete(HpkeTestVector test)
+	public override HpkeTestVector Complete(HpkeTestVector test, string source)
 	{
-		return test with { KemId = KemId, Kdf = (HpkeKdfId)KdfId, Aead = (HpkeAeadId)AeadId };
+		return test with { Source = source, KemId = KemId, Kdf = (HpkeKdfId)KdfId, Aead = (HpkeAeadId)AeadId };
 	}
 }
 
@@ -118,9 +121,9 @@ public sealed record HpkeDecryption(ulong SequenceNumber, byte[] Aad, byte[] Ct,
 
 public sealed record HpkeSequenceTestGroup(int KemId, int KdfId, int AeadId) : WycheproofTestGroup<HpkeSequenceTestVector>
 {
-	public override HpkeSequenceTestVector Complete(HpkeSequenceTestVector test)
+	public override HpkeSequenceTestVector Complete(HpkeSequenceTestVector test, string source)
 	{
-		return test with { KemId = KemId, Kdf = (HpkeKdfId)KdfId, Aead = (HpkeAeadId)AeadId };
+		return test with { Source = source, KemId = KemId, Kdf = (HpkeKdfId)KdfId, Aead = (HpkeAeadId)AeadId };
 	}
 }
 
@@ -162,9 +165,9 @@ public sealed record ECPublicKey(string Curve, byte[] Uncompressed);
 
 public sealed record EcdsaVerifyTestGroup(ECPublicKey PublicKey, byte[] PublicKeyDer, string Sha) : WycheproofTestGroup<EcdsaVerifyTestVector>
 {
-	public override EcdsaVerifyTestVector Complete(EcdsaVerifyTestVector test)
+	public override EcdsaVerifyTestVector Complete(EcdsaVerifyTestVector test, string source)
 	{
-		return test with { PublicKey = PublicKey.Uncompressed, PublicKeyDer = PublicKeyDer, Sha = Sha };
+		return test with { Source = source, PublicKey = PublicKey.Uncompressed, PublicKeyDer = PublicKeyDer, Sha = Sha };
 	}
 }
 
@@ -201,17 +204,17 @@ public sealed record RsaSignatureTestVector(string Comment, byte[] Msg, byte[] S
 
 public sealed record RsaSignTestGroup(string Type, string Sha, byte[] KeyDer, byte[] KeyAsn, byte[] PrivateKeyPkcs8, string PrivateKeyPem) : WycheproofTestGroup<RsaSignatureTestVector>
 {
-	public override RsaSignatureTestVector Complete(RsaSignatureTestVector test)
+	public override RsaSignatureTestVector Complete(RsaSignatureTestVector test, string source)
 	{
-		return test with { GroupType = Type, Sha = Sha, PublicKeyDer = KeyDer, PublicKeyAsn = KeyAsn, PrivateKeyPkcs8 = PrivateKeyPkcs8, PrivateKeyPem = PrivateKeyPem };
+		return test with { Source = source, GroupType = Type, Sha = Sha, PublicKeyDer = KeyDer, PublicKeyAsn = KeyAsn, PrivateKeyPkcs8 = PrivateKeyPkcs8, PrivateKeyPem = PrivateKeyPem };
 	}
 }
 
 public sealed record RsaVerifyTestGroup(string Type, string Sha, byte[] PublicKeyDer, byte[] PublicKeyAsn, string? MgfSha = null, int? SLen = null) : WycheproofTestGroup<RsaSignatureTestVector>
 {
-	public override RsaSignatureTestVector Complete(RsaSignatureTestVector test)
+	public override RsaSignatureTestVector Complete(RsaSignatureTestVector test, string source)
 	{
-		return test with { GroupType = Type, Sha = Sha, MgfSha = MgfSha, SaltLength = SLen, PublicKeyDer = PublicKeyDer, PublicKeyAsn = PublicKeyAsn };
+		return test with { Source = source, GroupType = Type, Sha = Sha, MgfSha = MgfSha, SaltLength = SLen, PublicKeyDer = PublicKeyDer, PublicKeyAsn = PublicKeyAsn };
 	}
 }
 
@@ -230,9 +233,9 @@ public sealed record RsaOaepTestVector(byte[] Msg, byte[] Ct, byte[] Label) : Wy
 
 public sealed record RsaOaepTestGroup(string Sha, string MgfSha, byte[] PrivateKeyPkcs8) : WycheproofTestGroup<RsaOaepTestVector>
 {
-	public override RsaOaepTestVector Complete(RsaOaepTestVector test)
+	public override RsaOaepTestVector Complete(RsaOaepTestVector test, string source)
 	{
-		return test with { Sha = Sha, MgfSha = MgfSha, PrivateKeyPkcs8 = PrivateKeyPkcs8 };
+		return test with { Source = source, Sha = Sha, MgfSha = MgfSha, PrivateKeyPkcs8 = PrivateKeyPkcs8 };
 	}
 }
 
@@ -249,9 +252,9 @@ public sealed record EddsaPublicKey(string Curve, byte[] Pk);
 
 public sealed record EddsaVerifyTestGroup(EddsaPublicKey PublicKey, byte[] PublicKeyDer) : WycheproofTestGroup<EddsaVerifyTestVector>
 {
-	public override EddsaVerifyTestVector Complete(EddsaVerifyTestVector test)
+	public override EddsaVerifyTestVector Complete(EddsaVerifyTestVector test, string source)
 	{
-		return test with { PublicKey = PublicKey.Pk, PublicKeyDer = PublicKeyDer };
+		return test with { Source = source, PublicKey = PublicKey.Pk, PublicKeyDer = PublicKeyDer };
 	}
 }
 
@@ -276,9 +279,9 @@ public sealed record MLDsaVerifyTestVector(byte[] Msg, byte[] Sig, byte[]? Ctx =
 
 public sealed record MLDsaVerifyTestGroup(byte[] PublicKey, byte[] PublicKeyDer) : WycheproofTestGroup<MLDsaVerifyTestVector>
 {
-	public override MLDsaVerifyTestVector Complete(MLDsaVerifyTestVector test)
+	public override MLDsaVerifyTestVector Complete(MLDsaVerifyTestVector test, string source)
 	{
-		return test with { PublicKey = PublicKey, PublicKeyDer = PublicKeyDer };
+		return test with { Source = source, PublicKey = PublicKey, PublicKeyDer = PublicKeyDer };
 	}
 }
 
@@ -305,16 +308,16 @@ public sealed record MLDsaSignTestVector(byte[] Sig, byte[]? Msg = null, byte[]?
 
 public sealed record MLDsaSignSeedTestGroup(byte[] PrivateSeed, byte[]? PublicKey = null, byte[]? PrivateKeyPkcs8 = null) : WycheproofTestGroup<MLDsaSignTestVector>
 {
-	public override MLDsaSignTestVector Complete(MLDsaSignTestVector test)
+	public override MLDsaSignTestVector Complete(MLDsaSignTestVector test, string source)
 	{
-		return test with { PrivateSeed = PrivateSeed, PublicKey = PublicKey, PrivateKeyPkcs8 = PrivateKeyPkcs8 };
+		return test with { Source = source, PrivateSeed = PrivateSeed, PublicKey = PublicKey, PrivateKeyPkcs8 = PrivateKeyPkcs8 };
 	}
 }
 
 public sealed record MLDsaSignNoSeedTestGroup(byte[] PrivateKey, byte[]? PublicKey = null) : WycheproofTestGroup<MLDsaSignTestVector>
 {
-	public override MLDsaSignTestVector Complete(MLDsaSignTestVector test)
+	public override MLDsaSignTestVector Complete(MLDsaSignTestVector test, string source)
 	{
-		return test with { PrivateKey = PrivateKey, PublicKey = PublicKey };
+		return test with { Source = source, PrivateKey = PrivateKey, PublicKey = PublicKey };
 	}
 }
