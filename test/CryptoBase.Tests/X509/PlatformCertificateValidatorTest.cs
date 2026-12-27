@@ -108,6 +108,7 @@ public class PlatformCertificateValidatorTest
 		{
 			await Assert.That(validator.UsesStapledOcspResponse).IsFalse();
 			await Assert.That(validator.TrustAnchorSubjects).IsEmpty();
+			await Assert.That(validator.GetTrustAnchorIds(Now)).IsEmpty();
 			await Assert.That(result.IsValid).IsTrue().Because($"{result.Error} {result.Message}");
 		}
 	}

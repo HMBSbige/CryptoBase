@@ -325,6 +325,7 @@ public class FingerprintCertificateValidatorTest
 		{
 			await Assert.That(contract.UsesStapledOcspResponse).IsFalse();
 			await Assert.That(contract.TrustAnchorSubjects).IsEmpty();
+			await Assert.That(contract.GetTrustAnchorIds(Now)).IsEmpty();
 			await Assert.That(result.IsValid).IsTrue().Because($"{result.Error} {result.Message}");
 		}
 	}

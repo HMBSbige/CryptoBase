@@ -18,6 +18,23 @@ namespace CryptoBase.X509;
 /// <see cref="Retriever" /> and <see cref="RevocationMode" /> opt in to that.
 /// </para>
 /// <para>
+/// A trust anchor made from a <see cref="MerkleTreeAuthority" /> is a Merkle Tree CA (draft-ietf-plants-merkle-tree-certs-09).
+/// Its key signs no certificate, but subtrees of the logs to which the CA adds what it certifies, so a certificate with its ID as the issuer has a proof in place of a signature, which the validator verifies as Sec. 7.2 of the draft describes:
+/// the signature algorithm of the certificate must be id-alg-mtcProof, its serial number, which names its entry in a log, must be none of those that are revoked, as <see cref="MerkleTreeAuthority.RevokedSerialNumbers" /> describes, whatever the <see cref="RevocationMode" />, and the proof must lead from that entry to a subtree that the validator trusts.
+/// A proof that does not decode gives <see cref="CertificateValidationError.Malformed" />, a serial number that is revoked <see cref="CertificateValidationError.Revoked" />, and any other failure <see cref="CertificateValidationError.InvalidSignature" />, as does such a proof under an issuer that is no Merkle Tree CA.
+/// A standalone certificate has the signatures that make its subtree trusted, those of the CA and of the cosigners that <see cref="MerkleTreeAuthority.CosignerPolicy" /> requires, so it needs nothing else of the caller.
+/// A landmark-relative certificate has none, and is shorter: its subtree is trusted only while it is one of an active landmark that the validator learned by <see cref="TryUpdateLandmarks" />.
+/// The validator fetches neither landmarks nor logs, so the caller gives it the updates, and tells the peer by the IDs of <see cref="GetTrustAnchorIds" /> which of these certificates it accepts.
+/// The draft is not an RFC yet, and a later version of it may change what the validator accepts.
+/// </para>
+/// <para>
+/// The checks described below apply to a path that ends at a Merkle Tree CA too, and these rules are added to them.
+/// The certificate of the CA, if it has one, is neither a path of its own as the peer's certificate nor an intermediate one.
+/// Any other certificate with the extension of one, <see cref="CertificateExtension.MerkleTreeAuthority" />, that of an ordinary trust anchor included, is refused, and so is an intermediate certificate with the key of a Merkle Tree CA, which signs no certificate.
+/// A Merkle Tree CA whose policy requires cosigners may issue only the peer's certificate, as its logs do not have what a CA below it issues (Sec. 12.9 of the draft); one with <see cref="MerkleTreeCosignerPolicy.AuthorityOnly" /> may also issue the certificates of intermediate CAs, whose keys sign certificates as those of any other CA do.
+/// The CRLs and the OCSP responses that the key of the CA signs (Sec. 5.4 of the draft) are used as those of any other CA; delegated OCSP responders of the CA are not supported, as the key signs no certificate of one.
+/// </para>
+/// <para>
 /// Paths are built from the peer's certificate depth first, trying as the issuer of each certificate the trust anchors, then the other presented certificates in their order, whose subject is its issuer byte for byte;
 /// within each, those whose subject key identifier is its authority key identifier come first, then those that lack one of the two, then the rest.
 /// The certificate of a trust anchor whose path failed the certificate policies or <see cref="PathFilter" /> is then tried as an intermediate certificate, for a longer path that may pass them, such as to the root of an intermediate CA that is a trust anchor too.
@@ -25,7 +42,7 @@ namespace CryptoBase.X509;
 /// A certificate whose subject, subject alternative names and key are those of one already in the path above the peer's is not tried again (RFC 4158, Sec. 5.2), nor is a trust anchor whose certificate is.
 /// </para>
 /// <para>
-/// Every certificate of the path, the trust anchor included, must be valid at the time of <see cref="CertificateValidationContext.TimeProvider" />, truncated to the second, with both ends of its validity period included, must have no critical extension other than basic constraints, key usage, extended key usage, subject alternative name, name constraints, the certificate policy extensions and CRL distribution points (accepted whether or not revocation is checked), which must decode, as must the authority and subject key identifier extensions, which must not be critical.
+/// Every certificate of the path, the trust anchor included, must be valid at the time of <see cref="CertificateValidationContext.TimeProvider" />, truncated to the second, with both ends of its validity period included, must have no critical extension other than basic constraints, key usage, extended key usage, subject alternative name, name constraints, the certificate policy extensions and CRL distribution points (accepted whether or not revocation is checked), and, for a trust anchor that is a Merkle Tree CA, the extension of one, which must decode, as must the authority and subject key identifier extensions, which must not be critical.
 /// Every certificate but the trust anchor must have a nonempty issuer name (RFC 5280, Sec. 4.1.2.4), and must mark a policy constraints or inhibit anyPolicy extension critical (RFC 5280, Secs. 4.2.1.11 and 4.2.1.14).
 /// </para>
 /// <para>
@@ -82,6 +99,7 @@ namespace CryptoBase.X509;
 /// A key that fails gives <see cref="CertificateValidationError.WeakAlgorithm" />, as does a DSA key;
 /// an EC key with explicit parameters, or a key that the importer does not support, gives <see cref="CertificateValidationError.UnsupportedAlgorithm" />.
 /// With <see cref="CertificateAlgorithmPolicy.IssuerKeyAlgorithms" />, the key of each certificate that issues another in the path, the trust anchor's included, must also be of one of those types, or the result is <see cref="CertificateValidationError.WeakAlgorithm" />.
+/// The algorithms with which a Merkle Tree CA and its cosigners sign, and the keys of the cosigners, are held to the policy as well: a cosigner that fails, or whose key the importer does not support, does not count, and a path to a CA that has too few others left is not valid.
 /// </para>
 /// <para>
 /// For <see cref="CertificateUsage.EmailProtection" /> and <see cref="CertificateUsage.Other" />, the peer's certificate may instead hold a key that establishes keys, as for S/MIME with CMS (RFC 9629, RFC 9936 and RFC 8418): an ML-KEM key (RFC 9935) or an X25519 or X448 key (RFC 8410), without parameters, as <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> gives them.
@@ -99,7 +117,7 @@ namespace CryptoBase.X509;
 /// With a <see cref="Retriever" /> and unless <see cref="DisableCertificateDownloads" /> is set, a search that finds no path retrieves what the id-ad-caIssuers URIs, http and https only, of the certificates at which it found no issuer point to or, if those add no certificate, of all the certificates that it knows, the presented and the retrieved ones and those of the trust anchors that were presented or are candidate issuers, as those of a self-signed certificate give the certificates issued to its CA, such as cross-certificates: a single DER certificate or a BER or DER certs-only CMS message (RFC 5280, Sec. 4.2.2.1).
 /// Retrieved certificates pass every check that a presented certificate passes, and the search runs again.
 /// An extension that does not decode names nothing.
-/// A peer's certificate that is unacceptable by itself, such as one that has expired or does not identify the host, causes no retrieval.
+/// A peer's certificate that is unacceptable by itself, such as one that has expired or does not identify the host, causes no retrieval, and neither does one with a proof in place of a signature, which only a trust anchor can have issued; the URIs of any other certificate with a proof are left out for the same reason.
 /// </para>
 /// <para>
 /// With a <see cref="RevocationMode" /> other than <see cref="X509RevocationMode.NoCheck" />, a path that passes every other check has the certificates that <see cref="RevocationFlag" /> selects checked from the peer's up, with the sources in order: the CRLs of <see cref="RevocationLists" /> by issuer;
@@ -156,6 +174,7 @@ namespace CryptoBase.X509;
 /// </para>
 /// <para>
 /// Each search considers at most 100 candidate issuers, makes at most 2^20 comparisons of a name with a subtree, and handles at most 2^16 entries of the policy graphs of the paths that reach a trust anchor, so a validation considers at most 200 candidates, makes at most 2^21 comparisons and handles at most 2^17 entries.
+/// A candidate takes the verification of at most one signature or, if it is a Merkle Tree CA, of one of its own and one of each cosigner of its policy.
 /// A limit that stops the first search fails the validation, and one that stops either search adds <see cref="CertificateValidationError.Unspecified" /> to the errors.
 /// A validation that retrieves or checks revocation repeats the first search at most once for each of 8 rounds of retrieving issuers and of 8 certificates revoked, with a stapled response that the validator does not accept, or of unknown status.
 /// It prepares at most 128 requests from the URIs of the certificates, whether retrieved or answered from the cache, and leaves out the URIs beyond them;
@@ -166,23 +185,34 @@ namespace CryptoBase.X509;
 /// Cancellation is observed between candidates and during a retrieval.
 /// </para>
 /// <para>
-/// The constructor imports the keys of the trust anchors, which the validator owns and <see cref="Dispose" /> disposes;
+/// The constructor imports the keys of the trust anchors and of the cosigners of Merkle Tree CAs, which the validator owns and <see cref="Dispose" /> disposes;
 /// the keys of the other certificates are imported for each validation and disposed at its end.
-/// Validations may run concurrently on one instance; the caller disposes it once none is running.
+/// Validations and updates of the landmarks may run concurrently on one instance; the caller disposes it once none is running.
 /// </para>
 /// </remarks>
 public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDisposable
 {
 	private const string AnyPolicyOid = "2.5.29.32.0";
 
+	private static readonly Comparer<TrustAnchorId> ById = Comparer<TrustAnchorId>.Create(static (left, right) => TrustAnchorId.Compare(left.Encoded.Span, right.Encoded.Span));
+
 	private readonly TrustAnchorEntry[] _anchors;
 	private readonly Dictionary<ReadOnlyMemory<byte>, TrustAnchorEntry[]> _anchorsBySubject;
 	private readonly Dictionary<ReadOnlyMemory<byte>, TrustAnchorEntry> _anchorsByEncoding;
 	private readonly Dictionary<ReadOnlyMemory<byte>, CertificateRevocationList[]>? _revocationListsByIssuer;
+
+	// The public keys of the Merkle Tree CAs, which sign no certificate (draft-ietf-plants-merkle-tree-certs-09, Sec. 5.4).
+	private readonly HashSet<ReadOnlyMemory<byte>> _merkleTreeKeys;
+
+	// The keys of the trust anchors and of the cosigners that the constructor imported, which the validator owns.
+	private readonly List<ISignatureKey> _keys = [];
+
+	private readonly Lock _landmarkUpdates = new();
+	private MerkleTreeLandmarks _landmarks = MerkleTreeLandmarks.Empty;
 	private int _disposed;
 
 	/// <summary>
-	/// Initializes a validator, and imports the key of each trust anchor.
+	/// Initializes a validator, and imports the key of each trust anchor and of each cosigner that the policy of a Merkle Tree CA counts.
 	/// </summary>
 	/// <remarks>
 	/// <para>
@@ -192,14 +222,21 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// An RSA key that it does not support is imported with <see cref="PlatformRsaKey.ImportSubjectPublicKeyInfo" />, whose verification is managed.
 	/// </para>
 	/// <para>
-	/// A trust anchor whose key cannot be imported is kept, and fails the paths that need it.
+	/// A trust anchor whose key cannot be imported is kept, and fails the paths that need it; a cosigner whose key cannot be imported does not count.
 	/// The validator holds the trust anchors, which are immutable, and copies the list.
 	/// </para>
+	/// <para>
+	/// A Merkle Tree CA reserves its ID and every ID under it, which name its logs and landmarks (draft-ietf-plants-merkle-tree-certs-09, Sec. 5.1), and neither its key nor those of its cosigners should sign certificates (Secs. 5.3 and 5.4).
+	/// So a trust anchor that is not made from a <see cref="MerkleTreeAuthority" /> must not have the key of a Merkle Tree CA among the others or of a cosigner in the policy of one, or a name or an ID that such a CA reserves, and neither another <see cref="MerkleTreeAuthority" /> nor a cosigner must have such an ID.
+	/// The policies of all the CAs must also agree on their cosigners, those that do not count for a CA included: an ID stands for one key and one signature algorithm, and a key, also that of a CA, for one operator.
+	/// The certificate of a Merkle Tree CA as an ordinary trust anchor, such as one of a file of roots, is kept like one whose key cannot be imported, and is no error beside the <see cref="MerkleTreeAuthority" /> of that CA.
+	/// Ordinary trust anchors may share an ID, which then names them as a group.
+	/// </para>
 	/// </remarks>
-	/// <param name="trustAnchors">The trust anchors, each a certificate or a name and a key alone, as <see cref="TrustAnchor" /> describes; one given twice counts once.</param>
+	/// <param name="trustAnchors">The trust anchors, as <see cref="TrustAnchor" /> describes them; one given twice counts once, and must have the same ID both times.</param>
 	/// <param name="importPublicKey">The importer of public keys.</param>
 	/// <exception cref="ArgumentNullException"><paramref name="trustAnchors" /> or <paramref name="importPublicKey" /> is <see langword="null" />.</exception>
-	/// <exception cref="ArgumentException"><paramref name="trustAnchors" /> is empty or holds <see langword="null" />.</exception>
+	/// <exception cref="ArgumentException"><paramref name="trustAnchors" /> is empty, holds <see langword="null" />, or has a trust anchor twice with two IDs, or one that the remarks exclude.</exception>
 	/// <exception cref="InvalidOperationException"><paramref name="importPublicKey" /> returned <see langword="null" />.</exception>
 	public TrustAnchorCertificateValidator(IEnumerable<TrustAnchor> trustAnchors, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey)
 	{
@@ -214,39 +251,44 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 		}
 
 		ImportPublicKey = importPublicKey;
+		MerkleTreeAuthority[] authorities = [.. copy.Select(static anchor => anchor.MerkleTreeAuthority).OfType<MerkleTreeAuthority>()];
+		CheckMerkleTreeAuthorities(authorities, copy, nameof(trustAnchors));
+		_merkleTreeKeys = [with(ByteMemoryComparer.Instance), .. authorities.Select(static authority => authority.PublicKeyInfo.PublicKey)];
 		_anchorsByEncoding = [with(ByteMemoryComparer.Instance)];
-		HashSet<ReadOnlyMemory<byte>> carriers = [with(ByteMemoryComparer.Instance)];
+		Dictionary<ReadOnlyMemory<byte>, TrustAnchorEntry> anchorsByCarrier = [with(ByteMemoryComparer.Instance)];
+		Dictionary<TrustAnchorId, MerkleTreeCosignerKey> cosignerKeys = [];
 		List<TrustAnchorEntry> anchors = [];
 
 		try
 		{
-			foreach (TrustAnchor trustAnchor in copy)
+			// The Merkle Tree CAs first, so that the certificate of one counts as that of the CA if it is among the ordinary trust anchors too.
+			foreach ((int index, TrustAnchor trustAnchor) in copy.Index().OrderBy(static anchor => anchor.Item.MerkleTreeAuthority is null))
 			{
 				Certificate certificate = trustAnchor.GetCarrier();
 
 				// Only an anchor that is a certificate is one that a peer may present.
-				if (trustAnchor.Certificate is null ? !carriers.Add(certificate.Encoded) : _anchorsByEncoding.ContainsKey(certificate.Encoded))
+				Dictionary<ReadOnlyMemory<byte>, TrustAnchorEntry> known = trustAnchor.Certificate is null ? anchorsByCarrier : _anchorsByEncoding;
+
+				if (known.TryGetValue(certificate.Encoded, out TrustAnchorEntry? first))
 				{
+					if (!Equals(first.TrustAnchor.Id, trustAnchor.Id))
+					{
+						throw new ArgumentException($"The trust anchor at index {index} is the same as another one, but not its trust anchor ID; give it once.", nameof(trustAnchors));
+					}
+
 					continue;
 				}
 
-				ISignatureKey? key = ImportKey(importPublicKey, certificate.PublicKeyInfo, out CertificateValidationError error, out string? message);
-				TrustAnchorEntry anchor = new(trustAnchor, certificate, key, error, message);
+				ISignatureKey? key = ImportOwnKey(certificate.PublicKeyInfo, out CertificateValidationError error, out string? message);
+				MerkleTreeIssuer? merkleTreeIssuer = trustAnchor.MerkleTreeAuthority is { } authority ? CreateMerkleTreeIssuer(authority, key, cosignerKeys) : null;
+				TrustAnchorEntry anchor = new(trustAnchor, certificate, key, error, message, merkleTreeIssuer);
 				anchors.Add(anchor);
-
-				if (trustAnchor.Certificate is not null)
-				{
-					_anchorsByEncoding.Add(certificate.Encoded, anchor);
-				}
+				known.Add(certificate.Encoded, anchor);
 			}
 		}
 		catch
 		{
-			foreach (TrustAnchorEntry anchor in anchors)
-			{
-				anchor.Key?.Dispose();
-			}
-
+			DisposeKeys();
 			throw;
 		}
 
@@ -255,13 +297,13 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	}
 
 	/// <summary>
-	/// Initializes a validator whose trust anchors are certificates, each as <see cref="TrustAnchor(Certificate)" /> has it, and imports the key of each.
+	/// Initializes a validator whose trust anchors are certificates, each as <see cref="TrustAnchor(Certificate, TrustAnchorId)" /> has it, and imports the key of each.
 	/// </summary>
 	/// <remarks>The other constructor describes the importer.</remarks>
 	/// <param name="trustAnchors">The trusted certificates; a certificate given twice counts once.</param>
 	/// <param name="importPublicKey">The importer of public keys.</param>
 	/// <exception cref="ArgumentNullException"><paramref name="trustAnchors" /> or <paramref name="importPublicKey" /> is <see langword="null" />.</exception>
-	/// <exception cref="ArgumentException"><paramref name="trustAnchors" /> is empty or holds <see langword="null" />.</exception>
+	/// <exception cref="ArgumentException"><paramref name="trustAnchors" /> is empty, or holds <see langword="null" />.</exception>
 	/// <exception cref="InvalidOperationException"><paramref name="importPublicKey" /> returned <see langword="null" />.</exception>
 	public TrustAnchorCertificateValidator(IEnumerable<Certificate> trustAnchors, Func<ReadOnlySpan<byte>, ISignatureKey> importPublicKey)
 		: this(ToTrustAnchors(trustAnchors), importPublicKey)
@@ -290,7 +332,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// Gets the policy on the algorithms and keys that the validator relies on; <see cref="CertificateAlgorithmPolicy.Default" /> by default.
 	/// </summary>
 	/// <remarks>
-	/// The validator holds the signature and the key of each certificate of a path to it, as the remarks of the class describe, and the CRLs, the OCSP responses and the certificates of delegated OCSP responders that it uses.
+	/// The validator holds the signature and the key of each certificate of a path to it, as the remarks of the class describe, those of the cosigners of a Merkle Tree CA, and the CRLs, the OCSP responses and the certificates of delegated OCSP responders that it uses.
 	/// </remarks>
 	/// <exception cref="ArgumentNullException">The value set is <see langword="null" />.</exception>
 	public CertificateAlgorithmPolicy AlgorithmPolicy
@@ -407,6 +449,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// <see cref="X509RevocationMode.Offline" /> uses only <see cref="RevocationLists" /> and, unless <see cref="IgnoreStapledOcspResponse" /> is set, <see cref="CertificateValidationContext.StapledOcspResponse" />.
 	/// <see cref="X509RevocationMode.Online" /> also asks the OCSP responders of each certificate, then retrieves its CRLs, so it needs <see cref="Retriever" />.
 	/// <see cref="X509RevocationMode.NoCheck" /> ignores a stapled response, as <see cref="UsesStapledOcspResponse" /> says.
+	/// The serial numbers of a Merkle Tree CA that are revoked, as <see cref="MerkleTreeAuthority.RevokedSerialNumbers" /> describes, are refused in every mode.
 	/// </remarks>
 	/// <exception cref="ArgumentOutOfRangeException">The value set is not defined.</exception>
 	public X509RevocationMode RevocationMode
@@ -515,6 +558,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	/// A trust anchor whose key the importer did not import, or whose key the policy refuses, as <see cref="CertificateAlgorithmPolicy.IsAcceptableInPath" /> of <see cref="AlgorithmPolicy" /> does, ends no valid path, so it is left out.
 	/// So is one whose key is of a type that <see cref="CertificateAlgorithmPolicy.IssuerKeyAlgorithms" /> does not have, which issues no certificate of a valid path, though the peer's certificate may still be that trust anchor.
 	/// A trust anchor that is named may still end no valid path for another reason, such as a critical extension that the validator does not process.
+	/// A Merkle Tree CA is left out as well, as its name would not tell a peer whether the validator has the landmark of a landmark-relative certificate (draft-ietf-plants-merkle-tree-certs-09, Sec. 8); <see cref="GetTrustAnchorIds" /> names it, but not one whose certificate is an ordinary trust anchor.
 	/// The list does not depend on the time.
 	/// </para>
 	/// <para>
@@ -536,9 +580,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 
 			foreach (TrustAnchorEntry anchor in _anchors)
 			{
-				SubjectPublicKeyInfo info = anchor.Certificate.PublicKeyInfo;
-
-				if (anchor.Key is not null && AlgorithmPolicy.CheckPublicKey(info, out _) is null && AlgorithmPolicy.AcceptsIssuerKey(info.KeyAlgorithm) && seen.Add(anchor.Certificate.Subject))
+				if (anchor.MerkleTreeIssuer is null && CanIssue(anchor) && seen.Add(anchor.Certificate.Subject))
 				{
 					names.Add(anchor.Certificate.Subject);
 				}
@@ -555,6 +597,40 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	internal Func<ReadOnlySpan<byte>, ISignatureKey> ImportPublicKey { get; }
 
 	internal RetrievalCaches? Caches { get; private init; }
+
+	// The landmarks as of now, of which a validation takes one snapshot.
+	internal MerkleTreeLandmarks Landmarks => Volatile.Read(ref _landmarks);
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// The IDs are those of the trust anchors that have one, that may issue a certificate of a valid path, as <see cref="TrustAnchorSubjects" /> tells, and whose certificate, if they have one, is valid at the time.
+	/// A Merkle Tree CA is named if enough of its cosigners also count, and not all of the serial numbers that it can use are revoked:
+	/// by one group for each of its logs of which the validator has an active landmark, and every active one before it, that of the latest one (draft-ietf-plants-merkle-tree-certs-09, Sec. 8.2.1), which stands for the standalone certificates of the CA and the landmark-relative ones of that log up to the landmark;
+	/// and by its own ID, which stands for the standalone certificates alone, if there is no such log or the ID of the group would be longer than 32 bytes.
+	/// </remarks>
+	/// <exception cref="ObjectDisposedException">The validator has been disposed.</exception>
+	public IReadOnlyList<TrustAnchorId> GetTrustAnchorIds(DateTimeOffset time)
+	{
+		ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) is not 0, this);
+
+		DateTimeOffset at = X509Time.TruncateToSeconds(time);
+		MerkleTreeLandmarks landmarks = Landmarks;
+		SortedSet<TrustAnchorId> ids = new(ById);
+
+		foreach (TrustAnchorEntry anchor in _anchors)
+		{
+			if (anchor.TrustAnchor.Id is not { } id || !anchor.IsBare && !anchor.Certificate.IsValidAt(at) || !CanIssue(anchor))
+			{
+				continue;
+			}
+
+			// The group of the latest landmark of a log has the CA itself and the landmarks before it (draft-ietf-plants-merkle-tree-certs-09, Sec. 8.2.1).
+			IEnumerable<TrustAnchorId> groups = anchor.MerkleTreeIssuer is { Authority: var authority } ? landmarks.GetLatest(id, at).Select(latest => authority.FindLandmarkGroupId(latest.LogNumber, latest.LandmarkNumber) ?? id) : [];
+			ids.UnionWith(groups.DefaultIfEmpty(id));
+		}
+
+		return ids.ToImmutableArray();
+	}
 
 	/// <inheritdoc />
 	/// <exception cref="ObjectDisposedException">The validator has been disposed.</exception>
@@ -592,9 +668,46 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	}
 
 	/// <summary>
-	/// Disposes the keys of the trust anchors.
+	/// Learns landmarks of an issuance log of one of the Merkle Tree CAs of the validator, if their evidence verifies, so that the validator accepts landmark-relative certificates that are proven in their subtrees.
 	/// </summary>
-	/// <remarks>Disposal is idempotent; the caller disposes the validator once no validation on it is running.</remarks>
+	/// <remarks>
+	/// An update has to agree with what the validator knows of the log, and to go at least as far as the newest landmark that the validator has ever had; one without an active landmark that is new then succeeds without a look at its evidence.
+	/// Updates may run concurrently, also with validations: they are applied one after another, and a validation uses the landmarks that the validator has when it starts, without waiting for an update.
+	/// The validator keeps the landmarks for as long as it lives, and stores them nowhere, so the caller gives the updates to a new validator again.
+	/// </remarks>
+	/// <param name="update">The landmarks and their evidence.</param>
+	/// <param name="time">The current time, at which a landmark that has expired is no longer used.</param>
+	/// <param name="problem">When this method returns <see langword="false" />, why the validator did not take the update; otherwise, <see langword="null" />.</param>
+	/// <returns><see langword="true" /> if the validator has the landmarks of the update that are active, without the newest if the CA has more than the validator takes, as <see cref="MerkleTreeLandmarkUpdate" /> describes; otherwise, <see langword="false" />, and what the validator knew before has not changed.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="update" /> is <see langword="null" />.</exception>
+	/// <exception cref="ObjectDisposedException">The validator has been disposed.</exception>
+	public bool TryUpdateLandmarks(MerkleTreeLandmarkUpdate update, DateTimeOffset time, [NotNullWhen(false)] out string? problem)
+	{
+		ArgumentNullException.ThrowIfNull(update);
+		ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) is not 0, this);
+
+		if (Array.Find(_anchors, anchor => update.AuthorityId.Equals(anchor.MerkleTreeIssuer?.Authority.Id)) is not { MerkleTreeIssuer: { } issuer })
+		{
+			problem = $"The validator has no Merkle Tree CA with the ID {update.AuthorityId}.";
+			return false;
+		}
+
+		lock (_landmarkUpdates)
+		{
+			if (!_landmarks.TryUpdate(issuer, update, X509Time.TruncateToSeconds(time), AlgorithmPolicy, out MerkleTreeLandmarks? landmarks, out problem))
+			{
+				return false;
+			}
+
+			Volatile.Write(ref _landmarks, landmarks);
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Disposes the keys of the trust anchors and of the cosigners of Merkle Tree CAs.
+	/// </summary>
+	/// <remarks>Disposal is idempotent; the caller disposes the validator once no validation and no update of the landmarks is running on it.</remarks>
 	public void Dispose()
 	{
 		if (Interlocked.Exchange(ref _disposed, 1) is not 0)
@@ -602,10 +715,7 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 			return;
 		}
 
-		foreach (TrustAnchorEntry anchor in _anchors)
-		{
-			anchor.Key?.Dispose();
-		}
+		DisposeKeys();
 	}
 
 	// Enumerated by the other constructor once it has checked its arguments.
@@ -633,6 +743,25 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 		return _revocationListsByIssuer?.GetValueOrDefault(issuer) ?? [];
 	}
 
+	// Whether the key of a certificate signs no certificate, as it is that of a Merkle Tree CA (draft-ietf-plants-merkle-tree-certs-09, Sec. 5.4), which the extension of the certificate says too (Sec. 5.5).
+	// The draft has no such rule for the key of another cosigner, which could otherwise keep an ordinary CA from being used by claiming its key.
+	internal bool SignsNoCertificate(Certificate certificate)
+	{
+		return certificate.DecodedExtensions.HasMerkleTreeAuthority || _merkleTreeKeys.Contains(certificate.PublicKeyInfo.PublicKey);
+	}
+
+	// Whether a trust anchor may issue a certificate of a valid path, whatever the time: the importer imported its key, and the policy accepts it.
+	// For a Merkle Tree CA, the policy must also accept enough of its cosigners, and not all of its serial numbers may be revoked; an ordinary trust anchor must not be the certificate of one.
+	private bool CanIssue(TrustAnchorEntry anchor)
+	{
+		if (anchor.Key is null || !AlgorithmPolicy.IsAcceptableAsIssuer(anchor.Certificate.PublicKeyInfo))
+		{
+			return false;
+		}
+
+		return anchor.MerkleTreeIssuer is { } issuer ? issuer.CheckCosigners(AlgorithmPolicy) is null && issuer.Authority.HasSerialNumberLeft() : !anchor.Certificate.DecodedExtensions.HasMerkleTreeAuthority;
+	}
+
 	private static Dictionary<ReadOnlyMemory<byte>, T[]> GroupByName<T>(T[] items, Func<T, ReadOnlyMemory<byte>> getName)
 	{
 		return items.GroupBy(getName, ByteMemoryComparer.Instance).ToDictionary(static group => group.Key, static group => group.ToArray(), ByteMemoryComparer.Instance);
@@ -642,6 +771,129 @@ public sealed class TrustAnchorCertificateValidator : ICertificateValidator, IDi
 	{
 		using CertificatePathSearch search = new(this, context, cancellationToken);
 		return await search.RunAsync().ConfigureAwait(false);
+	}
+
+	// Refuses trust anchors that contradict one another: an ID that a Merkle Tree CA reserves names nothing else, the key of such a CA or of a cosigner signs no certificate, an ID stands for one key, and a key for one operator.
+	// That holds for every cosigner of a policy, as one that does not count for the CA of that policy may count for another.
+	// Ordinary trust anchors alone do not.
+	private static void CheckMerkleTreeAuthorities(MerkleTreeAuthority[] authorities, TrustAnchor[] trustAnchors, string parameterName)
+	{
+		if (authorities is [])
+		{
+			return;
+		}
+
+		Dictionary<TrustAnchorId, MerkleTreeCosigner> cosigners = [];
+		Dictionary<ReadOnlyMemory<byte>, TrustAnchorId> keys = [with(ByteMemoryComparer.Instance)];
+		Dictionary<ReadOnlyMemory<byte>, string> operators = [with(ByteMemoryComparer.Instance)];
+
+		foreach (MerkleTreeAuthority authority in authorities)
+		{
+			if (FindOwner(authority.Id, authority) is { } outer)
+			{
+				throw new ArgumentException($"The ID {authority.Id} of a Merkle Tree CA is one that another, {outer.Id}, reserves; give one {nameof(MerkleTreeAuthority)} for each CA.", parameterName);
+			}
+
+			AddKey(authority.Id, authority.PublicKeyInfo, authority.OperatorName);
+
+			foreach (MerkleTreeCosigner cosigner in authority.CosignerPolicy.Cosigners)
+			{
+				if (FindOwner(cosigner.Id) is { } other)
+				{
+					throw new ArgumentException($"The ID {cosigner.Id} of a cosigner of the Merkle Tree CA {authority.Id} is one that another, {other.Id}, reserves; remove the cosigner from the policy.", parameterName);
+				}
+
+				if (!cosigners.TryAdd(cosigner.Id, cosigner) && !HaveOneKey(cosigner, cosigners[cosigner.Id]))
+				{
+					throw new ArgumentException($"The cosigner {cosigner.Id} has another key or signature algorithm in the policy of {authority.Id} than in that of another Merkle Tree CA; give the same {nameof(MerkleTreeCosigner)} to both.", parameterName);
+				}
+
+				AddKey(cosigner.Id, cosigner.PublicKeyInfo, cosigner.OperatorName);
+			}
+		}
+
+		foreach ((int index, TrustAnchor trustAnchor) in trustAnchors.Index())
+		{
+			// An ordinary trust anchor that is the certificate of a Merkle Tree CA issues nothing and is not named, so that nothing conflicts with it.
+			if (trustAnchor.MerkleTreeAuthority is not null || trustAnchor.Certificate?.DecodedExtensions.HasMerkleTreeAuthority is true)
+			{
+				continue;
+			}
+
+			// Its name may be an ID too, whatever ID the anchor was given.
+			if ((FindOwner(trustAnchor.Id) ?? FindOwner(TrustAnchor.FindId(trustAnchor.Subject))) is { } owner)
+			{
+				throw new ArgumentException($"The trust anchor at index {index} has an ID or a name that the Merkle Tree CA {owner.Id} reserves; remove it, or give it another ID.", parameterName);
+			}
+
+			if (keys.TryGetValue(trustAnchor.PublicKeyInfo.PublicKey, out TrustAnchorId? signer))
+			{
+				throw new ArgumentException($"The trust anchor at index {index} has the key of the Merkle Tree CA or cosigner {signer}, which should sign no certificate; remove one of the two.", parameterName);
+			}
+		}
+
+		// The Merkle Tree CA that reserves an ID, as its own is the same or one above it, or null; except is one that is not asked.
+		MerkleTreeAuthority? FindOwner(TrustAnchorId? id, MerkleTreeAuthority? except = null)
+		{
+			return Array.Find(authorities, authority => authority != except && id?.IsWithin(authority.Id) is true);
+		}
+
+		// An operator may use one key under several IDs (Sec. 5.3), but whoever holds a key is one operator.
+		void AddKey(TrustAnchorId id, SubjectPublicKeyInfo publicKeyInfo, string? operatorName)
+		{
+			ReadOnlyMemory<byte> key = publicKeyInfo.PublicKey;
+			keys[key] = id;
+
+			if (operatorName is not null && !operators.TryAdd(key, operatorName) && !MerkleTreeCosigner.OperatorNameComparer.Equals(operatorName, operators[key]))
+			{
+				throw new ArgumentException($"The key of {id} has two operator names, {operators[key]} and {operatorName}; give the organization that holds it the same name everywhere.", parameterName);
+			}
+		}
+
+		static bool HaveOneKey(MerkleTreeCosigner first, MerkleTreeCosigner second)
+		{
+			return first.PublicKeyInfo.Encoded.Span.SequenceEqual(second.PublicKeyInfo.Encoded.Span) && first.SignatureAlgorithm == second.SignatureAlgorithm;
+		}
+	}
+
+	// The key of each cosigner is imported once, for all the CAs whose policies have it.
+	private MerkleTreeIssuer CreateMerkleTreeIssuer(MerkleTreeAuthority authority, ISignatureKey? authorityKey, Dictionary<TrustAnchorId, MerkleTreeCosignerKey> cosignerKeys)
+	{
+		List<MerkleTreeCosignerKey> keys = [];
+
+		foreach (MerkleTreeCosigner cosigner in authority.Cosigners)
+		{
+			if (!cosignerKeys.TryGetValue(cosigner.Id, out MerkleTreeCosignerKey? key))
+			{
+				key = new MerkleTreeCosignerKey(cosigner.Id, cosigner.PublicKeyInfo, cosigner.SignatureAlgorithm, ImportOwnKey(cosigner.PublicKeyInfo, out _, out _));
+				cosignerKeys.Add(cosigner.Id, key);
+			}
+
+			keys.Add(key);
+		}
+
+		return new MerkleTreeIssuer(authority, new MerkleTreeCosignerKey(authority.Id, authority.PublicKeyInfo, authority.SignatureAlgorithm, authorityKey), keys);
+	}
+
+	// As ImportKey, for a key that the validator then owns.
+	private ISignatureKey? ImportOwnKey(SubjectPublicKeyInfo info, out CertificateValidationError error, out string? message)
+	{
+		ISignatureKey? key = ImportKey(ImportPublicKey, info, out error, out message);
+
+		if (key is not null)
+		{
+			_keys.Add(key);
+		}
+
+		return key;
+	}
+
+	private void DisposeKeys()
+	{
+		foreach (ISignatureKey key in _keys)
+		{
+			key.Dispose();
+		}
 	}
 
 	// The key of a SubjectPublicKeyInfo, with PlatformRsaKey for an RSA key that the importer does not support.

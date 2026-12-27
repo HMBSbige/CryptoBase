@@ -174,8 +174,14 @@ public class TrustAnchorCertificatePoliciesTest
 		using Authority root = Authority.CreateRoot();
 		using Authority mapping = root.CreateIntermediate(more: [CertificatePolicies(P1), PolicyMappings((P1, P2))]);
 		Certificate leaf = mapping.IssueLeaf(more: [CertificatePolicies(P2)]);
-		using TrustAnchorCertificateValidator both = new([root.Certificate, mapping.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { InitialPolicies = [P1], RequireExplicitPolicy = true };
+		KeyLog log = new();
+		using TrustAnchorCertificateValidator both = new([root.Certificate, mapping.Certificate], log.Import) { InitialPolicies = [P1], RequireExplicitPolicy = true };
 		using TrustAnchorCertificateValidator intermediateAlone = new([mapping.Certificate], SignatureKey.ImportSubjectPublicKeyInfo) { InitialPolicies = [P1], RequireExplicitPolicy = true };
+
+		// A signature that the key of that CA does not verify is a problem of either path, though it is verified once, as is that of the CA itself; the longer path, which is reported, has no other problem, and has the CA as an intermediate one.
+		Certificate tampered = Tampered(leaf);
+		CertificateValidationResult withTampered = await both.ValidateAsync(new CertificateValidationContext([tampered], CertificateUsage.ServerAuthentication));
+		int verifications = log.Verifications;
 
 		// With that CA expired, the path reported is the longer one, which fails for that alone.
 		using Authority expired = root.CreateIntermediate("CN=Expired", notBefore: Now.AddDays(-30), notAfter: Now.AddDays(-1), more: [CertificatePolicies(P1), PolicyMappings((P1, P2))]);
@@ -184,6 +190,9 @@ public class TrustAnchorCertificatePoliciesTest
 
 		using (Assert.Multiple())
 		{
+			await AssertInvalid(withTampered, [CertificateValidationError.InvalidSignature], CertificatePathEnd.TrustAnchor, tampered, mapping.Certificate, root.Certificate);
+			await Assert.That(withTampered.Message).IsEqualTo("The signature of the peer's certificate (CN=Leaf) does not verify with the key of certificate 1 of the path (CN=Intermediate).");
+			await Assert.That(verifications).IsEqualTo(2);
 			await AssertInvalid(await withExpired.ValidateAsync(new CertificateValidationContext([leafOfExpired], CertificateUsage.ServerAuthentication)), [CertificateValidationError.Expired], CertificatePathEnd.TrustAnchor, leafOfExpired, expired.Certificate, root.Certificate);
 			await AssertValid(await both.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication)), leaf, mapping.Certificate, root.Certificate);
 			await Assert.That((await intermediateAlone.ValidateAsync(new CertificateValidationContext([leaf], CertificateUsage.ServerAuthentication))).IsValid).IsFalse();

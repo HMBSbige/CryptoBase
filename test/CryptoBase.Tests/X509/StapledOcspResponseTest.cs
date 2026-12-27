@@ -168,6 +168,7 @@ public class StapledOcspResponseTest
 		{
 			await Assert.That(validator.UsesStapledOcspResponse).IsFalse();
 			await Assert.That(validator.TrustAnchorSubjects).IsEmpty();
+			await Assert.That(validator.GetTrustAnchorIds(Now)).IsEmpty();
 		}
 	}
 

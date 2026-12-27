@@ -14,6 +14,7 @@ namespace CryptoBase.X509;
 /// </para>
 /// <para>
 /// <see cref="TrustAnchorCertificateValidator" /> applies them to every certificate of a path but the signature of the trust anchor.
+/// For a certificate that a Merkle Tree CA issued, which has a proof in place of a signature, it applies them to the keys of the CA and of its cosigners and to the algorithms with which those sign: a cosigner whose key or algorithm the policy refuses does not count.
 /// A signature that is <see cref="CertificateSignatureStrength.Forbidden" /> or <see cref="CertificateSignatureStrength.Weak" />, or whose algorithm is not one of <see cref="SignatureAlgorithms" />, gives <see cref="CertificateValidationError.WeakAlgorithm" />, and one that is <see cref="CertificateSignatureStrength.Unsupported" /> gives <see cref="CertificateValidationError.UnsupportedAlgorithm" />.
 /// It holds the CRLs and OCSP responses that it uses to the policy as well, as its remarks describe.
 /// </para>
@@ -66,7 +67,7 @@ public sealed class CertificateAlgorithmPolicy
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// With <see cref="TrustAnchorCertificateValidator" />, a certificate that issues another with a key of another type fails with <see cref="CertificateValidationError.WeakAlgorithm" />, and a trust anchor with such a key is left out of <see cref="TrustAnchorCertificateValidator.TrustAnchorSubjects" />.
+	/// With <see cref="TrustAnchorCertificateValidator" />, a certificate that issues another with a key of another type fails with <see cref="CertificateValidationError.WeakAlgorithm" />, and a trust anchor with such a key is left out of <see cref="TrustAnchorCertificateValidator.TrustAnchorSubjects" /> and <see cref="TrustAnchorCertificateValidator.GetTrustAnchorIds" />.
 	/// A key of one of the types must still pass the rest of the policy, <see cref="MinRsaKeySize" /> included, as <see cref="IsAcceptableAsIssuer" /> describes.
 	/// The types suit a policy on the keys of certification authorities, such as that of a root store that refuses those on P-256.
 	/// </para>
@@ -74,6 +75,7 @@ public sealed class CertificateAlgorithmPolicy
 	/// The peer's certificate is not held to the types, even one that is a trust anchor, as its key signs no certificate of the path; the caller decides what it accepts of that key.
 	/// Neither is the certificate of a delegated OCSP responder, which issues none: its key must pass <see cref="IsAcceptableInPath" />, and its own signature and those of its responses are held to <see cref="SignatureAlgorithms" />.
 	/// A CRL and any other OCSP response are signed by the issuer itself.
+	/// The key of a Merkle Tree CA is held to the types, and that of a cosigner, which issues nothing, is not.
 	/// <see cref="PublicKeyAlgorithm.Unknown" /> stands for every key whose type <see cref="SubjectPublicKeyInfo.KeyAlgorithm" /> does not name, such as one that only the importer of a validator knows.
 	/// The policy holds a copy of the collection, with each type once.
 	/// </para>
@@ -115,7 +117,7 @@ public sealed class CertificateAlgorithmPolicy
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// With <see cref="TrustAnchorCertificateValidator" />, the signatures are those of the certificates of a path but the trust anchor's own, which is not verified, of CRLs, of OCSP responses and of the certificates of delegated OCSP responders.
+	/// With <see cref="TrustAnchorCertificateValidator" />, the signatures are those of the certificates of a path but the trust anchor's own, which is not verified, those of a Merkle Tree CA and its cosigners of the subtrees of its logs, and those of CRLs, of OCSP responses and of the certificates of delegated OCSP responders.
 	/// The algorithms only narrow what <see cref="GetSignatureStrength" /> accepts, and a signature with another is handled as one that is <see cref="CertificateSignatureStrength.Weak" />.
 	/// A certificate of the path then gives <see cref="CertificateValidationError.WeakAlgorithm" />, and a CRL or an OCSP response, also one of a delegated responder whose certificate has such a signature, is not used, so that it does not determine the status of a certificate, and a stapled response gives <see cref="CertificateValidationError.InvalidOcspResponse" />.
 	/// The validator still verifies such a signature of a certificate of the path, as it can, so that the result also tells whether it is <see cref="CertificateValidationError.InvalidSignature" />.
@@ -166,6 +168,7 @@ public sealed class CertificateAlgorithmPolicy
 	/// and those of ecdsa-with-Specified that are absent or are not a DER-encoded AlgorithmIdentifier, an OBJECT IDENTIFIER and at most one value in a SEQUENCE, with nothing else.
 	/// Where more than one of these holds, as for RSASSA-PSS with MD5 and MGF1 with SHA-1, the most severe one stands.
 	/// Any other algorithm is <see cref="CertificateSignatureStrength.Unsupported" />, RSASSA-PSS with SHA-256 but another saltLength and ecdsa-with-Specified with SHA-256 among them.
+	/// So is id-alg-mtcProof, 1.3.6.1.5.5.7.6.67, which names no signature but the proof of a Merkle Tree CA (draft-ietf-plants-merkle-tree-certs-09, Sec. 6.2), which <see cref="TrustAnchorCertificateValidator" /> verifies if that CA is a trust anchor.
 	/// </remarks>
 	/// <param name="signatureAlgorithm">The signature algorithm of a certificate, <see cref="Certificate.SignatureAlgorithm" />.</param>
 	/// <returns>The classification.</returns>
@@ -227,7 +230,7 @@ public sealed class CertificateAlgorithmPolicy
 	}
 
 	/// <summary>
-	/// Determines whether the policy accepts the algorithm of a signature that a certification path relies on, as <see cref="TrustAnchorCertificateValidator" /> requires of each certificate of one but the trust anchor.
+	/// Determines whether the policy accepts the algorithm of a signature that a certification path relies on, as <see cref="TrustAnchorCertificateValidator" /> requires of each certificate of one but the trust anchor and what a Merkle Tree CA issued, which has no signature.
 	/// </summary>
 	/// <remarks>
 	/// The algorithm must be <see cref="CertificateSignatureStrength.Acceptable" />, as <see cref="GetSignatureStrength" /> classifies it, and, with <see cref="SignatureAlgorithms" />, one of them, as <see cref="AlgorithmIdentifier.TryGetSignatureAlgorithm" /> names it.

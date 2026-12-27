@@ -171,7 +171,7 @@ public sealed class Certificate
 	public AlgorithmIdentifier SignatureAlgorithm { get; }
 
 	/// <summary>
-	/// Gets the issuer's signature, the bytes of its BIT STRING.
+	/// Gets the issuer's signature, or what a certificate that a Merkle Tree CA issued has in place of one: the bytes of its BIT STRING.
 	/// </summary>
 	public ReadOnlyMemory<byte> Signature { get; }
 
@@ -229,7 +229,10 @@ public sealed class Certificate
 	/// <summary>
 	/// Verifies the issuer's signature on the TBSCertificate.
 	/// </summary>
-	/// <remarks>To tell an algorithm that the package does not support from a wrong signature, call <see cref="AlgorithmIdentifier.TryGetSignatureAlgorithm" /> on <see cref="SignatureAlgorithm" />.</remarks>
+	/// <remarks>
+	/// To tell an algorithm that the package does not support from a wrong signature, call <see cref="AlgorithmIdentifier.TryGetSignatureAlgorithm" /> on <see cref="SignatureAlgorithm" />.
+	/// A certificate that a Merkle Tree CA issued (draft-ietf-plants-merkle-tree-certs-09, Sec. 6) has a proof in place of a signature, for which the method returns <see langword="false" /> with any key, and which <see cref="TrustAnchorCertificateValidator" /> verifies.
+	/// </remarks>
 	/// <param name="issuerKey">The issuer's public key.</param>
 	/// <returns>
 	/// <see langword="true" /> if <see cref="SignatureAlgorithm" /> names a signature algorithm that <paramref name="issuerKey" /> supports and the signature is valid with it;
@@ -468,6 +471,12 @@ public sealed class Certificate
 	public IReadOnlyList<SignedCertificateTimestamp>? GetSignedCertificateTimestamps()
 	{
 		return DecodedExtensions.SignedCertificateTimestamps.GetValueOrThrow("signed certificate timestamps");
+	}
+
+	// Whether the validity period includes a time, to the second and with both ends (RFC 5280, Sec. 4.1.2.5).
+	internal bool IsValidAt(DateTimeOffset time)
+	{
+		return time >= NotBefore && time <= NotAfter;
 	}
 
 	// A certificate over memory that outlives it, without a copy.

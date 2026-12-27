@@ -22,7 +22,7 @@ namespace CryptoBase.X509;
 /// <para>
 /// The validator ignores <see cref="CertificateValidationContext.StapledOcspResponse" />, as <see cref="X509ChainPolicy" /> has no public member that takes an OCSP response, so its <see cref="ICertificateValidator.UsesStapledOcspResponse" /> is <see langword="false" />;
 /// a policy that checks revocation has the platform find the status itself.
-/// It names no trust anchors in <see cref="ICertificateValidator.TrustAnchorSubjects" />.
+/// It names no trust anchors, neither in <see cref="ICertificateValidator.TrustAnchorSubjects" /> nor by <see cref="ICertificateValidator.GetTrustAnchorIds" />.
 /// </para>
 /// <para>
 /// The result accepts the certificates when the platform accepts the chain and nothing below rejects them, and otherwise holds every error that applies:

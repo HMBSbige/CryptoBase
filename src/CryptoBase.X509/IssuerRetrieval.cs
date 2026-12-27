@@ -112,6 +112,12 @@ internal sealed class IssuerRetrieval(RetrievalCaches caches, RetrievalBudget bu
 
 		foreach (PathNode node in nodes)
 		{
+			// Only a trust anchor issues a certificate with a proof, so that nothing retrieved could be its issuer.
+			if (MerkleTreeProof.IsNamedBy(node.Certificate.SignatureAlgorithm))
+			{
+				continue;
+			}
+
 			IReadOnlyList<string> locations = node.Certificate.DecodedExtensions.AuthorityInformationAccess.Value?.CAIssuersUris ?? [];
 			RetrievalKey.IssuerDigest? issuerDigest = null;
 

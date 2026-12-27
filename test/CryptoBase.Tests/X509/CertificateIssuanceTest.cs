@@ -212,6 +212,8 @@ internal sealed class CertificateIssuanceTest
 		yield return static () => ("basic constraints that do not decode", 3, false, [new CertificateExtension("2.5.29.19", true, [0x02, 0x01, 0x01])]);
 		yield return static () => ("no keyCertSign", 3, false, [BasicConstraints(true), KeyUsage(X509KeyUsageFlags.CrlSign | X509KeyUsageFlags.DigitalSignature)]);
 		yield return static () => ("empty subject", 3, true, [BasicConstraints(true), KeyUsage(CaKeyUsage)]);
+		yield return static () => ("a Merkle Tree CA", 3, false, [BasicConstraints(true), KeyUsage(CaKeyUsage), MerkleTreePathTest.AuthorityExtension()]);
+		yield return static () => ("a Merkle Tree CA whose extension does not decode", 3, false, [BasicConstraints(true), KeyUsage(CaKeyUsage), MerkleTreePathTest.AuthorityExtension(isValid: false)]);
 	}
 
 	[Test]
@@ -225,6 +227,22 @@ internal sealed class CertificateIssuanceTest
 
 		CertificateBuilder builder = new(Name("CN=Subject"));
 		await Assert.That(() => builder.CreateSigned(issuer, issuerKey, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter)).Throws<ArgumentException>().WithParameterName("issuer").Because(reason);
+	}
+
+	// The key of a Merkle Tree CA signs no TBSCertificate, and the CA's own certificate is one (draft-ietf-plants-merkle-tree-certs-09, Secs. 5.4 and 5.5); another CA may certify the key.
+	[Test]
+	public async Task RejectsACertificateOfAMerkleTreeAuthorityThatItsOwnKeySigns()
+	{
+		using Authority authority = Authority.CreateRoot();
+		using EcdsaP256 key = EcdsaP256.GenerateKey();
+		CertificateBuilder builder = new(TrustAnchorId.Parse("32473.1").EncodeName()) { Extensions = { BasicConstraints(true), KeyUsage(CaKeyUsage), MerkleTreePathTest.AuthorityExtension() } };
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(() => builder.CreateSelfSigned(key, SignatureAlgorithm.EcdsaSha256, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(() => builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, authority.Certificate.PublicKeyInfo, NotBefore, NotAfter)).ThrowsExactly<InvalidOperationException>();
+			await Assert.That(builder.CreateSigned(authority.Certificate, authority.Key, SignatureAlgorithm.EcdsaSha256, LeafKey, NotBefore, NotAfter).VerifySignature(authority.Key)).IsTrue();
+		}
 	}
 
 	// A CA may leave out the key usage extension, which then allows any use (RFC 5280, Sec. 4.2.1.3).

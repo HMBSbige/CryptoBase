@@ -210,6 +210,8 @@ To measure the speed of the algorithms on your machine, run the [speed test](doc
 | Host name matching (RFC 9525) | ✅ |
 | Chain validation through the platform | ✅ |
 | Path validation (RFC 5280) | ✅ |
+| Merkle Tree Certificate validation (draft-ietf-plants-merkle-tree-certs-09) | ✅ |
+| Trust anchor IDs (draft-ietf-tls-trust-anchor-ids-08) | ✅ |
 | Certificate fingerprints (RFC 8122) | ✅ |
 | Signed certificate timestamps (RFC 6962) | ✅ |
 | Certificate signing requests | ✅ |

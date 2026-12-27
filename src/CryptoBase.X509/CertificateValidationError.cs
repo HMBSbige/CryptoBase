@@ -21,7 +21,7 @@ public enum CertificateValidationError
 	UnsupportedAlgorithm = 2,
 
 	/// <summary>
-	/// A signature in the chain is invalid.
+	/// A signature in the chain is invalid, or what a certificate has in place of one, the proof of a Merkle Tree CA.
 	/// </summary>
 	InvalidSignature = 3,
 

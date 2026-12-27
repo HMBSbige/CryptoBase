@@ -49,9 +49,12 @@ internal sealed class CertificatePathSearch : IDisposable
 	private readonly List<List<PathProblem>> _edges = [];
 	private readonly List<int> _intermediates = [];
 
+	// The landmarks of the validator when the validation started, so that it sees one state of them.
+	private readonly MerkleTreeLandmarks _landmarks;
+
 	// The results of the signature checks and of the name constraint checks, by pair of certificates.
 	// The latter is created by the first check of name constraints, which most paths lack.
-	private readonly Dictionary<long, bool> _signatures = [];
+	private readonly Dictionary<long, PathProblem?> _signatures = [];
 	private Dictionary<long, PathProblem?>? _nameChecks;
 
 	private int _candidatesLeft = MaxCandidates;
@@ -75,9 +78,12 @@ internal sealed class CertificatePathSearch : IDisposable
 		_context = context;
 		_cancellationToken = cancellationToken;
 		_time = X509Time.TruncateToSeconds(context.TimeProvider.GetUtcNow());
+		_landmarks = validator.Landmarks;
 
+		// The certificate of a Merkle Tree CA is no path of its own, as its key signs for no peer.
 		IReadOnlyList<Certificate> presented = context.PresentedCertificates;
-		_leaf = new PathNode(presented[0], PathRole.Leaf, _nextIndex++, validator.FindAnchor(presented[0]));
+		TrustAnchorEntry? pinned = validator.FindAnchor(presented[0]) is { MerkleTreeIssuer: null } entry ? entry : null;
+		_leaf = new PathNode(presented[0], PathRole.Leaf, _nextIndex++, pinned);
 		_encodings.Add(presented[0].Encoded);
 
 		// The others in their order, once each; a copy of a trust anchor is the trust anchor, whose URIs the retrieval of issuers still requests.
@@ -99,7 +105,8 @@ internal sealed class CertificatePathSearch : IDisposable
 		{
 			_budget = new RetrievalBudget(validator.Retriever, context, cancellationToken);
 
-			if (validator is { Retriever: not null, DisableCertificateDownloads: false, Caches: { } caches })
+			// Only a trust anchor issues a certificate with a proof, so that a path from one lacks nothing that could be retrieved.
+			if (validator is { Retriever: not null, DisableCertificateDownloads: false, Caches: { } caches } && !MerkleTreeProof.IsNamedBy(presented[0].SignatureAlgorithm))
 			{
 				_issuers = new IssuerRetrieval(caches, _budget, _encodings, _time);
 			}
@@ -520,10 +527,10 @@ internal sealed class CertificatePathSearch : IDisposable
 		return node!;
 	}
 
-	// Adds to copies the certificate of a trust anchor as an intermediate one, created once, unless the anchor has no certificate.
+	// Adds to copies the certificate of a trust anchor as an intermediate one, created once, unless the anchor has no certificate or is a Merkle Tree CA, whose key signs no certificate.
 	private void AddCopy(ref List<PathNode>? copies, PathNode anchor)
 	{
-		if (anchor.Anchor is not { IsBare: false } entry)
+		if (anchor.Anchor is not { IsBare: false, MerkleTreeIssuer: null } entry)
 		{
 			return;
 		}
@@ -616,6 +623,13 @@ internal sealed class CertificatePathSearch : IDisposable
 			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} allows {limit} intermediate certificates that are not self-issued below it, and the path has {below}.", issuer));
 		}
 
+		// draft-ietf-plants-merkle-tree-certs-09, Sec. 12.9: the logs of a Merkle Tree CA do not have what a CA below it issues, so one whose policy asks for transparency issues only the peer's certificate.
+		// A pathLenConstraint of zero would not ensure that, as it allows an intermediate certificate that is self-issued.
+		if (child.Role is not PathRole.Leaf && issuer.Anchor?.MerkleTreeIssuer is { Authority.CosignerPolicy.RequiredOperators: > 0 })
+		{
+			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, "{0} issues another certificate of the path, but {1}, a Merkle Tree CA whose cosigner policy requires transparency, may issue only the peer's certificate.", child, issuer));
+		}
+
 		if (problems.Count > 0 && !complete)
 		{
 			return problems;
@@ -653,30 +667,49 @@ internal sealed class CertificatePathSearch : IDisposable
 		}
 
 		// RFC 5280, Sec. 6.1.3 (a)(1).
-		// A certificate whose algorithm cannot be verified, or an issuer whose key cannot be imported, has the problem already, so the edge fails without a signature.
-		if (child.SignatureProblem is { } signatureProblem)
+		// An issuer whose key cannot be used has the problem already, so the edge fails without a signature.
+		if (issuer.Key is { } key && CheckSignature(child, issuer, key) is { } signatureProblem)
 		{
 			problems.Add(signatureProblem);
-		}
-		else if (issuer.Key is { } key && !Verify(child, issuer, key))
-		{
-			problems.Add(new PathProblem(CertificateValidationError.InvalidSignature, "The signature of {0} does not verify with the key of {1}.", child, issuer));
 		}
 
 		return problems;
 	}
 
-	private bool Verify(PathNode child, PathNode issuer, ISignatureKey key)
+	// Whether an issuer issued a certificate, once for each pair: null if it did, and otherwise why not.
+	// A Merkle Tree CA does so by a proof in the place of the signature, which only the CA can check, and any other issuer by a signature that its key verifies.
+	private PathProblem? CheckSignature(PathNode child, PathNode issuer, ISignatureKey key)
 	{
 		long pair = child.PairWith(issuer);
 
-		if (!_signatures.TryGetValue(pair, out bool valid))
+		if (!_signatures.TryGetValue(pair, out PathProblem? problem))
 		{
-			valid = child.Certificate.VerifySignature(key);
-			_signatures.Add(pair, valid);
+			problem = issuer.Anchor?.MerkleTreeIssuer is { } merkleTreeIssuer
+				? merkleTreeIssuer.CheckCertificate(child.Certificate, _landmarks, _time, _validator.AlgorithmPolicy)
+				: VerifySignature(child, key);
+			_signatures.Add(pair, problem);
 		}
 
-		return valid;
+		// The certificate of a trust anchor as an intermediate one shares the pairs of the anchor, so the problem names the nodes of this check.
+		return problem is { } found ? found with { Subject = child, Other = issuer } : null;
+	}
+
+	private PathProblem? VerifySignature(PathNode child, ISignatureKey key)
+	{
+		if (child.Certificate.VerifySignature(key))
+		{
+			return null;
+		}
+
+		AlgorithmIdentifier algorithm = child.Certificate.SignatureAlgorithm;
+
+		if (MerkleTreeProof.IsNamedBy(algorithm))
+		{
+			return new PathProblem(CertificateValidationError.InvalidSignature, "{0} has a proof of a Merkle Tree CA in place of a signature, but {1} is not one that the validator trusts.");
+		}
+
+		// An algorithm that the validator cannot verify is the problem of the certificate, whoever issued it.
+		return (algorithm.TryGetSignatureAlgorithm(out _) ? null : CheckSignatureAlgorithm(child)) ?? new PathProblem(CertificateValidationError.InvalidSignature, "The signature of {0} does not verify with the key of {1}.");
 	}
 
 	// The names of a certificate against the name constraints of a CA, once for each pair.
@@ -743,7 +776,7 @@ internal sealed class CertificatePathSearch : IDisposable
 
 		List<PathProblem> problems = [];
 
-		// RFC 5280, Sec. 6.1.1 (d): a trust anchor that is a name and a key has nothing else to check.
+		// RFC 5280, Sec. 6.1.1 (d): a trust anchor without a certificate has nothing else to check.
 		if (node.Anchor is { IsBare: true })
 		{
 			CheckKey(node, problems);
@@ -755,7 +788,7 @@ internal sealed class CertificatePathSearch : IDisposable
 		DecodedExtensions decoded = certificate.DecodedExtensions;
 
 		// RFC 5280, Sec. 6.1.3 (a)(2): the validity period includes both ends, to the second.
-		if (_time < certificate.NotBefore || _time > certificate.NotAfter)
+		if (!certificate.IsValidAt(_time))
 		{
 			problems.Add(new PathProblem(CertificateValidationError.Expired, string.Create(CultureInfo.InvariantCulture, $"{{0}} is valid from {certificate.NotBefore:u} to {certificate.NotAfter:u}, which leaves out the validation time, {_time:u}."), node));
 		}
@@ -787,11 +820,6 @@ internal sealed class CertificatePathSearch : IDisposable
 					problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, "{0} has a name constraints extension, which only a CA certificate may have.", node));
 				}
 
-				if (node.Anchor is null)
-				{
-					CheckSignatureAlgorithm(node, problems);
-				}
-
 				break;
 			}
 			case PathRole.Intermediate:
@@ -803,7 +831,6 @@ internal sealed class CertificatePathSearch : IDisposable
 				}
 
 				CheckIssuer(node, problems);
-				CheckSignatureAlgorithm(node, problems);
 				break;
 			}
 			default:
@@ -819,13 +846,19 @@ internal sealed class CertificatePathSearch : IDisposable
 			}
 		}
 
+		// Nothing relies on the signature of a trust anchor.
+		if (node.Anchor is null && CheckSignatureAlgorithm(node) is { } algorithmProblem)
+		{
+			problems.Add(algorithmProblem);
+		}
+
 		CheckKey(node, problems);
 		node.Problems = problems;
 		return problems;
 	}
 
 	// RFC 5280, Sec. 4.2: a critical extension must be one that the validator processes.
-	// The authority and subject key identifier extensions must not be critical (Secs. 4.2.1.1 and 4.2.1.2), the policy constraints and inhibit anyPolicy extensions of a certificate that takes part in policy processing must be (Secs. 4.2.1.11 and 4.2.1.14), and the extensions that decode on first use must decode.
+	// The authority and subject key identifier extensions must not be critical (Secs. 4.2.1.1 and 4.2.1.2), the policy constraints and inhibit anyPolicy extensions of a certificate that takes part in policy processing must be (Secs. 4.2.1.11 and 4.2.1.14), as must the Merkle Tree CA extension (draft-ietf-plants-merkle-tree-certs-09, Sec. 5.5), and the extensions that decode on first use must decode.
 	private static void CheckExtensions(PathNode node, List<PathProblem> problems)
 	{
 		IReadOnlyList<CertificateExtension> extensions = node.Certificate.Extensions;
@@ -844,6 +877,10 @@ internal sealed class CertificatePathSearch : IDisposable
 				if (hasPolicyExtensions && node.Anchor is null && extension.Oid is DecodedExtensions.PolicyConstraintsOid or DecodedExtensions.InhibitAnyPolicyOid)
 				{
 					problems.Add(new PathProblem(CertificateValidationError.Malformed, $"{{0}} does not mark its {(extension.Oid is DecodedExtensions.PolicyConstraintsOid ? "policy constraints" : "inhibit anyPolicy")} extension critical, which RFC 5280 requires.", node));
+				}
+				else if (extension.Oid is CertificateExtension.MerkleTreeAuthority)
+				{
+					problems.Add(new PathProblem(CertificateValidationError.Malformed, "{0} does not mark its Merkle Tree CA extension critical, which the draft of Merkle Tree Certificates requires.", node));
 				}
 
 				continue;
@@ -871,6 +908,16 @@ internal sealed class CertificatePathSearch : IDisposable
 					if (decoded.CrlDistributionPoints.Error is not null)
 					{
 						problems.Add(new PathProblem(CertificateValidationError.Malformed, "{0} has a critical CRL distribution points extension that does not decode.", node));
+					}
+
+					break;
+				}
+				case CertificateExtension.MerkleTreeAuthority:
+				{
+					// Only the caller makes a Merkle Tree CA a trust anchor, with the policy that it is held to, and MerkleTreeAuthority has read the extension of one.
+					if (node.Anchor?.MerkleTreeIssuer is null)
+					{
+						problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, $"{{0}} is the certificate of a Merkle Tree CA, which only a trust anchor made from a {nameof(MerkleTreeAuthority)} may be.", node));
 					}
 
 					break;
@@ -954,24 +1001,24 @@ internal sealed class CertificatePathSearch : IDisposable
 		}
 	}
 
-	// The signature algorithm of a certificate other than a trust anchor, which an issuer must verify.
-	private void CheckSignatureAlgorithm(PathNode node, List<PathProblem> problems)
+	// The signature algorithm of a certificate other than a trust anchor, whatever its issuer.
+	// A signature that only the policy's SignatureAlgorithms refuse is verified all the same, so that the path reported tells a forged certificate from a refused one.
+	private PathProblem? CheckSignatureAlgorithm(PathNode node)
 	{
 		AlgorithmIdentifier algorithm = node.Certificate.SignatureAlgorithm;
 
 		if (_validator.AlgorithmPolicy.CheckSignatureAlgorithm(algorithm) is not { } error)
 		{
-			return;
+			return null;
 		}
 
-		PathProblem problem = new(error, $"{{0}} is signed with {algorithm.Oid}, which the {(error is CertificateValidationError.WeakAlgorithm ? "policy refuses" : "validator does not support")}.", node);
-		problems.Add(problem);
-
-		// A signature that only the policy's SignatureAlgorithms refuse is verified all the same, so that the path reported tells a forged certificate from a refused one.
-		if (!algorithm.TryGetSignatureAlgorithm(out _))
+		if (error is CertificateValidationError.WeakAlgorithm)
 		{
-			node.SignatureProblem = problem;
+			return new PathProblem(error, $"{{0}} is signed with {algorithm.Oid}, which the policy refuses.", node);
 		}
+
+		// A proof is no problem of the certificate alone, as only CheckSignature knows the issuer.
+		return MerkleTreeProof.IsNamedBy(algorithm) ? null : new PathProblem(error, $"{{0}} is signed with {algorithm.Oid}, which the validator does not support.", node);
 	}
 
 	// The key against the policy, and imported: an intermediate certificate's to verify the certificate below it, and the peer's, which the caller verifies with, to learn that it is supported.
@@ -991,12 +1038,25 @@ internal sealed class CertificatePathSearch : IDisposable
 			return;
 		}
 
+		bool signsNoCertificate = _validator.SignsNoCertificate(node.Certificate);
+
+		if (signsNoCertificate && node.Role is PathRole.Intermediate)
+		{
+			problems.Add(new PathProblem(CertificateValidationError.NotValidForUsage, "{0} issues another certificate of the path, but its key is that of a Merkle Tree CA, which signs no certificate.", node));
+			return;
+		}
+
 		// IssuerKeyAlgorithms is for the keys that sign the certificates of the path, which the peer's does not.
 		// A key of another type is imported all the same, so that the path reported has its signatures verified.
-		if (node.Role is not PathRole.Leaf && !_validator.AlgorithmPolicy.AcceptsIssuerKey(info.KeyAlgorithm))
+		bool accepted = node.Role is PathRole.Leaf || _validator.AlgorithmPolicy.AcceptsIssuerKey(info.KeyAlgorithm);
+
+		if (!accepted)
 		{
 			problems.Add(new PathProblem(CertificateValidationError.WeakAlgorithm, $"{{0}} issues another certificate of the path, but its key is of the type {info.KeyAlgorithm}, which the policy does not accept of an issuer.", node));
 		}
+
+		// The peer's key verifies only the certificate's own signature, if it is self-issued, to tell whether a path that ends with it ends at a self-signed certificate.
+		bool verifies = node.Role is not PathRole.Leaf || node is { Anchor: null, SelfIssued: true } && !signsNoCertificate;
 
 		ISignatureKey? key;
 		CertificateValidationError error;
@@ -1011,8 +1071,7 @@ internal sealed class CertificatePathSearch : IDisposable
 		{
 			key = TrustAnchorCertificateValidator.ImportKey(_validator.ImportPublicKey, info, out error, out message);
 
-			// The peer's key verifies only the certificate's own signature, if it is self-issued, to tell whether a path that ends with it ends at a self-signed certificate.
-			if (node.Role is PathRole.Leaf && !node.SelfIssued)
+			if (!verifies)
 			{
 				key?.Dispose();
 			}
@@ -1024,9 +1083,14 @@ internal sealed class CertificatePathSearch : IDisposable
 			return;
 		}
 
-		if (node.Role is not PathRole.Leaf || node.Anchor is null && node.SelfIssued)
+		if (verifies)
 		{
 			node.Key = key;
+		}
+
+		if (accepted && node.Anchor?.MerkleTreeIssuer?.CheckCosigners(_validator.AlgorithmPolicy) is { } cosignerProblem)
+		{
+			problems.Add(cosignerProblem with { Subject = node });
 		}
 	}
 
@@ -1167,10 +1231,10 @@ internal sealed class CertificatePathSearch : IDisposable
 
 	// Whether a certificate is self-signed: self-issued, with a signature that its own key verifies.
 	// One whose signature cannot be verified, as its algorithm or key is not supported, is not.
-	// The check counts as no candidate: Verify caches it, so that it costs at most one verification for each certificate.
+	// The check counts as no candidate: CheckSignature caches it, so that it costs at most one verification for each certificate.
 	private bool IsSelfSigned(PathNode node)
 	{
-		return node is { SelfIssued: true, SignatureProblem: null, Key: { } key } && Verify(node, node, key);
+		return node is { SelfIssued: true, Key: { } key } && CheckSignature(node, node, key) is null;
 	}
 
 	// The certificates of the validation: the peer's, the others in the order of the pool, and those of the trust anchors.
@@ -1179,10 +1243,10 @@ internal sealed class CertificatePathSearch : IDisposable
 		return [_leaf, .. _pool, .. _copies, .. _anchorNodes.Values];
 	}
 
-	// Whether the key of a CA of the path verifies a certificate, for the cache of issuers.
+	// Whether a CA of the path issued a certificate, for the cache of issuers.
 	private bool IsSignedBy(PathNode node, PathNode ca)
 	{
-		return ca.Key is { } key && Verify(node, ca, key);
+		return ca.Key is { } key && CheckSignature(node, ca, key) is null;
 	}
 
 	// Keeps the path if it is the best so far: one that ends at a trust anchor before one that ends at a self-signed certificate before a partial one, then the one with the fewest errors, then the first.
@@ -1228,7 +1292,7 @@ internal sealed class CertificatePathSearch : IDisposable
 		return System.Numerics.BitOperations.PopCount((uint)seen);
 	}
 
-	// The certificates of a path, as a result has them: without the carrier of a trust anchor that is a name and a key alone, which is no certificate of the path.
+	// The certificates of a path, as a result has them: without the carrier of a trust anchor that has no certificate.
 	// anchor is the trust anchor that the path ends at, if it does.
 	private static Certificate[] GetCertificates(ReadOnlySpan<PathNode> path, out TrustAnchor? anchor)
 	{
@@ -1324,8 +1388,6 @@ internal sealed class PathNode
 	public NameConstraints? NameConstraints { get; }
 
 	public List<PathProblem>? Problems { get; set; }
-
-	public PathProblem? SignatureProblem { get; set; }
 
 	public ISignatureKey? Key { get; set; }
 
@@ -1511,7 +1573,8 @@ internal readonly record struct PathProblem(CertificateValidationError Error, st
 
 		try
 		{
-			string subject = EscapeText(new X500DistinguishedName(node.Certificate.Subject.Span).Name);
+			ReadOnlySpan<byte> name = node.Certificate.Subject.Span;
+			string subject = TrustAnchorId.TryDecodeName(name, out TrustAnchorId? id) ? id.ToString() : EscapeText(new X500DistinguishedName(name).Name);
 			return subject.Length > 0 ? $"{description} ({subject})" : description;
 		}
 		catch (CryptographicException)
@@ -1522,13 +1585,13 @@ internal readonly record struct PathProblem(CertificateValidationError Error, st
 }
 
 // A trust anchor of a validator, with the certificate that carries its name and key, TrustAnchor.GetCarrier, and its key, imported once, or why it was not.
-internal sealed class TrustAnchorEntry(TrustAnchor trustAnchor, Certificate certificate, ISignatureKey? key, CertificateValidationError importError, string? importMessage)
+internal sealed class TrustAnchorEntry(TrustAnchor trustAnchor, Certificate certificate, ISignatureKey? key, CertificateValidationError importError, string? importMessage, MerkleTreeIssuer? merkleTreeIssuer)
 {
 	public TrustAnchor TrustAnchor { get; } = trustAnchor;
 
 	public Certificate Certificate { get; } = certificate;
 
-	// Whether the anchor is a name and a key alone, whose carrier is not a certificate of a path.
+	// Whether the anchor has no certificate, so that its carrier is none of a path.
 	public bool IsBare => TrustAnchor.Certificate is null;
 
 	public ISignatureKey? Key { get; } = key;
@@ -1536,6 +1599,9 @@ internal sealed class TrustAnchorEntry(TrustAnchor trustAnchor, Certificate cert
 	public CertificateValidationError ImportError { get; } = importError;
 
 	public string? ImportMessage { get; } = importMessage;
+
+	// What checks the certificates of the anchor if it is a Merkle Tree CA, or null for an anchor whose key does.
+	public MerkleTreeIssuer? MerkleTreeIssuer { get; } = merkleTreeIssuer;
 }
 
 // Compares byte sequences by their contents, such as encoded names.

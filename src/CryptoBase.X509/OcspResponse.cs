@@ -303,6 +303,7 @@ public closed class OcspResponse
 		/// A key usage extension, if it has one, must assert digitalSignature.
 		/// Its signature algorithm and key must pass <paramref name="algorithmPolicy" />, the key as <see cref="CertificateAlgorithmPolicy.IsAcceptableInPath" /> tells, without <see cref="CertificateAlgorithmPolicy.IssuerKeyAlgorithms" />.
 		/// Its key must also verify the signature of the response.
+		/// A certificate with the extension of a Merkle Tree CA, <see cref="CertificateExtension.MerkleTreeAuthority" />, is none of a delegated responder, and if <paramref name="issuer" /> has the extension, only it itself is found, as its key signs no certificate (draft-ietf-plants-merkle-tree-certs-09, Sec. 5.4).
 		/// It is checked against <paramref name="issuer" /> alone, not on a path, so no name constraints or certificate policies apply to it.
 		/// A byName <see cref="Responder" /> matches a subject by the rules of RFC 5280, Sec. 7.1, but names that the package cannot find to be the same, such as values that differ only in the case of a letter beyond ASCII, count as different, and the signer is then not found;
 		/// a byKey one matches by the SHA-1 hash of the subject's public key.

@@ -57,7 +57,7 @@ internal sealed class IssuerCache
 		{
 			Certificate issuer = path[i].Certificate;
 
-			// The carrier of a trust anchor that is a name and a key alone is no certificate of the path, even if a retrieval gave its encoding.
+			// The carrier of a trust anchor without a certificate is no certificate of the path, even if a retrieval gave its encoding.
 			if (path[i].Anchor is { IsBare: true } || !sources.TryGetValue(issuer.Encoded, out List<IssuerSource>? retrievals))
 			{
 				continue;

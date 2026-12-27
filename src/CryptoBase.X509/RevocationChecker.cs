@@ -638,6 +638,12 @@ internal static class RevocationChecker
 			problem = "The response's signature does not verify with the issuer's key.";
 		}
 
+		// draft-ietf-plants-merkle-tree-certs-09, Sec. 5.4: the key of a Merkle Tree CA may sign the response, but no certificate, such as that of a delegated responder.
+		if (issuer.DecodedExtensions.HasMerkleTreeAuthority)
+		{
+			return problem ?? "The response's responder is not the certificate's issuer, a Merkle Tree CA, whose key signs no certificate of a delegated responder.";
+		}
+
 		int candidates = 0;
 		IReadOnlyList<Certificate> certificates = response.Certificates;
 
@@ -677,7 +683,7 @@ internal static class RevocationChecker
 			return "The responder's certificate is not issued by the CA that issued the certificate.";
 		}
 
-		if (time is { } at && (at < candidate.NotBefore || at > candidate.NotAfter))
+		if (time is { } at && !candidate.IsValidAt(at))
 		{
 			return "The responder's certificate is not valid at the time.";
 		}
@@ -698,6 +704,12 @@ internal static class RevocationChecker
 		if (candidate.Extensions.Any(static extension => extension is { Oid: CertificateExtension.CrlDistributionPoints, Critical: true }) && decoded.CrlDistributionPoints.Value!.All(static point => point.CrlIssuer is not null))
 		{
 			return "The responder's certificate has a critical CRL distribution points extension of indirect CRLs alone, which the checker does not process.";
+		}
+
+		// As in a path, no certificate that is issued may have the extension, critical or not.
+		if (decoded.HasMerkleTreeAuthority)
+		{
+			return "The responder's certificate is that of a Merkle Tree CA.";
 		}
 
 		if (decoded.ExtendedKeyUsage.Value?.Contains(ExtendedKeyUsage.OcspSigning) is not true)

@@ -867,9 +867,12 @@ public class TrustAnchorCertificateValidatorTest
 		Certificate weakAnchor = Sign(new Template { Subject = anchorName, SubjectPublicKeyInfo = ExportSubjectPublicKeyInfo(anchorKey), Extensions = CaExtensions(ExportSubjectPublicKeyInfo(anchorKey)) }, anchorName, identifier, static _ => new byte[64]);
 		Certificate leafOfWeakAnchor = Sign(LeafTemplate(), anchorName, anchorKey, SignatureAlgorithm.EcdsaSha256);
 
+		CertificateValidationResult result = await Validate([root.Certificate], [leaf]);
+
 		using (Assert.Multiple())
 		{
-			await AssertInvalid(await Validate([root.Certificate], [leaf]), [error], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+			await AssertInvalid(result, [error], CertificatePathEnd.TrustAnchor, leaf, root.Certificate);
+			await Assert.That(result.Message).IsEqualTo($"The peer's certificate (CN=Leaf) is signed with {oid}, which the {(error is CertificateValidationError.WeakAlgorithm ? "policy refuses" : "validator does not support")}.");
 			await AssertValid(await Validate([weakAnchor], [leafOfWeakAnchor]), leafOfWeakAnchor, weakAnchor);
 		}
 	}
@@ -1296,7 +1299,7 @@ public class TrustAnchorCertificateValidatorTest
 			await Assert.That(ofName.Certificate).IsNull();
 			await Assert.That(ofName.Subject).IsEquivalentTo(root.Name, CollectionOrdering.Matching);
 			await Assert.That(ofName.PublicKeyInfo).IsSameReferenceAs(key);
-			await Assert.That(static () => new TrustAnchor(null!)).ThrowsExactly<ArgumentNullException>();
+			await Assert.That(static () => new TrustAnchor((Certificate)null!)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(() => new TrustAnchor(root.Name, null!)).ThrowsExactly<ArgumentNullException>();
 			await Assert.That(() => new TrustAnchor([0x30, 0x00], key)).ThrowsExactly<ArgumentException>().WithParameterName("subject");
 			await Assert.That(() => new TrustAnchor([0x05, 0x00], key)).ThrowsExactly<ArgumentException>().WithParameterName("subject");

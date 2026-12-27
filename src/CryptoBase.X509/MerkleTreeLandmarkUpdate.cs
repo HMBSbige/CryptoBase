@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 namespace CryptoBase.X509;
 
 /// <summary>
-/// Represents landmarks of an issuance log of a Merkle Tree CA with the evidence that the cosigners of the CA saw the entries up to them (draft-ietf-plants-merkle-tree-certs-09, Sec. 7.4).
+/// Represents landmarks of an issuance log of a Merkle Tree CA with the evidence that the cosigners of the CA saw the entries up to them (draft-ietf-plants-merkle-tree-certs-09, Sec. 7.4), from which <see cref="TrustAnchorCertificateValidator.TryUpdateLandmarks" /> learns the subtrees that landmark-relative certificates are proven in.
 /// </summary>
 /// <remarks>
 /// <para>

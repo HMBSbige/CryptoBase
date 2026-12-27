@@ -79,7 +79,7 @@ public sealed class CertificateBuilder
 	/// <exception cref="ArgumentNullException"><paramref name="key" /> is <see langword="null" />.</exception>
 	/// <exception cref="ArgumentException"><paramref name="key" /> does not support <paramref name="algorithm" /> or has an invalid SubjectPublicKeyInfo, or <paramref name="notAfter" /> is earlier than <paramref name="notBefore" /> to the second.</exception>
 	/// <exception cref="NotSupportedException"><paramref name="algorithm" /> has no X.509 identifier in this version; see <see cref="AlgorithmIdentifier.FromSignatureAlgorithm" />.</exception>
-	/// <exception cref="InvalidOperationException"><see cref="Extensions" /> holds <see langword="null" />, two extensions with one identifier or a key usage extension that is not a DER BIT STRING of the nine defined bits with at least one set, as <see cref="Certificate.KeyUsage" /> describes them, or <paramref name="key" /> does not hold the private key.</exception>
+	/// <exception cref="InvalidOperationException"><see cref="Extensions" /> holds <see langword="null" />, two extensions with one identifier, a key usage extension that is not a DER BIT STRING of the nine defined bits with at least one set, as <see cref="Certificate.KeyUsage" /> describes them, or <see cref="CertificateExtension.MerkleTreeAuthority" />, as the key of a Merkle Tree CA signs no certificate, not even its own, or <paramref name="key" /> does not hold the private key.</exception>
 	/// <exception cref="CryptographicException">The key store or device that holds the private key failed to sign.</exception>
 	/// <exception cref="ObjectDisposedException"><paramref name="key" /> has been disposed.</exception>
 	public Certificate CreateSelfSigned(ISignatureKey key, SignatureAlgorithm algorithm, DateTimeOffset notBefore, DateTimeOffset notAfter)
@@ -91,7 +91,7 @@ public sealed class CertificateBuilder
 		CertificateExtension[] extensions = CopyExtensions(Extensions);
 		SubjectPublicKeyInfo subjectPublicKeyInfo = ExportSubjectPublicKeyInfo(key, nameof(key));
 
-		return Issue(SubjectName, signatureAlgorithm, notBefore, notAfter, subjectPublicKeyInfo, extensions, key, algorithm, nameof(key));
+		return Issue(SubjectName, subjectPublicKeyInfo, signatureAlgorithm, notBefore, notAfter, subjectPublicKeyInfo, extensions, key, algorithm, nameof(key));
 	}
 
 	/// <summary>
@@ -106,7 +106,7 @@ public sealed class CertificateBuilder
 	/// The method does not read certification requests: the caller verifies one with <see cref="CertificationRequest.VerifySignature" /> and adds to <see cref="Extensions" /> what it accepts of <see cref="CertificationRequest.RequestedExtensions" />.
 	/// </para>
 	/// </remarks>
-	/// <param name="issuer">The CA's certificate, whose basic constraints extension must assert cA, whose key usage extension, if any, must allow keyCertSign, and whose subject must not be empty.</param>
+	/// <param name="issuer">The CA's certificate, whose basic constraints extension must assert cA, whose key usage extension, if any, must allow keyCertSign, whose subject must not be empty, and which must not be that of a Merkle Tree CA, whose key signs no certificate.</param>
 	/// <param name="issuerKey">The CA's key, which must hold the private key and match the public key of <paramref name="issuer" />, in the algorithm's object identifier and the subjectPublicKey.</param>
 	/// <param name="algorithm">The signature algorithm, which <paramref name="issuerKey" /> must support.</param>
 	/// <param name="subjectPublicKeyInfo">The public key to certify.</param>
@@ -116,7 +116,7 @@ public sealed class CertificateBuilder
 	/// <exception cref="ArgumentNullException"><paramref name="issuer" />, <paramref name="issuerKey" /> or <paramref name="subjectPublicKeyInfo" /> is <see langword="null" />.</exception>
 	/// <exception cref="ArgumentException"><paramref name="issuer" /> is not a CA that may sign certificates or its subject key identifier extension does not decode when the method needs it, <paramref name="issuerKey" /> does not match <paramref name="issuer" />, does not support <paramref name="algorithm" /> or has an invalid SubjectPublicKeyInfo, the id-RSASSA-PSS parameters of the public key of <paramref name="issuer" /> do not allow <paramref name="algorithm" />, or the validity period is out of order or not within that of <paramref name="issuer" />.</exception>
 	/// <exception cref="NotSupportedException"><paramref name="algorithm" /> has no X.509 identifier in this version; see <see cref="AlgorithmIdentifier.FromSignatureAlgorithm" />.</exception>
-	/// <exception cref="InvalidOperationException"><see cref="Extensions" /> holds <see langword="null" />, two extensions with one identifier or a key usage extension that is not a DER BIT STRING of the nine defined bits with at least one set, as <see cref="Certificate.KeyUsage" /> describes them, or <paramref name="issuerKey" /> does not hold the private key.</exception>
+	/// <exception cref="InvalidOperationException"><see cref="Extensions" /> holds <see langword="null" />, two extensions with one identifier, a key usage extension that is not a DER BIT STRING of the nine defined bits with at least one set, as <see cref="Certificate.KeyUsage" /> describes them, or <see cref="CertificateExtension.MerkleTreeAuthority" /> while <paramref name="subjectPublicKeyInfo" /> is that of <paramref name="issuerKey" />, as the key of a Merkle Tree CA signs no certificate, not even its own, or <paramref name="issuerKey" /> does not hold the private key.</exception>
 	/// <exception cref="CryptographicException">The key store or device that holds the private key failed to sign.</exception>
 	/// <exception cref="ObjectDisposedException"><paramref name="issuerKey" /> has been disposed.</exception>
 	public Certificate CreateSigned(Certificate issuer, ISignatureKey issuerKey, SignatureAlgorithm algorithm, SubjectPublicKeyInfo subjectPublicKeyInfo, DateTimeOffset notBefore, DateTimeOffset notAfter)
@@ -148,6 +148,12 @@ public sealed class CertificateBuilder
 			throw new ArgumentException("The issuer's key usage does not allow keyCertSign.", nameof(issuer));
 		}
 
+		// draft-ietf-plants-merkle-tree-certs-09, Sec. 5.5, which has such a certificate allow keyCertSign all the same.
+		if (issuer.DecodedExtensions.HasMerkleTreeAuthority)
+		{
+			throw new ArgumentException("The issuer is a Merkle Tree CA, whose key signs no certificate.", nameof(issuer));
+		}
+
 		// RFC 5280, Sec. 4.1.2.4, requires a nonempty issuer.
 		if (X509Name.IsEmpty(issuer.Subject.Span))
 		{
@@ -165,7 +171,7 @@ public sealed class CertificateBuilder
 
 		CertificateExtension[] extensions = AddKeyIdentifiers(CopyExtensions(Extensions), issuer, subjectPublicKeyInfo);
 
-		return Issue(issuer.Subject, signatureAlgorithm, notBefore, notAfter, subjectPublicKeyInfo, extensions, issuerKey, algorithm, nameof(issuerKey));
+		return Issue(issuer.Subject, issuerPublicKeyInfo, signatureAlgorithm, notBefore, notAfter, subjectPublicKeyInfo, extensions, issuerKey, algorithm, nameof(issuerKey));
 	}
 
 	internal static AlgorithmIdentifier GetSignatureAlgorithm(ISignatureKey key, SignatureAlgorithm algorithm)
@@ -369,8 +375,14 @@ public sealed class CertificateBuilder
 		writer.WriteIntegerUnsigned(random);
 	}
 
-	private Certificate Issue(ReadOnlyMemory<byte> issuerName, AlgorithmIdentifier signatureAlgorithm, DateTimeOffset notBefore, DateTimeOffset notAfter, SubjectPublicKeyInfo subjectPublicKeyInfo, CertificateExtension[] extensions, ISignatureKey key, SignatureAlgorithm algorithm, string keyParameterName)
+	private Certificate Issue(ReadOnlyMemory<byte> issuerName, SubjectPublicKeyInfo issuerPublicKeyInfo, AlgorithmIdentifier signatureAlgorithm, DateTimeOffset notBefore, DateTimeOffset notAfter, SubjectPublicKeyInfo subjectPublicKeyInfo, CertificateExtension[] extensions, ISignatureKey key, SignatureAlgorithm algorithm, string keyParameterName)
 	{
+		// draft-ietf-plants-merkle-tree-certs-09, Sec. 5.4: the key of a Merkle Tree CA must not sign a TBSCertificate, not even that of its own certificate.
+		if (issuerPublicKeyInfo.PublicKey.Span.SequenceEqual(subjectPublicKeyInfo.PublicKey.Span) && extensions.Any(static extension => extension.Oid is CertificateExtension.MerkleTreeAuthority))
+		{
+			throw new InvalidOperationException("The extensions are those of a Merkle Tree CA, whose key signs no certificate, not even its own.");
+		}
+
 		AsnWriter tbsCertificate = WriteTbsCertificate(issuerName.Span, signatureAlgorithm, notBefore, notAfter, subjectPublicKeyInfo, extensions);
 		return Certificate.Decode(SignAndEncode(tbsCertificate, signatureAlgorithm, key, algorithm), keyParameterName);
 	}

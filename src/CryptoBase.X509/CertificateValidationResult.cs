@@ -15,7 +15,7 @@ namespace CryptoBase.X509;
 /// </para>
 /// <para>
 /// A validator that wraps another can accept what the other rejects, or reject what it accepts, by passing the parts of its result that it keeps to <see cref="Create" />;
-/// keeping <see cref="Path" />, <see cref="PathEnd" /> and <see cref="TrustAnchor" /> lets the caller still inspect the path, such as the signature algorithm of each certificate that the path relies on, which, for a trust anchor of a name and a key, includes the last.
+/// keeping <see cref="Path" />, <see cref="PathEnd" /> and <see cref="TrustAnchor" /> lets the caller still inspect the path, such as the signature algorithm of each certificate that the path relies on, which, for a trust anchor without a certificate, includes the last.
 /// </para>
 /// <para>
 /// Instances are immutable, so they may be used concurrently, and their collections are never <see langword="null" />.
