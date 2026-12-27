@@ -2762,7 +2762,7 @@ public class TrustAnchorRetrievalTest
 		Task<ReadOnlyMemory<byte>> retrieval = retriever.GetAsync(new Uri(IssuerUri), 16, source.Token).AsTask();
 		await source.CancelAsync();
 
-		await Assert.That(async () => await retrieval).Throws<OperationCanceledException>();
+		await Assert.That(retrieval).Throws<OperationCanceledException>();
 	}
 
 	[Test]

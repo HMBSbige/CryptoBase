@@ -448,7 +448,7 @@ public class MerkleTreeAuthorityTest
 			await Assert.That(carrier.NotBefore).IsEqualTo(DateTimeOffset.UnixEpoch);
 			await Assert.That(carrier.NotAfter).IsEqualTo(new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero));
 			await Assert.That(carrier.KeyUsage).IsEqualTo(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign);
-			await Assert.That(carrier.Extensions.All(static extension => extension.Critical)).IsTrue();
+			await Assert.That(carrier.Extensions).All(static extension => extension.Critical);
 
 			await Assert.That(carried.Id).IsEqualTo(Id);
 			await AssertBytesEqual(carried.PublicKeyInfo.Encoded, AuthorityKey.Encoded);
