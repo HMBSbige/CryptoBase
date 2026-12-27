@@ -175,10 +175,20 @@ public static class TestUtils
 		return encoding;
 	}
 
+	public static string SubmodulePath(string key)
+	{
+		return typeof(TestUtils).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(attribute => attribute.Key == key)?.Value ?? throw new InvalidOperationException($"The path for '{key}' is not set.");
+	}
+
+	public static Stream OpenResource(string file)
+	{
+		return typeof(TestUtils).Assembly.GetManifestResourceStream(file) ?? throw new FileNotFoundException($"'{file}' is not embedded.", file);
+	}
+
 	// The text of an embedded file, such as the PEM of an example of an RFC.
 	public static string ReadResource(string file)
 	{
-		using Stream stream = typeof(TestUtils).Assembly.GetManifestResourceStream(file) ?? throw new FileNotFoundException($"'{file}' is not embedded.", file);
+		using Stream stream = OpenResource(file);
 		using StreamReader reader = new(stream);
 		return reader.ReadToEnd();
 	}

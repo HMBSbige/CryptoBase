@@ -257,7 +257,7 @@ internal static class RsaTestUtils
 	// a key's fields follow "# Private key" after a copy of its public fields, and "# PSS Example" starts a signature, which is skipped.
 	private static PssExample[] LoadPssExamples()
 	{
-		using Stream stream = typeof(RsaTestUtils).Assembly.GetManifestResourceStream("pss-vect.txt") ?? throw new FileNotFoundException("The PKCS #1 test vectors 'pss-vect.txt' are not embedded.");
+		using Stream stream = OpenResource("pss-vect.txt");
 		using StreamReader reader = new(stream);
 		List<PssExample> examples = [];
 		Dictionary<string, List<byte>> keyFields = [];

@@ -1,9 +1,7 @@
 using CryptoBase.X509;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 using static CryptoBase.Tests.TestUtils;
 
 namespace CryptoBase.Tests.X509;
@@ -247,17 +245,12 @@ public partial class MerkleTreeTest
 	// large_inclusion_proofs.json and large_consistency_proofs.json of the demo of the IETF PLANTS WG, github.com/ietf-plants-wg/merkle-tree-certs, tag draft-ietf-plants-merkle-tree-certs-09 (commit f99228887d21c084b004465ef4c6cabbf6c4b968).
 	public static IEnumerable<InclusionProofVector> LargeInclusionProofs()
 	{
-		return ReadVectors("mtc-large-inclusion-proofs.json", MerkleTreeJsonContext.Default.InclusionProofVectorArray);
+		return TestVectorJson.ReadResource("mtc-large-inclusion-proofs.json", MerkleTreeJsonContext.Default.InclusionProofVectorArray);
 	}
 
 	public static IEnumerable<ConsistencyProofVector> LargeConsistencyProofs()
 	{
-		return ReadVectors("mtc-large-consistency-proofs.json", MerkleTreeJsonContext.Default.ConsistencyProofVectorArray);
-	}
-
-	private static T[] ReadVectors<T>(string file, JsonTypeInfo<T[]> typeInfo)
-	{
-		return JsonSerializer.Deserialize(ReadResource(file), typeInfo) ?? throw new JsonException($"{file} is empty.");
+		return TestVectorJson.ReadResource("mtc-large-consistency-proofs.json", MerkleTreeJsonContext.Default.ConsistencyProofVectorArray);
 	}
 
 	// The intervals in a tree of size entries, in the order of App. C.1.

@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -14,15 +13,7 @@ internal static partial class LimboTestcases
 
 	private static LimboFile Load()
 	{
-		string path = typeof(LimboTestcases).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(static attribute => attribute.Key is "X509LimboTestcases").Value ?? throw new InvalidOperationException("The x509-limbo testcases are not set.");
-
-		if (!File.Exists(path))
-		{
-			throw new FileNotFoundException("The x509-limbo testcases were not found. Run 'git submodule update --init --depth 1 test/x509-limbo'.", path);
-		}
-
-		using FileStream stream = File.OpenRead(path);
-		LimboFile file = JsonSerializer.Deserialize(stream, LimboJsonContext.Default.LimboFile) ?? throw new JsonException("limbo.json is empty.");
+		LimboFile file = TestVectorJson.ReadSubmodule(TestUtils.SubmodulePath("X509LimboTestcases"), LimboJsonContext.Default.LimboFile);
 		return file.Version is 1 ? file : throw new JsonException($"limbo.json has version {file.Version}, not 1.");
 	}
 

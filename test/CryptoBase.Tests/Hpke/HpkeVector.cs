@@ -1,5 +1,4 @@
 using CryptoBase.Hpke;
-using CryptoBase.Tests.Wycheproof;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -72,7 +71,7 @@ public sealed record HpkeExport([property: JsonPropertyName("exporter_context")]
 
 internal static partial class HpkeVectors
 {
-	private static readonly HpkeVector[] All = Load();
+	private static readonly HpkeVector[] All = TestVectorJson.ReadResource("hpke-test-vectors.json", HpkeVectorsJsonContext.Default.HpkeVectorArray);
 
 	// Vectors with a DHKEM of this library and every value of the KEM and the key schedule.
 	public static IEnumerable<HpkeVector> Full()
@@ -90,14 +89,7 @@ internal static partial class HpkeVectors
 		return All.Where(static vector => vector.Kdf is not null);
 	}
 
-	private static HpkeVector[] Load()
-	{
-		const string fileName = "hpke-test-vectors.json";
-		using Stream stream = typeof(HpkeVectors).Assembly.GetManifestResourceStream(fileName) ?? throw new FileNotFoundException($"HPKE test vectors '{fileName}' are not embedded.", fileName);
-		return JsonSerializer.Deserialize(stream, HpkeVectorsJsonContext.Default.HpkeVectorArray) ?? throw new JsonException($"{fileName} is empty.");
-	}
-
-	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, RespectNullableAnnotations = true, Converters = [typeof(WycheproofVectors.HexConverter)])]
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, RespectNullableAnnotations = true, Converters = [typeof(TestVectorJson.HexConverter)])]
 	[JsonSerializable(typeof(HpkeVector[]))]
 	private sealed partial class HpkeVectorsJsonContext : JsonSerializerContext;
 }

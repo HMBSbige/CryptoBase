@@ -190,7 +190,8 @@ public class MerkleTreeInteropTest
 		string[] note = ReadResource("mtc-checkpoint.txt").Split('\n');
 		MerkleTreeCheckpoint checkpoint = new(ulong.Parse(note[1]), Convert.FromBase64String(note[2]));
 
-		using JsonDocument proofs = JsonDocument.Parse(ReadResource("mtc-consistency.json"));
+		using Stream stream = OpenResource("mtc-consistency.json");
+		using JsonDocument proofs = JsonDocument.Parse(stream);
 		IEnumerable<MerkleTreeSubtree> subtrees = proofs.RootElement.EnumerateArray().Select(static subtree => new MerkleTreeSubtree(subtree.GetProperty("start").GetUInt64(), subtree.GetProperty("end").GetUInt64(), subtree.GetProperty("hash").GetBytesFromBase64(), subtree.GetProperty("proof").GetBytesFromBase64()));
 
 		return new MerkleTreeLandmarkUpdate(TrustAnchorId.Parse("32473.1"), 1, landmarks, checkpoint, note[4..^1].Select(ReadSignature), subtrees);

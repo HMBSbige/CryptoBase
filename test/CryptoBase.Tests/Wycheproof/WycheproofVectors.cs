@@ -53,7 +53,7 @@ internal static partial class WycheproofVectors
 		RespectNullableAnnotations = true,
 		RespectRequiredConstructorParameters = true,
 		UseStringEnumConverter = true,
-		Converters = [typeof(HexConverter)]
+		Converters = [typeof(TestVectorJson.HexConverter)]
 	)]
 	[JsonSerializable(typeof(TestFile<AeadTestVector>))]
 	[JsonSerializable(typeof(TestFile<IndCpaTestVector>))]
@@ -81,22 +81,4 @@ internal static partial class WycheproofVectors
 	[JsonSerializable(typeof(GroupFile<MLDsaSignSeedTestGroup>))]
 	[JsonSerializable(typeof(GroupFile<MLDsaSignNoSeedTestGroup>))]
 	private sealed partial class VectorsJsonContext : JsonSerializerContext;
-
-	internal sealed class HexConverter : JsonConverter<byte[]>
-	{
-		public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-		{
-			if (reader is { TokenType: JsonTokenType.String, HasValueSequence: false, ValueIsEscaped: false })
-			{
-				return Convert.FromHexString(reader.ValueSpan);
-			}
-
-			return Convert.FromHexString(reader.GetString() ?? throw new JsonException("Expected a hexadecimal string."));
-		}
-
-		public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options)
-		{
-			throw new NotSupportedException();
-		}
-	}
 }

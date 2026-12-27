@@ -15,7 +15,7 @@ public sealed class CavpRspFile
 	// The files are embedded under their file names; see CryptoBase.Tests.csproj.
 	public static CavpRspFile Load(string fileName)
 	{
-		using Stream stream = typeof(CavpRspFile).Assembly.GetManifestResourceStream(fileName) ?? throw new FileNotFoundException($"CAVP test vectors '{fileName}' are not embedded.", fileName);
+		using Stream stream = TestUtils.OpenResource(fileName);
 		using StreamReader reader = new(stream);
 		return Parse(reader);
 	}
