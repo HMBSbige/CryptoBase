@@ -187,6 +187,7 @@ To measure the speed of the algorithms on your machine, run the [speed test](doc
 | SecP256r1MLKEM768 | ✅ |
 | SecP384r1MLKEM1024 | ✅ |
 | X25519MLKEM768 | ✅ |
+| curveSM2MLKEM768 | ⚠️ |
 | MLKEM768-P256 | ⚠️ |
 | MLKEM1024-P384 | ⚠️ |
 | MLKEM768-X25519 (X-Wing) | ⚠️ |
